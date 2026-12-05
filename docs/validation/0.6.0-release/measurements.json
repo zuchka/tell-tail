@@ -1,0 +1,465 @@
+{
+  "version": "0.6.0",
+  "source_commit": "5a98b7112c5c745c0b68d639be423fadc91ee3e4",
+  "workflows": {
+    "ci": "https://github.com/zuchka/tell-tail/actions/runs/47576419807",
+    "native": "https://github.com/zuchka/tell-tail/actions/runs/47576419839",
+    "perf": "https://github.com/zuchka/tell-tail/actions/runs/47576432387",
+    "extended": "https://github.com/zuchka/tell-tail/actions/runs/47576429680"
+  },
+  "ci": {
+    "ubuntu-24.04": {
+      "package": {
+        "package": "tell-tail-0.6.0",
+        "files": 354,
+        "bytes": 1656544,
+        "sha256": "a1a2f86e7033dd0508e2391231e2a2e4e78fe4cc3a1dd2de909aaac2b59d9cdd",
+        "allow_dirty": false,
+        "publish_dry_run": "passed",
+        "clean_install_smoke": "passed",
+        "offline_install": true,
+        "installed_web_smoke": "passed",
+        "installed_dashboard_assets": "passed",
+        "installed_mcp_and_opener_failure": "passed"
+      },
+      "terminal_freshness": {
+        "samples": 25,
+        "p95_seconds": 0.21735740200000464,
+        "max_seconds": 0.2177405069999736,
+        "shutdown_seconds": 0.2125641829999836,
+        "input": "one record per visible acknowledgment",
+        "geometry": "100x26"
+      },
+      "input_checks": {
+        "stdin": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.014057868000009,
+          "mode": "json",
+          "peak_sampled_rss_mib": 11.46875,
+          "shutdown_observed_seconds": 0.013882978000026469,
+          "terminal_actions": 0,
+          "resource_samples": 3,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "46bb6783f32ba2f6fd2bc85c7531aab3fbfce539bd25af44a81c59f5af48cd04"
+        },
+        "tui": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.0600692630000026,
+          "mode": "tui",
+          "peak_sampled_rss_mib": 12.203125,
+          "shutdown_observed_seconds": 0.05919548700001087,
+          "terminal_actions": 0,
+          "resource_samples": 4,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "642ad5afee7618feceb1ccb73206e22b68c395bf11995034c94c2cec004575be"
+        },
+        "rotation": {
+          "records": 100,
+          "bytes": 23399,
+          "seconds": 4.107445998999992,
+          "mode": "prometheus",
+          "peak_sampled_rss_mib": 6.12109375,
+          "shutdown_observed_seconds": 0.04227433600004815,
+          "terminal_actions": 0,
+          "resource_samples": 5,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "833ac763fdd1914c279da0624a4719dff46d3dd3d7f1886b9d1769f024e49c18"
+        }
+      }
+    },
+    "macos-15": {
+      "package": {
+        "package": "tell-tail-0.6.0",
+        "files": 354,
+        "bytes": 1656544,
+        "sha256": "a1a2f86e7033dd0508e2391231e2a2e4e78fe4cc3a1dd2de909aaac2b59d9cdd",
+        "allow_dirty": false,
+        "publish_dry_run": "passed",
+        "clean_install_smoke": "passed",
+        "offline_install": true,
+        "installed_web_smoke": "passed",
+        "installed_dashboard_assets": "passed",
+        "installed_mcp_and_opener_failure": "passed"
+      },
+      "terminal_freshness": {
+        "samples": 25,
+        "p95_seconds": 0.40192595799999253,
+        "max_seconds": 0.4181841660000032,
+        "shutdown_seconds": 0.2947837500000219,
+        "input": "one record per visible acknowledgment",
+        "geometry": "100x26"
+      },
+      "input_checks": {
+        "stdin": {
+          "records": 2900,
+          "bytes": 31057144,
+          "seconds": 3.236651791999975,
+          "mode": "json",
+          "peak_sampled_rss_mib": 6.125,
+          "shutdown_observed_seconds": 0.18868733400006477,
+          "terminal_actions": 0,
+          "resource_samples": 3,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "086e5b26986fc0b0d5ee46614a65bdbe1cccaf2e34b6a23574a9c63b48119c00"
+        },
+        "tui": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.2522572090000494,
+          "mode": "tui",
+          "peak_sampled_rss_mib": 7.578125,
+          "shutdown_observed_seconds": 0.10131691699996281,
+          "terminal_actions": 0,
+          "resource_samples": 4,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "7353286ae00b50be61431b00f7a278623a55b1d5b928a052b5014a12ec35fd0c"
+        },
+        "rotation": {
+          "records": 100,
+          "bytes": 23399,
+          "seconds": 4.449853999999959,
+          "mode": "prometheus",
+          "peak_sampled_rss_mib": 3.0625,
+          "shutdown_observed_seconds": 0.2286570840000195,
+          "terminal_actions": 0,
+          "resource_samples": 5,
+          "rss_10minute_medians_mib": [],
+          "report_sha256": "6ccefdaf300c137263fae7b6e1e11cd1e8ccc7ab3dee04e25f947c78419981b7"
+        }
+      }
+    }
+  },
+  "dashboards": {
+    "ubuntu-24.04": {
+      "dashboard-hour": {
+        "records": 3597000,
+        "bytes": 38521567920,
+        "seconds": 3600.217388516,
+        "mode": "tui",
+        "peak_sampled_rss_mib": 12.61328125,
+        "shutdown_observed_seconds": 0.2131125430000793,
+        "terminal_actions": 360,
+        "resource_samples": 3556,
+        "rss_10minute_medians_mib": [
+          12.578125,
+          12.60546875,
+          12.60546875,
+          12.609375,
+          12.61328125,
+          12.61328125
+        ],
+        "report_sha256": "ec3c02341a8f13999a5cb4e15f419b5d5dec8e2f29a0032827be809b6fdac58b"
+      },
+      "maximum": {
+        "records": 6000,
+        "bytes": 1007974560,
+        "seconds": 60.022639274000085,
+        "mode": "json",
+        "peak_sampled_rss_mib": 29.1171875,
+        "shutdown_observed_seconds": 0.02247433499996987,
+        "terminal_actions": 0,
+        "resource_samples": 60,
+        "rss_10minute_medians_mib": [],
+        "report_sha256": "1899e82701793c467ad4018b97082882a0660f72fdd98260a09ace4b8632d140"
+      }
+    },
+    "macos-15": {
+      "dashboard-hour": {
+        "records": 3597000,
+        "bytes": 38521567920,
+        "seconds": 3600.2092307079997,
+        "mode": "tui",
+        "peak_sampled_rss_mib": 7.828125,
+        "shutdown_observed_seconds": 0.04000833400004922,
+        "terminal_actions": 360,
+        "resource_samples": 3394,
+        "rss_10minute_medians_mib": [
+          7.78125,
+          7.828125,
+          7.828125,
+          7.828125,
+          7.828125,
+          7.828125
+        ],
+        "report_sha256": "a4c769a931f8339c6dee14e91cf2d39a7983c7dc741782758510b403cca1b7a8"
+      },
+      "maximum": {
+        "records": 6000,
+        "bytes": 1007974560,
+        "seconds": 60.157886082999994,
+        "mode": "json",
+        "peak_sampled_rss_mib": 31.15625,
+        "shutdown_observed_seconds": 0.13585070799990717,
+        "terminal_actions": 0,
+        "resource_samples": 58,
+        "rss_10minute_medians_mib": [],
+        "report_sha256": "36167f52bb44d155f940ac3580afb50b13aa2cd10ad2406df340457f7d397821"
+      }
+    }
+  },
+  "performance": {
+    "ubuntu-24.04": {
+      "host": "runnervmdxvd2",
+      "cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "cpu_affinity": {
+        "available_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "consumer_cpu": null,
+        "producer_cpu": null
+      },
+      "binary_sha256": "1851c3683fbca301eebb1c463ef73e147b18b7f424942803440991465ea91fad",
+      "throughput": {
+        "json": {
+          "max": 4773717,
+          "median": 4694483,
+          "min": 4641666,
+          "relative_range": 0.028128976076811866
+        },
+        "tui": {
+          "max": 4592243,
+          "median": 4561853,
+          "min": 4504021,
+          "relative_range": 0.01933907120637162
+        }
+      },
+      "median_tui_loss_fraction": 0.03271433858203476,
+      "measurement_qualifies_for_gate": true,
+      "possible_generator_limit": false,
+      "timing_variation_warning": false,
+      "cached_rates_records_per_second": {
+        "text200": {
+          "max": 12940450.05461772,
+          "median": 12930313.980026282,
+          "min": 12917084.504748646,
+          "relative_range": 0.0018070365425902877
+        },
+        "json500": {
+          "max": 3009823.1584358118,
+          "median": 2930437.1061886554,
+          "min": 2927256.324982788,
+          "relative_range": 0.028175603318240375
+        },
+        "text16k": {
+          "max": 612468.8779717026,
+          "median": 611186.1084083274,
+          "min": 609769.4186566431,
+          "relative_range": 0.004416755024242127
+        },
+        "mixed": {
+          "max": 5770787.727759897,
+          "median": 5610847.307461791,
+          "min": 5315962.469092013,
+          "relative_range": 0.08106177797121969
+        }
+      },
+      "report_sha256": "ebddf071517badf26b5f4a2b88f8453954b9dd24abdc6bff344838c7a817bedd",
+      "qualifies": true
+    },
+    "macos-15": {
+      "host": "sjc20-bb713-bac504ee-9780-4594-9b7b-23fec8cbb963-F6A97A6CC05A.local",
+      "cpu_model": "Apple M1 (Virtual)",
+      "cpu_affinity": {
+        "available_cpus": null,
+        "consumer_cpu": null,
+        "producer_cpu": null
+      },
+      "binary_sha256": "89bfdab5b75b5573b466e2ea6837b383b390d642edc3ef1d99582026fc37d5f1",
+      "throughput": {
+        "json": {
+          "max": 6766208,
+          "median": 6146318,
+          "min": 5536710,
+          "relative_range": 0.20003813665352166
+        },
+        "tui": {
+          "max": 6431992,
+          "median": 6140683,
+          "min": 5395215,
+          "relative_range": 0.168837407825807
+        }
+      },
+      "median_tui_loss_fraction": 0.03122463184543567,
+      "measurement_qualifies_for_gate": false,
+      "possible_generator_limit": false,
+      "timing_variation_warning": true,
+      "cached_rates_records_per_second": {
+        "text200": {
+          "max": 11065277.257339582,
+          "median": 9046572.333352957,
+          "min": 7057579.103852128,
+          "relative_range": 0.4430073629889465
+        },
+        "json500": {
+          "max": 2551833.399233891,
+          "median": 2435336.085388571,
+          "min": 2185942.753394018,
+          "relative_range": 0.15024236204404345
+        },
+        "text16k": {
+          "max": 304702.862914324,
+          "median": 248865.68950829408,
+          "min": 177659.50389320322,
+          "relative_range": 0.5104896511533251
+        },
+        "mixed": {
+          "max": 5737359.456100514,
+          "median": 5375167.661221787,
+          "min": 3854417.992586295,
+          "relative_range": 0.350303763936216
+        }
+      },
+      "report_sha256": "a3bfa9f84a07a638a4185f17d42594ae6d7760feb8c175ed3c4b9491eea4d741",
+      "qualifies": false
+    },
+    "controlled_linux": {
+      "host": "runnervmdxvd2",
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu_affinity": {
+        "available_cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "consumer_cpu": 3,
+        "producer_cpu": 0
+      },
+      "binary_sha256": "1851c3683fbca301eebb1c463ef73e147b18b7f424942803440991465ea91fad",
+      "throughput": {
+        "json": {
+          "max": 6546955,
+          "median": 6528249,
+          "min": 6495377,
+          "relative_range": 0.007900740305708314
+        },
+        "tui": {
+          "max": 6406172,
+          "median": 6387180,
+          "min": 6347478,
+          "relative_range": 0.009189344906515864
+        }
+      },
+      "median_tui_loss_fraction": 0.02276999256570722,
+      "measurement_qualifies_for_gate": true,
+      "possible_generator_limit": false,
+      "timing_variation_warning": false,
+      "cached_rates_records_per_second": {
+        "text200": {
+          "max": 13622716.151637034,
+          "median": 13615166.184130091,
+          "min": 13608871.14951235,
+          "relative_range": 0.0010168808766228457
+        },
+        "json500": {
+          "max": 3605272.9365920103,
+          "median": 3604522.671024681,
+          "min": 3604451.486390467,
+          "relative_range": 0.00022789430848828445
+        },
+        "text16k": {
+          "max": 497500.1709549612,
+          "median": 497026.20792428585,
+          "min": 489821.4803401059,
+          "relative_range": 0.015449267045541898
+        },
+        "mixed": {
+          "max": 7199801.322921742,
+          "median": 7197370.075216611,
+          "min": 7193879.760752986,
+          "relative_range": 0.0008227397100429568
+        }
+      },
+      "report_sha256": "d89457da2dbadd8a1f09c9f1259c1ad167dbe1d0dfe62106062eafe9dd721fc7",
+      "qualifies": true
+    }
+  },
+  "dependency_audit": {
+    "database": "7720381ba9643c278c87f0a39c94c5e129d1522d",
+    "vulnerabilities": 0,
+    "informational_advisories": [
+      "RUSTSEC-2026-0486",
+      "RUSTSEC-2026-0386"
+    ],
+    "review": "Reviewed Tell-Tail and 172 normal package/version entries across the supported targets including desktop-panel. No calls to the affected rustix extended-attribute getters/list functions or Tokio AsyncFd constructors were found in consumer sources. The two informational advisories remain visible in cargo audit. The lockfiles that use pin-project-lite contain the unyanked 0.2.19 release."
+  },
+  "fuzzing": {
+    "framing": {
+      "runs": 54258525,
+      "seconds": 1801,
+      "log_sha256": "9bb1e5058729336b2f4db356a60ba6339282642981d1163d6565844e3450d7d0",
+      "toolchain": "rustc 1.101.0-nightly (822182db4 2026-10-13)"
+    },
+    "classification": {
+      "runs": 57055251,
+      "seconds": 1801,
+      "log_sha256": "de27585ff914e5dea7e5abed8e2e79913a858e1ec9e25562a4f455b4e89aa3a9",
+      "toolchain": "rustc 1.101.0-nightly (822182db4 2026-10-13)"
+    },
+    "timed_engine": {
+      "runs": 4826045,
+      "seconds": 1801,
+      "log_sha256": "debdae609f576cb69ac5db6e9c242d46cc51b29a8b0a95b83365d7f8a9483227",
+      "toolchain": "rustc 1.101.0-nightly (822182db4 2026-10-13)"
+    }
+  },
+  "native_candidate_archives": [
+    {
+      "target": "aarch64-apple-darwin",
+      "name": "tell-tail-0.6.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "b9aa5f23ce62340be7bb2d06039d4ce850005770d6f8d2488f5f3b1fce64c65e",
+      "size": 4176492
+    },
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "name": "tell-tail-0.6.0-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "8b662a0b1ef196480b3136bf08bb31d9fa4160ea2b77179c879cb7883bb4d208",
+      "size": 4234756
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "name": "tell-tail-0.6.0-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "cb4e40309744249aa3fadafa617afab245d9302a4483a0dc21aec9be8e004f69",
+      "size": 4524758
+    }
+  ],
+  "desktop_plugin_archives": {
+    "tell-tail-macos-arm64.zip": {
+      "sha256": "7c73fdbce6511d54ae919d35868faaf2b8ae4c961f156396e515e4636a946202",
+      "size": 5564241,
+      "binary_sha256": "29ab3165185025430ea29c62f84b53ea28261cdf4682f37680ebfcb5888ac3a3"
+    },
+    "tell-tail-plugin-0.6.0-macos-arm64.zip": {
+      "sha256": "8d036402a3a3f5e035da019968efe363e85e7a4f0ae276903fb81d1e12eee41f",
+      "size": 5543903,
+      "binary_sha256": "29ab3165185025430ea29c62f84b53ea28261cdf4682f37680ebfcb5888ac3a3"
+    }
+  },
+  "local_macos_maximum_tui": {
+    "records": 6000,
+    "bytes": 1007974560,
+    "seconds": 60.107428916031495,
+    "mode": "tui",
+    "peak_sampled_rss_mib": 28.0,
+    "shutdown_observed_seconds": 0.09618874988518655,
+    "terminal_actions": 6,
+    "resource_samples": 60,
+    "rss_10minute_medians_mib": [],
+    "report_sha256": "24ec8c15b92e07f7231c815a5799667e5360b1b3063aebe63674e630d4185dae"
+  },
+  "macos_candidate_tests": {
+    "archive_browser_tests_passed": 27,
+    "packaged_codex_panel_tests_passed": 1,
+    "archive_smoke": [
+      "version",
+      "four_record_fixture",
+      "embedded_web_dashboard",
+      "mcp_dashboard"
+    ]
+  }
+}
