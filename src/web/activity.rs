@@ -1,4 +1,5 @@
 //! A single watermark binds activity rows, bins, source state and inspection.
+mod reliability;
 use crate::activity::{
     model::Category,
     runtime::Shared,
@@ -350,6 +351,11 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route("/api/activity/snapshot", get(snapshot))
+        .route("/api/activity/reliability", get(reliability::summary))
+        .route(
+            "/api/activity/reliability/evidence",
+            get(reliability::members),
+        )
         .route("/api/activity/items", get(items))
         .route("/api/activity/bins", get(bins))
         .route("/api/activity/problems", get(problems))
