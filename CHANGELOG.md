@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add per-tool, transport-server and passive MCP reliability analytics to AI
+  Activity. Each count links to its retained records, each rate exposes both
+  sets, and latency and recovery link to their individual witnesses.
+
 ## 0.5.0
 
 - Add unified application log sources to the desktop/plugin dashboard: add, edit,

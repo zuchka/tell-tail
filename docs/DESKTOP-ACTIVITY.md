@@ -98,6 +98,44 @@ screens. Escape closes it and restores focus. Light, dark, system appearance,
 compact rows, reduced motion, and an **Exact times** table are supported. Only
 appearance preferences are saved in the browser; searches and evidence are not.
 
+## Investigate reliability (unreleased)
+
+Open **AI Activity → Tools & MCP → Reliability** in the desktop dashboard. Choose
+**Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
+server** shows observations from the server logs. The default window is the last
+hour of source time. Use **All retained** to include older and undated records,
+or **First receipt** to place undated records on the collector's clock. Select
+**Missing source time** to inspect the records that lack a source timestamp.
+Source, origin and time filters travel with each drill.
+
+| Select | Evidence you can inspect |
+| --- | --- |
+| Calls or any failure count | Each correlated call appears once. **All metrics** includes uncorrelated observations, running, denied, cancelled, incomplete and conflicting calls. |
+| Execution failed / known or tool errors / known | Each side opens its own records. The percentage opens its numerator. Separate unavailable-verdict counts show which calls lacked evidence. The live Codex exporter supplies host results. The normalized replay adapter can also supply explicit tool-error flags. |
+| Reported failure | The union of calls with a failed execution verdict, a reported tool error or a captured nonzero process exit. The row shows the available reasons together. Process exits require opted-in local inspection. |
+| Timed / eligible, p50 or p95 | Every eligible terminal call and every usable timing sample has an Activity ID. Percentiles use nearest rank over durations ordered by milliseconds, then ID. Open the witness or jump to its position in the sample. |
+| MCP failure or ready count | Each normalized event opens one record. A recognized mirrored event opens both file, generation and offset references. |
+| Recovered group | Open the group's failure members and the affirmative ready event from the same client, server and execution. A later failure needs a new ready event. Unknown scope or ordering gives indeterminate recovery. |
+
+Tool and server rows keep the reported provider and transport distinct. A passive
+startup failure can exist without any observed call. Coverage describes the
+retained collection, including evictions, source limitations and projection gaps.
+
+The first response pins a collector epoch, watermark and absolute bounds.
+Following links, reloading or using browser Back preserves them. When new
+evidence arrives, **Refresh to current evidence** opens a fresh summary. If the
+collector restarts or drops the required history, the page closes the expired
+drill and offers a refresh.
+
+To try the worked example locally, run the following command and select
+**All retained**. The fixture contains four identified calls, an uncorrelated
+observation and a duplicate delivery. Its two reported failures open different
+records. The p50 and p95 witnesses have durations of 90 ms and 240 ms.
+
+```sh
+cargo run --locked -- desktop --trace-replay tests/fixtures/tool-trace/reliability.ndjson --open
+```
+
 ## What the desktop adapter recognizes
 
 `desktop-log-v1` accepts an explicit component/event allowlist from the local
@@ -173,6 +211,29 @@ files. Evictions can expire frozen views even when the selected item remains
 current. Pages contain at most 100 rows and 48 KiB of row data; failure group
 responses disclose omitted groups. Source frames are capped at 32 KiB. These
 are bounded local diagnostic views, not durable audit storage.
+
+### Reliability HTTP reads
+
+`GET /api/activity/reliability` accepts `by=tool|transport|mcp`,
+`clock=source|receipt`, an optional `client` and `historical=true|false`.
+Choose `range=all` or UTC epoch milliseconds `since` (inclusive) and `until`
+(exclusive). Omitting both resolves the last hour once. Each response includes
+its canonical `href`, the epoch and watermark as decimal strings, group
+dimensions, and the full group count before pagination.
+
+Follow a metric's `href` to `/api/activity/reliability/evidence`. Each count
+is the size of the member set returned by paging that link. Rates reference the
+two named metric cells. Failure-group rows link to their member observations
+and, where available, the ready witness. Percentile details include the sample
+size (`total`), one-based rank, duration basis, witness ID and pinned item
+link. An empty selection has an empty row list. An empty timing sample also has
+a null witness.
+
+Use the server-provided `next_href` for summary and member pages. Group handles
+are local to the selected dimensions and frozen cohort. Record IDs are local to
+the epoch. Cursors bind the complete query and offset. A malformed or reused
+cursor on a different predicate receives HTTP 400. A restart or expired pin
+receives HTTP 410, including on individual record links.
 
 Run the Rust feature matrix and browser tests described in
 [dashboard validation](TESTING-DASHBOARDS.md). The finite
