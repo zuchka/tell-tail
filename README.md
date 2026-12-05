@@ -27,11 +27,12 @@ install Tell-Tail and open the AI Activity demo in your browser. The demo shows 
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail desktop --demo --open
+~/.local/bin/tell-tail ai --demo --open
 ```
 
-The installer ships 0.5.0, which calls AI Activity `desktop`. If you build from
-`main`, run `tell-tail ai --demo --open` for the same demo.
+Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
+for system logs. These command names are available on `main`. If you install
+0.5.0, use the demo command printed by its installer.
 
 You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
