@@ -216,7 +216,7 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         },
         Query::Sources => match s.sources_at(at) {
             Ok(sources) => json(
-                &serde_json::json!({"as_of":at.to_string(),"sources":sources}),
+                &serde_json::json!({"as_of":at.to_string(),"sources":sources,"host_capabilities":crate::history::capabilities::HOSTS}),
                 64 * 1024,
             ),
             Err(e) => failure(e),

@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+pub mod capabilities;
 pub mod capture;
 pub mod cli;
 pub mod diagnostics;

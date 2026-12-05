@@ -159,5 +159,35 @@
       "status": "degraded"
     }
   ],
-  "schema_version": 1
+  "schema_version": 1,
+  "host_capabilities": [
+    {
+      "host": "Codex Desktop tool exporter",
+      "adapter": "codex-otlp-tool-result-v1",
+      "mode": "Opt-in live or OTLP import",
+      "evidence": "Tool identity, reported host verdict and duration",
+      "limitations": "Result-only coverage. Numeric process exit requires available inspection evidence."
+    },
+    {
+      "host": "Codex Desktop MCP",
+      "adapter": "mcp-log-v1",
+      "mode": "Passive desktop logs",
+      "evidence": "Server lifecycle, failure phase and scoped ready witnesses",
+      "limitations": "Tool execution outcomes are unavailable from this source."
+    },
+    {
+      "host": "Claude Desktop MCP",
+      "adapter": "mcp-log-v1",
+      "mode": "Passive desktop logs",
+      "evidence": "Server lifecycle and mirrored file references",
+      "limitations": "Recovery requires a verified server execution and source time."
+    },
+    {
+      "host": "Codex CLI",
+      "adapter": "codex-rollout-v1",
+      "mode": "Selected rollout file import",
+      "evidence": "Call and turn identity, request and output records, structured shell status, exit, duration and registered workspace",
+      "limitations": "Verified with codex exec 0.171.0-alpha.13.2. Coverage depends on recorded fields. Live CLI capture and token totals are unavailable."
+    }
+  ]
 }

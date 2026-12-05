@@ -95,6 +95,7 @@ pub(crate) struct Report {
     schema_version: u8,
     checked_at_ms: i64,
     checks: Vec<Check>,
+    host_capabilities: &'static [history::capabilities::HostCapability],
 }
 pub(crate) const NONE: &str = "No action needed.";
 const DAY: i64 = 86_400_000;
@@ -104,6 +105,7 @@ impl Report {
             schema_version: 1,
             checked_at_ms: now,
             checks: vec![],
+            host_capabilities: history::capabilities::HOSTS,
         }
     }
     pub(crate) fn check(
@@ -236,6 +238,14 @@ impl Report {
                     crate::mcp::time::utc(start)
                 )?;
             }
+        }
+        writeln!(out, "Host capabilities")?;
+        for h in self.host_capabilities {
+            writeln!(
+                out,
+                "{} ({}) · {}\n  {}. {}",
+                h.host, h.adapter, h.mode, h.evidence, h.limitations
+            )?;
         }
         Ok(())
     }
