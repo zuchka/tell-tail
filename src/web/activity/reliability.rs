@@ -382,24 +382,11 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
         base: f.base(&epoch, at) + &extension,
         pin: format!("epoch={epoch}&as_of={at}{extension}"),
     };
-    let groups = cohorts(&f, &items);
     if mode.exports() {
+        let groups = cohorts(&f, &items);
         return export(mode, &f, &p, &groups, &items, &coverage, &links);
     }
-    let mut href = format!(
-        "{BASE}{}?{}",
-        if drill { "/evidence" } else { "" },
-        links.base
-    );
-    if drill {
-        // Only validated identifiers and fixed metric names enter a returned URL.
-        let metric = p.get("metric").ok_or("Missing reliability metric")?;
-        href.push_str(&format!("&group={}&metric={metric}", integer(&p, "group")?));
-        if p.contains_key("issue") {
-            href.push_str(&format!("&issue={}", integer(&p, "issue")?));
-        }
-    }
-    let token = |offset: usize| -> Result<String, &'static str> {
+    let sign = |href: &str, offset: usize| -> Result<String, &'static str> {
         if let Some(k) = &archive_keys {
             return Ok(format!(
                 "{offset}.{}",
@@ -414,62 +401,113 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
             app.shared
                 .lock()
                 .map_err(|_| "Collector unavailable")?
-                .filter_key((&href, offset))
+                .filter_key((href, offset))
         ))
     };
-    let offset = match &cursor {
-        Some(v) => {
-            let n = v
-                .split_once('.')
-                .and_then(|(n, _)| n.parse::<usize>().ok())
-                .filter(|n| *n > 0)
-                .ok_or("Invalid reliability cursor")?;
-            if *v != token(n)? {
-                return Err("Invalid reliability cursor for this query");
+    let frame = FrozenPage {
+        f: &f,
+        items: &items,
+        links,
+        epoch: &epoch,
+        at,
+        coverage: &coverage,
+    };
+    let data = frame.render(&p, cursor, drill, sign)?;
+    Ok(json(&data, 64 * 1024))
+}
+
+struct FrozenPage<'a> {
+    f: &'a Filter<'a>,
+    items: &'a [Item],
+    links: Links,
+    epoch: &'a str,
+    at: u64,
+    coverage: &'a Value,
+}
+impl FrozenPage<'_> {
+    fn render(
+        &self,
+        p: &Params,
+        cursor: Option<String>,
+        drill: bool,
+        sign: impl Fn(&str, usize) -> Result<String, &'static str>,
+    ) -> Result<Value, &'static str> {
+        let Self {
+            f,
+            items,
+            links,
+            epoch,
+            at,
+            coverage,
+        } = self;
+        let groups = cohorts(f, items);
+        let mut href = format!(
+            "{BASE}{}?{}",
+            if drill { "/evidence" } else { "" },
+            links.base
+        );
+        if drill {
+            // Only validated identifiers and fixed metric names enter a returned URL.
+            let metric = p.get("metric").ok_or("Missing reliability metric")?;
+            href.push_str(&format!("&group={}&metric={metric}", integer(p, "group")?));
+            if p.contains_key("issue") {
+                href.push_str(&format!("&issue={}", integer(p, "issue")?));
             }
-            n
         }
-        None => 0,
-    };
-    let index = items.iter().map(|i| (i.id, i)).collect();
-    let (total, rows, mut metadata) = if drill {
-        evidence(&f, &p, &groups, &links, &index, offset)?
-    } else {
-        (
-            groups.len(),
-            page(groups.iter(), offset, |(d, g)| {
-                summary_row(d, g, f.by, &links, &index)
-            }),
-            Value::Null,
-        )
-    };
-    if offset > 0 && offset >= total {
-        return Err("Invalid reliability page offset");
-    }
-    let end = offset + rows.len();
-    if let Some(rank) = metadata.pointer("/witness/rank").and_then(Value::as_u64) {
-        let pos = rank as usize - 1;
-        if !(offset..end).contains(&pos) {
-            metadata["witness"]["sample_href"] = if pos == 0 {
-                href.clone()
-            } else {
-                format!("{href}&cursor={}", token(pos)?)
+        let token = |offset| sign(&href, offset);
+        let offset = match &cursor {
+            Some(v) => {
+                let n = v
+                    .split_once('.')
+                    .and_then(|(n, _)| n.parse::<usize>().ok())
+                    .filter(|n| *n > 0)
+                    .ok_or("Invalid reliability cursor")?;
+                if *v != token(n)? {
+                    return Err("Invalid reliability cursor for this query");
+                }
+                n
             }
-            .into();
+            None => 0,
+        };
+        let index = items.iter().map(|i| (i.id, i)).collect();
+        let (total, rows, mut metadata) = if drill {
+            evidence(f, p, &groups, links, &index, offset)?
+        } else {
+            (
+                groups.len(),
+                page(groups.iter(), offset, |(d, g)| {
+                    summary_row(d, g, f.by, links, &index)
+                }),
+                Value::Null,
+            )
+        };
+        if offset > 0 && offset >= total {
+            return Err("Invalid reliability page offset");
         }
-    }
-    let next = if end < total {
-        Some(format!("{href}&cursor={}", token(end)?))
-    } else {
-        None
-    };
-    let current = cursor.map_or_else(|| href.clone(), |c| format!("{href}&cursor={c}"));
-    Ok(json(
-        &json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
+        let end = offset + rows.len();
+        if let Some(rank) = metadata.pointer("/witness/rank").and_then(Value::as_u64) {
+            let pos = rank as usize - 1;
+            if !(offset..end).contains(&pos) {
+                metadata["witness"]["sample_href"] = if pos == 0 {
+                    href.clone()
+                } else {
+                    format!("{href}&cursor={}", token(pos)?)
+                }
+                .into();
+            }
+        }
+        let next = if end < total {
+            Some(format!("{href}&cursor={}", token(end)?))
+        } else {
+            None
+        };
+        let current = cursor.map_or_else(|| href.clone(), |c| format!("{href}&cursor={c}"));
+        Ok(
+            json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
         "total":total,"offset":offset,"rows":rows,"next_href":next,"selection":metadata,
         "coverage":coverage}),
-        64 * 1024,
-    ))
+        )
+    }
 }
 
 async fn read(app: App, req: Request, mode: Mode) -> Response {
