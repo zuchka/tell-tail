@@ -98,6 +98,10 @@ tell-tail desktop --open
 
 Use Activity, Tools & MCP, Problems and Sources to inspect supported local
 observations. Pause freezes the evidence; filters search all retained history.
+In Reliability, choose **Investigate → Preview incident export → Save selected
+incident**. Reopen the frozen counts and their witnesses offline with
+`tell-tail incident open tell-tail-incident.json`. [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
+
 Run `tell-tail doctor` to diagnose empty or stale activity. For scripts,
 `tell-tail doctor --json --require tool-results` checks whether the collector
 has received a recognizable tool result. [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)

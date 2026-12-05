@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add execution highlights, complete frozen incident exports and a read-only
+  offline viewer. `tell-tail incident open <file>` reopens the same metric
+  members, percentile ranks, failure groups and ready witnesses.
+
 - Add a read-only collection doctor with human and JSON reports, per-signal
   receipt times, archive gap diagnostics and scriptable capability checks.
 

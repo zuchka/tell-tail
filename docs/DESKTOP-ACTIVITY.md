@@ -136,6 +136,56 @@ records. The p50 and p95 witnesses have durations of 90 ms and 240 ms.
 cargo run --locked -- desktop --trace-replay tests/fixtures/tool-trace/reliability.ndjson --open
 ```
 
+### Save and reopen a frozen incident
+
+Choose **Tool execution** or **MCP server execution**, then **Investigate**.
+You can also investigate a qualified tool, transport server or passive MCP server.
+A tool execution can span multiple servers. The MCP execution view keeps each
+client and server distinct. Each record with unknown execution scope gets its own row.
+
+The first dated failure opens the terminal tool result or failing MCP event.
+Source time orders failures by the terminal or event timestamp. On the receipt
+clock, the tool witness uses the first observed terminal receipt. The range filter
+still uses the call's source time or first receipt. A failure whose ordering
+time is unavailable has its own witness. The slowest call opens the last member
+of the ranked timing sample, including the ID tie-break. A qualifying recovery
+opens both the failed group and the matching ready event.
+
+A dated per-call gap opens the affected call and shows when the collector
+observed the gap. Earlier records that carry only a gap flag show an unknown
+time. Collector-wide gaps appear in coverage. Their timestamps cannot establish
+when an individual execution lost evidence.
+
+1. In the frozen investigation, select **Preview incident export**. Review the
+   source, adapter, selected interval, span of dated evidence, fields, omissions,
+   record count and file size.
+2. Select **Save selected incident** to download the complete group. The file
+   includes the separate missing-source-time drill, even for a bounded source
+   interval. Exports work from live memory, saved history and unmatched imports.
+   The limits are 2,048 records and 1 MiB. For an oversized group, choose a
+   smaller interval in the preview or investigate a smaller group. An expired
+   snapshot requires a fresh selection.
+3. Open the downloaded file with a web-enabled Tell-Tail binary.
+
+```sh
+tell-tail incident open tell-tail-incident.json
+tell-tail incident open --no-open tell-tail-incident.json
+```
+
+The command validates the file before serving an embedded, read-only viewer on
+a temporary loopback port. The second form prints the URL for manual opening.
+Press Ctrl-C to close it. The viewer works after the collector stops and the
+source logs and saved-history database are removed.
+
+Schema v1 records the metric version, selection, collector coverage, normalized
+facts, ordered metric members, failure-group membership, percentile ranks and
+witnesses. Record, revision, execution and source identifiers are local to the
+file. Numeric exit codes and normalized tool, provider and server labels can be
+present. Prompts, command text, arguments, output, chat titles, source paths
+and native identifiers are omitted. On open, Tell-Tail recomputes every member
+list and witness from those facts and rejects inconsistent references. Follow
+the same counts, rate components, sample ranks and recovery links in the viewer.
+
 ### Saved reliability history
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
@@ -343,7 +393,7 @@ are bounded local diagnostic views, not durable audit storage.
 
 ### Reliability HTTP reads
 
-`GET /api/activity/reliability` accepts `by=tool|transport|mcp`,
+`GET /api/activity/reliability` accepts `by=tool|transport|mcp|execution|mcp_execution`,
 `clock=source|receipt`, an optional `client` and `historical=true|false`.
 Choose `range=all` or UTC epoch milliseconds `since` (inclusive) and `until`
 (exclusive). Omitting both resolves the last hour once. Each response includes
@@ -369,6 +419,12 @@ HTTP 410, including on individual record links. A collector restart expires
 live pins. For saved pins use `dataset=saved` or `dataset=unmatched` and keep
 the `epoch`, `as_of` and `floor` values in the returned links.
 `GET /api/activity/history` reports archive availability, limits and watermarks.
+
+The investigation drill returns a pinned `preview_href`. Follow it to
+`GET /api/activity/reliability/preview`, then use its `download_href` for the
+JSON attachment. Both endpoints require the group and full snapshot pin.
+HTTP 410 means the pin expired. HTTP 413 means the complete selection exceeds
+a bundle limit. Neither response produces a partial file.
 
 Run the Rust feature matrix and browser tests described in
 [dashboard validation](TESTING-DASHBOARDS.md). The finite
