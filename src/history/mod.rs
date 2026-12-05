@@ -11,6 +11,7 @@ use std::{
 
 pub mod capture;
 pub mod cli;
+pub mod diagnostics;
 pub mod fact;
 mod import;
 #[cfg(feature = "web")]
@@ -138,6 +139,18 @@ fn private(m: fs::Metadata, dir: bool) -> Result<()> {
     }
     Ok(())
 }
+fn private_files(dir: &Path, path: &Path) -> Result<()> {
+    private(fs::symlink_metadata(path)?, false)?;
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let side = dir.join(format!("history.sqlite3{suffix}"));
+        match fs::symlink_metadata(&side) {
+            Ok(m) => private(m, false)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
 impl Db {
     pub fn open(dir: &Path, create: bool) -> Result<Self> {
         let path = dir.join("history.sqlite3");
@@ -163,15 +176,7 @@ impl Db {
                 Err(e) => return Err(e.into()),
             }
         }
-        private(fs::symlink_metadata(&path)?, false)?;
-        for suffix in ["-journal", "-wal", "-shm"] {
-            let side = dir.join(format!("history.sqlite3{suffix}"));
-            match fs::symlink_metadata(&side) {
-                Ok(m) => private(m, false)?,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e.into()),
-            }
-        }
+        private_files(dir, &path)?;
         let mut conn = Connection::open_with_flags(
             dir.canonicalize()?.join("history.sqlite3"),
             OpenFlags::SQLITE_OPEN_READ_WRITE

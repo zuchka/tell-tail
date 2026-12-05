@@ -1,0 +1,83 @@
+//! Inspect committed archive state without migration, retention, recovery or creation.
+use super::{Connection, Duration, Error, OpenFlags, Path, Result, fs, private, private_files};
+use std::{io::Read, time::Instant};
+
+pub struct Health {
+    pub enabled: bool,
+    pub last_saved_ms: Option<i64>,
+    pub gaps: u64,
+    pub last_gap_start_ms: Option<i64>,
+    pub last_gap_end_ms: Option<i64>,
+}
+pub fn inspect(dir: &Path) -> Result<Health> {
+    let path = dir.join("history.sqlite3");
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Error::Disabled),
+        other => other?,
+    };
+    private(fs::symlink_metadata(dir)?, true)?;
+    private_files(dir, &path)?;
+    // Tell-Tail uses rollback journals. A read-only SQLite WAL connection can
+    // create a shared-memory file, so reject that format before opening it.
+    let mut header = [0; 20];
+    crate::platform::open_regular(&path)?.read_exact(&mut header)?;
+    if &header[..16] != b"SQLite format 3\0" || header[18..20] != [1, 1] {
+        return Err(Error::Storage);
+    }
+    let conn = Connection::open_with_flags(
+        dir.canonicalize()?.join("history.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    conn.busy_timeout(Duration::from_millis(200))?;
+    let start = Instant::now();
+    conn.progress_handler(
+        1000,
+        Some(move || start.elapsed() > Duration::from_millis(500)),
+    );
+    conn.execute_batch(
+        "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;",
+    )?;
+    let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if !matches!(version, 1 | 2) {
+        return Err(Error::Storage);
+    }
+    Ok(conn.query_row(
+        "SELECT enabled,(SELECT max(saved) FROM versions),gaps,gap_start,gap_end FROM state WHERE singleton=1",
+        [], |r| Ok(Health { enabled:r.get(0)?, last_saved_ms:r.get(1)?, gaps:r.get(2)?,
+                            last_gap_start_ms:r.get(3)?, last_gap_end_ms:r.get(4)? }),
+    )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inspecting_an_old_archive_preserves_schema_and_expired_evidence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("history");
+        assert!(matches!(inspect(&dir), Err(Error::Disabled)));
+        assert!(!dir.exists());
+        let mut db = crate::history::Db::open(&dir, true).unwrap();
+        db.enable(1, 1).unwrap();
+        db.conn.execute_batch("INSERT INTO records(id,identity,lane) VALUES(1,'private','saved');
+            INSERT INTO versions VALUES(1,1,100,X'00'); UPDATE state SET gaps=2,gap_start=70,gap_end=80; PRAGMA user_version=1;").unwrap();
+        drop(db);
+        let path = dir.join("history.sqlite3");
+        let before = fs::read(&path).unwrap();
+        let h = inspect(&dir).unwrap();
+        assert!(h.enabled);
+        assert_eq!(
+            (
+                h.last_saved_ms,
+                h.gaps,
+                h.last_gap_start_ms,
+                h.last_gap_end_ms
+            ),
+            (Some(100), 2, Some(70), Some(80))
+        );
+        assert_eq!(fs::read(path).unwrap(), before);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+    }
+}
