@@ -19,7 +19,12 @@ impl<'a> Filter<'a> {
             || !matches!(clock, "source" | "receipt")
             || !matches!(
                 client,
-                None | Some("codex_exporter" | "chatgpt_codex_desktop" | "claude_desktop")
+                None | Some(
+                    "codex_exporter"
+                        | "synthetic_replay"
+                        | "chatgpt_codex_desktop"
+                        | "claude_desktop"
+                )
             )
         {
             return Err("Invalid reliability dimension or source");

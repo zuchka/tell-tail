@@ -70,15 +70,17 @@ impl Bridge {
         running: bool,
         demo: bool,
     ) {
-        let (updates, watermark, trace) = match traces.lock() {
+        let (updates, watermark, replay, trace) = match traces.lock() {
             Ok(s) => (
                 s.store.updates_after(self.trace_sequence),
                 s.store.snapshot().watermark,
+                s.replay,
                 TraceSource::from_state(&s),
             ),
             Err(_) => (
                 Vec::new(),
                 self.trace_sequence,
+                false,
                 TraceSource {
                     status: "unavailable",
                     ..TraceSource::default()
@@ -91,7 +93,7 @@ impl Bridge {
             .saturating_sub(self.trace_sequence)
             .saturating_sub(updates.len() as u64);
         for call in updates {
-            self.accept(format!("call-{}", call.id), project::call(&call));
+            self.accept(format!("call-{}", call.id), project::call(&call, replay));
         }
         self.trace_sequence = watermark;
         if running && self.source_tick.elapsed() < Duration::from_secs(1) {

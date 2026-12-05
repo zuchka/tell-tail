@@ -213,7 +213,7 @@ mod tests {
                 "phase":"completed","execution_success":success,"tool_error":error,"duration_ms":ms})).unwrap();
             let result = store.accept(obs.clone(), 100, false).unwrap().unwrap();
             assert!(store.accept(obs, 101, false).unwrap().is_none());
-            let mut item = project::call(&result);
+            let mut item = project::call(&result, true);
             item.id = index as u64 + 1;
             items.push(item);
         }

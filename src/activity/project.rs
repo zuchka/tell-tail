@@ -76,7 +76,7 @@ pub fn mcp(event: &Event) -> Item {
     item
 }
 
-pub fn call(call: &Call) -> Item {
+pub fn call(call: &Call, replay: bool) -> Item {
     let mut item = Item::observation(Category::Tools, "tool_call", "Tool call");
     item.facts = Some(Facts::Tool {
         call_id: call.id,
@@ -86,9 +86,17 @@ pub fn call(call: &Call) -> Item {
     });
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
-    item.client = "codex_exporter";
+    item.client = if replay {
+        "synthetic_replay"
+    } else {
+        "codex_exporter"
+    };
     item.source = "tool_telemetry";
-    item.adapter = "codex-otlp-tool-result-v1";
+    item.adapter = if replay {
+        "normalized_fixture_v1"
+    } else {
+        "codex-otlp-tool-result-v1"
+    };
     item.plugin = call.plugin.clone();
     item.server = call.server.clone();
     item.source_ref = format!("trace-{}", call.source);
@@ -156,7 +164,10 @@ mod tests {
             .accept(observation, 101, false)
             .unwrap()
             .unwrap();
-        let item = super::call(&call);
+        let replay = super::call(&call, true);
+        assert_eq!(replay.adapter, "normalized_fixture_v1");
+        assert_eq!(replay.client, "synthetic_replay");
+        let item = super::call(&call, false);
         assert_eq!(item.outcome, "completed");
         assert!(matches!(
             item.facts,
@@ -173,6 +184,6 @@ mod tests {
         let mut failed = call;
         failed.execution_success = Some(true);
         failed.tool_error = Some(true);
-        assert_eq!(super::call(&failed).outcome, "tool_error");
+        assert_eq!(super::call(&failed, false).outcome, "tool_error");
     }
 }
