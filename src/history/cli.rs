@@ -22,7 +22,7 @@ enum Action {
         #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u32).range(1..=1024))]
         mib: u32,
     },
-    /// Preview or explicitly import normalized fixture records.
+    /// Preview or explicitly import a selected normalized fixture or Codex OTLP logs file.
     Import(super::import::Selection),
     Status,
     Disable,

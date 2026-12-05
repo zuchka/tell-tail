@@ -1,11 +1,11 @@
-//! An explicit, bounded normalized-fixture adapter. No host directories are auto-imported.
+//! Explicit, bounded file adapters. No host directories are auto-imported.
 use super::{
     Db, Error, Result,
     fact::Fact,
     storage::{Change, Entry, Write},
 };
-use crate::tool_trace::{model::Observation, store::Store};
-use clap::Args;
+use crate::tool_trace::{model::Observation, otlp, store::Store};
+use clap::{Args, ValueEnum};
 use ring::digest::{SHA256, digest};
 use serde::Serialize;
 use std::{
@@ -16,16 +16,39 @@ use std::{
     sync::atomic::Ordering,
 };
 const FILE_LIMIT: u64 = 16 * 1024 * 1024;
+#[derive(Clone, Copy, Default, PartialEq, ValueEnum)]
+enum Format {
+    #[default]
+    Normalized,
+    Otlp,
+}
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Normalized => "normalized_fixture_v1",
+            Self::Otlp => "codex_otlp_logs_v1",
+        }
+    }
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Normalized => "bytes",
+            Self::Otlp => "tool_observations",
+        }
+    }
+}
 #[derive(Args)]
 pub struct Selection {
-    /// One normalized NDJSON fixture to preview or import.
+    /// Adapter used to decode the selected files.
+    #[arg(long, value_enum, default_value_t)]
+    format: Format,
+    /// One normalized NDJSON file or OTLP ExportLogsServiceRequest protobuf.
     #[arg(
         long,
         required_unless_present = "directory",
         conflicts_with = "directory"
     )]
     file: Option<PathBuf>,
-    /// Preview up to 16 explicitly selected directory entries ending in .ndjson.
+    /// Preview up to 16 explicitly selected directory files for this adapter (.ndjson or .pb/.otlp).
     #[arg(long, conflicts_with = "apply")]
     directory: Option<PathBuf>,
     #[arg(long, conflicts_with = "apply")]
@@ -43,6 +66,8 @@ pub struct Selection {
 #[derive(Default, Serialize)]
 struct Report {
     adapter: &'static str,
+    position_unit: &'static str,
+    ignored: usize,
     available: bool,
     observations: u64,
     selected: u64,
@@ -54,14 +79,29 @@ struct Report {
     complete: bool,
 }
 struct Input {
-    bytes: Vec<u8>,
+    data: Data,
+    hash: ring::digest::Digest,
     file_id: [u8; 16],
 }
+enum Data {
+    Normalized(Vec<u8>),
+    Otlp(otlp::Batch),
+}
+struct Row<'a> {
+    end: u64,
+    fingerprint: &'a [u8],
+    observation: Result<Option<Observation>>,
+}
 impl Input {
-    fn read(path: &Path) -> Result<Self> {
+    fn read(path: &Path, format: Format) -> Result<Self> {
         let f = crate::platform::open_regular(path)?;
         let m = f.metadata()?;
-        if m.len() > FILE_LIMIT {
+        if m.len()
+            > match format {
+                Format::Normalized => FILE_LIMIT,
+                Format::Otlp => otlp::MAX_BODY as u64,
+            }
+        {
             return Err(Error::Invalid);
         }
         let mut bytes = Vec::new();
@@ -72,15 +112,54 @@ impl Input {
         let mut id = [0; 16];
         id[..8].copy_from_slice(&m.dev().to_be_bytes());
         id[8..].copy_from_slice(&m.ino().to_be_bytes());
-        Ok(Self { bytes, file_id: id })
+        let hash = digest(&SHA256, &bytes);
+        let data = match format {
+            Format::Normalized => Data::Normalized(bytes),
+            Format::Otlp => {
+                Data::Otlp(otlp::decode(&bytes, "file-import").map_err(|_| Error::Invalid)?)
+            }
+        };
+        Ok(Self {
+            data,
+            hash,
+            file_id: id,
+        })
     }
-    fn rows(&self) -> impl Iterator<Item = (u64, &[u8])> {
-        self.bytes
-            .split_inclusive(|b| *b == b'\n')
-            .scan(0u64, |end, line| {
-                *end += line.len() as u64;
-                Some((*end, line.strip_suffix(b"\n").unwrap_or(line)))
-            })
+    fn end(&self) -> u64 {
+        match &self.data {
+            Data::Normalized(bytes) => bytes.len() as u64,
+            Data::Otlp(batch) => batch.observations.len() as u64,
+        }
+    }
+    fn rows(&self) -> Box<dyn Iterator<Item = Row<'_>> + '_> {
+        match &self.data {
+            Data::Normalized(bytes) => Box::new(bytes.split_inclusive(|b| *b == b'\n').scan(
+                0u64,
+                |end, line| {
+                    *end += line.len() as u64;
+                    let line = line.strip_suffix(b"\n").unwrap_or(line);
+                    let observation = if line.is_empty() {
+                        Ok(None)
+                    } else {
+                        Observation::parse(line)
+                            .map(Some)
+                            .map_err(|_| Error::Invalid)
+                    };
+                    Some(Row {
+                        end: *end,
+                        fingerprint: line,
+                        observation,
+                    })
+                },
+            )),
+            Data::Otlp(batch) => {
+                Box::new(batch.observations.iter().enumerate().map(|(i, o)| Row {
+                    end: i as u64 + 1,
+                    fingerprint: self.hash.as_ref(),
+                    observation: Ok(Some(o.clone())),
+                }))
+            }
+        }
     }
 }
 impl Selection {
@@ -92,19 +171,26 @@ impl Selection {
     }
     fn inspect(&self, input: &Input) -> Report {
         let mut r = Report {
-            adapter: "normalized_fixture_v1",
+            adapter: self.format.name(),
+            position_unit: self.format.unit(),
             available: true,
+            ignored: match &input.data {
+                Data::Otlp(b) => b.ignored,
+                _ => 0,
+            },
             ..Default::default()
         };
-        for (_, line) in input.rows() {
-            if line.is_empty() {
-                continue;
-            }
-            r.observations += 1;
-            let Ok(o) = Observation::parse(line) else {
-                r.invalid += 1;
-                continue;
+        for row in input.rows() {
+            let o = match row.observation {
+                Ok(Some(o)) => o,
+                Ok(None) => continue,
+                Err(_) => {
+                    r.observations += 1;
+                    r.invalid += 1;
+                    continue;
+                }
             };
+            r.observations += 1;
             if let Some(t) = o.timestamp_ms {
                 r.first_ms = Some(r.first_ms.map_or(t, |s| s.min(t)));
                 r.last_ms = Some(r.last_ms.map_or(t, |s| s.max(t)));
@@ -127,30 +213,32 @@ impl Selection {
         }
         let keys = db.keys()?;
         let ledger = keys.digest(
-            "fixture-import-ledger-v1",
+            "file-import-ledger-v1",
             &[
+                self.format.name().as_bytes(),
                 &input.file_id,
-                digest(&SHA256, &input.bytes).as_ref(),
+                input.hash.as_ref(),
                 &self.since.unwrap_or(-1).to_be_bytes(),
                 &self.until.unwrap_or(-1).to_be_bytes(),
             ],
         );
         let mut pos = db.position(&ledger)?;
         report.committed_through = pos;
-        if pos == input.bytes.len() as u64 {
+        if pos == input.end() {
             report.complete = true;
             return Ok(());
         }
         let mut store = Store::default();
-        store.fixture_keys = Some(keys.clone());
+        let replay = matches!(self.format, Format::Normalized);
+        store.import_keys = Some((keys.clone(), replay));
         let mut writes = Vec::new();
-        for (end, line) in input.rows() {
+        for row in input.rows() {
+            let end = row.end;
             if cancel() {
                 return Ok(());
             }
             let mut change = None;
-            if !line.is_empty() {
-                let o = Observation::parse(line).map_err(|_| Error::Invalid)?;
+            if let Some(o) = row.observation? {
                 if self.matches(o.timestamp_ms) {
                     // Rebuild the adapter's bounded correlation state while skipping committed writes.
                     if let Some(c) = store
@@ -161,14 +249,19 @@ impl Selection {
                         let key = c.history_key.as_ref();
                         let identity = key.map(|k| k.call.clone()).unwrap_or_else(|| {
                             keys.digest(
-                                "unmatched-fixture-v1",
-                                &[&input.file_id, &end.to_be_bytes(), line],
+                                "unmatched-import-v1",
+                                &[
+                                    self.format.name().as_bytes(),
+                                    &input.file_id,
+                                    &end.to_be_bytes(),
+                                    row.fingerprint,
+                                ],
                             )
                         });
                         change = Some(Change::Fact(Box::new(Entry {
                             identity,
                             unmatched: key.is_none(),
-                            fact: Fact::call(&c, true, key, &keys),
+                            fact: Fact::call(&c, replay, key, &keys),
                         })));
                     }
                 }
@@ -180,7 +273,7 @@ impl Selection {
                 change,
                 position: None,
             });
-            if writes.len() == 16 || end == input.bytes.len() as u64 {
+            if writes.len() == 16 || end == input.end() {
                 writes.last_mut().unwrap().position = Some((ledger.clone(), end));
                 let now = crate::mcp::time::now_ms();
                 db.maintain(now)?;
@@ -213,7 +306,10 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
             }
             let entry = entry?;
             if entry.file_type()?.is_file()
-                && entry.path().extension().is_some_and(|e| e == "ndjson")
+                && entry.path().extension().is_some_and(|e| match s.format {
+                    Format::Normalized => e == "ndjson",
+                    Format::Otlp => e == "pb" || e == "otlp",
+                })
             {
                 v.push(entry.path());
             }
@@ -223,12 +319,13 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
     };
     let mut reports = Vec::new();
     for file in files {
-        let input = match Input::read(&file) {
+        let input = match Input::read(&file, s.format) {
             Ok(v) => v,
             Err(e) if s.apply => return Err(e),
             Err(_) => {
                 reports.push(Report {
-                    adapter: "normalized_fixture_v1",
+                    adapter: s.format.name(),
+                    position_unit: s.format.unit(),
                     ..Default::default()
                 });
                 continue;
@@ -259,6 +356,7 @@ mod tests {
         let mut db = Db::open(&t.path().join("db"), true).unwrap();
         db.enable(7, 100).unwrap();
         let s = Selection {
+            format: Format::Normalized,
             file: None,
             directory: None,
             dry_run: false,
@@ -268,7 +366,8 @@ mod tests {
         };
         let bytes=(0..45).map(|n|format!("{{\"schema_version\":1,\"source\":\"test\",\"source_epoch\":\"fixture\",\"execution_id\":\"PRIVATE_CHAT\",\"tool\":\"a\",\"call_id\":\"PRIVATE_{n}\",\"phase\":\"completed\"}}\n")).collect::<String>().into_bytes();
         let i = Input {
-            bytes,
+            hash: digest(&SHA256, &bytes),
+            data: Data::Normalized(bytes),
             file_id: [1; 16],
         };
         let mut r = s.inspect(&i);

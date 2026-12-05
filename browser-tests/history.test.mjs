@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {batch,record} from './otlp-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,readFile,readdir,utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -12,7 +13,7 @@ async function fixture(t) {
   const dir=join(tmp,'db'), logs=join(tmp,'logs');await mkdir(logs);
   const env={...process.env,TELL_TAIL_HISTORY_DIR:dir};
   const cli=(...args)=>execFileSync(resolve(root,process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'),args,{env,cwd:root,encoding:'utf8'});
-  const start=async()=>{const s=await monitorDesktop(['--source','codex-desktop','--log-dir',logs],env);t.after(()=>s.close());return s;};
+  const start=async(...args)=>{const s=await monitorDesktop(['--source','codex-desktop','--log-dir',logs,...args],env);t.after(()=>s.close());return s;};
   return {tmp,dir,logs,cli,start};
 }
 async function json(server,href) {
@@ -97,4 +98,39 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
   assert.match(page.url(),/dataset=saved/);
   cli('history','purge');await page.getByText(/snapshot expired/).waitFor();
   assert.equal(await page.locator('#results a').count(),0);
+});
+
+test('an explicitly imported OTLP batch reconciles with its authenticated live call', async t => {
+  const {tmp,dir,cli,start}=await fixture(t);
+  cli('history','enable');
+  const key=join(tmp,'key'), config=join(tmp,'config.toml'), file=join(tmp,'PRIVATE_SELECTED.pb');
+  const server=await start('--trace-port','0','--trace-token-file',key,'--trace-config-out',config);
+  const endpoint=(await readFile(config,'utf8')).match(/endpoint = "([^"]+)"/)[1];
+  const body=batch([record('PRIVATE_NATIVE_ID')]);
+  const live=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/x-protobuf','x-tell-tail-probe-key':(await readFile(key,'utf8')).trim()},body});
+  assert.equal(live.status,200);
+  const url='/api/activity/reliability?dataset=saved&range=all';
+  const deadline=Date.now()+5000;
+  let before;
+  do {
+    before=await json(server,url);
+    if(before.rows.length) break;
+    assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,40));
+  } while(true);
+  const member=async(summary)=>(await json(server,summary.rows[0].metrics.calls.href)).rows[0];
+  const original=await member(before);
+  await writeFile(file,body);
+  const run=flag=>JSON.parse(cli('history','import','--file',file,'--format','otlp',flag));
+  assert.equal(run('--dry-run').sources[0].selected,1);
+  for(let i=0;i<2;i++){
+    const report=run('--apply').sources[0];
+    assert.equal(report.complete,true);assert.equal(report.committed_through,1);
+    const after=await json(server,url);
+    assert.equal(after.rows[0].metrics.calls.value,1);
+    const matched=await member(after);
+    assert.equal(matched.id,original.id);assert.equal(matched.revision,original.revision);
+  }
+  assert.deepEqual((await json(server,url.replace('saved','unmatched'))).rows,[]);
+  await server.close();
+  for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
 });

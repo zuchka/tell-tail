@@ -99,7 +99,7 @@ pub struct Snapshot {
 
 pub struct Store {
     pub history: Option<(crate::history::capture::Sink, bool)>,
-    pub(crate) fixture_keys: Option<crate::history::Keys>,
+    pub(crate) import_keys: Option<(crate::history::Keys, bool)>,
     identity: Identity,
     epoch: String,
     calls: BTreeMap<u64, Tracked>,
@@ -122,7 +122,7 @@ impl Default for Store {
         let epoch = identity.label("collector", 0);
         Self {
             history: None,
-            fixture_keys: None,
+            import_keys: None,
             identity,
             epoch,
             calls: BTreeMap::new(),
@@ -274,8 +274,8 @@ impl Store {
             .and_then(|(sink, replay)| Some((sink, sink.keys()?, *replay)));
         if let Some((_, keys, replay)) = &active {
             tracked.call.history_key = keys.call_key(&o, *replay);
-        } else if let Some(keys) = &self.fixture_keys {
-            tracked.call.history_key = keys.call_key(&o, true);
+        } else if let Some((keys, replay)) = &self.import_keys {
+            tracked.call.history_key = keys.call_key(&o, *replay);
         }
 
         let before = tracked.call.clone();

@@ -4,11 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium, monitorMcp, monitorDesktop } from './helpers.mjs';
-const vi = n => { const out=[]; while(n>127){out.push((n&127)|128); n=Math.floor(n/128);} out.push(n); return Buffer.from(out); };
-const msg = (n,b) => Buffer.concat([vi(n*8+2),vi(b.length),b]);
-const attr = (k,v) => msg(6,Buffer.concat([msg(1,Buffer.from(k)),msg(2,msg(1,Buffer.from(v)))]));
-const record = (id, success='true', ns='mcp__codex_apps__railway') => Buffer.concat(Object.entries({'event.name':'codex.tool_result',tool_name:'_search_docs',tool_namespace:ns,mcp_server:'codex_apps','conversation.id':'PRIVATE_CHAT',call_id:id,duration_ms:'123',success,arguments:'PRIVATE_ARGUMENTS',output:'PRIVATE_BALANCE'}).map(([k,v])=>attr(k,v)));
-const batch = records => msg(1,msg(2,Buffer.concat(records.map(r=>msg(2,r)))));
+import {batch,record} from './otlp-fixture.mjs';
 
 test('tool calls flow through authenticated OTLP, freeze outcomes, filter, paginate and fit mobile', async t => {
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-traces-')); t.after(()=>rm(dir,{recursive:true,force:true}));
