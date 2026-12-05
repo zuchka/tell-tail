@@ -55,15 +55,56 @@ const TOOL_METRICS: &[&str] = &[
     "conflict",
 ];
 
+/// Usable verdicts for reliability. Raw observations stay available on the item.
+#[derive(Default, serde::Serialize)]
+pub struct ToolVerdict {
+    execution: Option<bool>,
+    execution_basis: Option<&'static str>,
+    tool_error: Option<bool>,
+    nonzero_exit: Option<i32>,
+}
+
+pub fn tool_verdict(item: &Item) -> Option<ToolVerdict> {
+    let Facts::Tool {
+        correlated,
+        status,
+        terminal_phase,
+        ..
+    } = item.facts?
+    else {
+        return None;
+    };
+    if !correlated
+        || !item.completion_observed
+        || matches!(status, Status::Conflict | Status::Denied)
+    {
+        return Some(ToolVerdict::default());
+    }
+    let (execution, execution_basis) = match item.execution_success {
+        Some(success) => (Some(success), Some("host_verdict")),
+        None if terminal_phase == Some(Phase::Failed) && item.tool_error != Some(true) => {
+            (Some(false), Some("failed_terminal_phase"))
+        }
+        None => (None, None),
+    };
+    Some(ToolVerdict {
+        execution,
+        execution_basis,
+        tool_error: item.tool_error,
+        nonzero_exit: item
+            .inspection
+            .as_ref()
+            .and_then(|ctx| ctx.exit_code)
+            .filter(|code| *code != 0),
+    })
+}
+
 pub fn tools<'a>(items: impl IntoIterator<Item = &'a Item>) -> Members {
     let mut members = Members::new(TOOL_METRICS);
     let mut timed = Vec::new();
     for item in items {
         let Some(Facts::Tool {
-            correlated,
-            status,
-            terminal_phase,
-            ..
+            correlated, status, ..
         }) = item.facts
         else {
             continue;
@@ -83,23 +124,10 @@ pub fn tools<'a>(items: impl IntoIterator<Item = &'a Item>) -> Members {
             Status::Conflict => members.add("conflict", id),
             Status::Completed | Status::Failed => members.add("timing_eligible", id),
         }
-        let usable_result =
-            item.completion_observed && !matches!(status, Status::Conflict | Status::Denied);
-        let mut execution = None;
-        let mut tool_error = None;
-        let mut exit_failed = false;
-        if usable_result {
-            execution = item.execution_success.or_else(|| {
-                (terminal_phase == Some(Phase::Failed) && item.tool_error != Some(true))
-                    .then_some(false)
-            });
-            tool_error = item.tool_error;
-            exit_failed = item
-                .inspection
-                .as_ref()
-                .and_then(|ctx| ctx.exit_code)
-                .is_some_and(|c| c != 0);
-        }
+        let verdict = tool_verdict(item).expect("tool facts");
+        let execution = verdict.execution;
+        let tool_error = verdict.tool_error;
+        let exit_failed = verdict.nonzero_exit.is_some();
         members.add(
             if execution.is_some() {
                 "execution_known"

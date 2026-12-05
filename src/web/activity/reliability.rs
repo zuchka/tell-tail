@@ -5,7 +5,7 @@ use crate::activity::{
     reliability::{
         Members,
         mcp::{FailureGroup, Recovery, servers},
-        tools,
+        tool_verdict, tools,
     },
 };
 use axum::{
@@ -165,7 +165,7 @@ fn list_row(i: &Item, links: &Links) -> Value {
     json!({"id":i.id.to_string(),"revision":i.revision.to_string(),"href":links.item(i.id),"subject":i.subject,
         "outcome":i.outcome,"occurred_ms":i.occurred_ms,"received_ms":i.received_ms,"duration_ms":i.duration_ms,
         "duration_basis":i.duration_basis,"execution_success":i.execution_success,"tool_error":i.tool_error,
-        "exit_code":i.inspection.as_ref().and_then(|c|c.exit_code),"facts":i.facts})
+        "reliability_verdict":tool_verdict(i),"exit_code":i.inspection.as_ref().and_then(|c|c.exit_code),"facts":i.facts})
 }
 
 fn evidence(

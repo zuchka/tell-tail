@@ -227,7 +227,10 @@ two named metric cells. Failure-group rows link to their member observations
 and, where available, the ready witness. Percentile details include the sample
 size (`total`), one-based rank, duration basis, witness ID and pinned item
 link. An empty selection has an empty row list. An empty timing sample also has
-a null witness.
+a null witness. Tool rows and pinned tool details also expose
+`reliability_verdict`. Its execution basis distinguishes a reported host
+verdict from a failed terminal phase. Raw observations remain visible alongside
+the values that qualified for the counts.
 
 Use the server-provided `next_href` for summary and member pages. Group handles
 are local to the selected dimensions and frozen cohort. Record IDs are local to

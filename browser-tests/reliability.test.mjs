@@ -3,12 +3,20 @@ import {test} from 'node:test';
 import {mkdtemp, rm, appendFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {chromium, monitorDesktop} from './helpers.mjs';
 
 async function read(url,href) {
   const r=await fetch(new URL(href,url));
   assert.equal(r.status,200,href);
   return r.json();
+}
+async function untilObserved(check) {
+  const deadline=Date.now()+10_000;
+  while (!await check()) {
+    assert.ok(Date.now()<deadline,'Timed out waiting for the collector revision');
+    await delay(25);
+  }
 }
 async function apply(page,by) {
   await page.locator('[name=by]').selectOption(by);
@@ -68,7 +76,8 @@ test('tools and transport totals drill to the worked calls, missing verdicts and
       assert.deepEqual(drill.rows.map(r=>r.id).sort(),names.map(n=>aliases.get(n)).sort(),metric);
       for(const r of drill.rows){
         const full=await read(server.url,r.href);
-        assert.equal(full.revision,r.revision);assert.deepEqual(full.facts,r.facts);
+        assert.equal(full.revision,r.revision);assert.deepEqual(full.facts,r.facts);assert.deepEqual(full.reliability_verdict,r.reliability_verdict);
+        if(metric==='execution_failed') assert.equal(full.reliability_verdict.execution_basis,'host_verdict');
       }
     }
     for (const [metric,who,ms,rank] of [['p50','C3',90,2],['p95','C2',240,3]]) {
@@ -113,6 +122,10 @@ test('passive MCP drill preserves the failure, matching ready and frozen counts 
   assert.equal(await page.locator('dt').filter({hasText:/^Phase$/}).locator('+ dd').textContent(),'startup');
   assert.equal(await page.locator('tbody tr').count(),1);
   await appendFile(file,line(5,'failed','A'));
+  await untilObserved(async()=>{
+    const s=await read(server.url,'/api/activity/reliability?range=all&by=mcp');
+    return s.rows[0].metrics.failures.value===3;
+  });
   await page.getByText(/New evidence available/).waitFor();
   await back(page);await back(page);assert.equal(page.url(),list);
   await back(page);
@@ -142,10 +155,10 @@ test('mirrored Claude failures count once, retain both provenance references, an
   const frozen=page.url();
   assert.equal(await page.locator('tbody tr').count(),1);
   await appendFile(aggregate,prefix+'01.031Z [error] [docs] Server transport closed unexpectedly\n');
-  await page.waitForFunction(async()=>{
-    const current=await (await fetch('/api/activity/reliability?by=mcp&range=all')).json();
-    const members=await (await fetch(current.rows[0].metrics.failures.href)).json();
-    const detail=await (await fetch(members.rows[0].href)).json();
+  await untilObserved(async()=>{
+    const current=await read(server.url,'/api/activity/reliability?by=mcp&range=all');
+    const members=await read(server.url,current.rows[0].metrics.failures.href);
+    const detail=await read(server.url,members.rows[0].href);
     return detail.evidence.length===2;
   });
   await page.reload();await page.getByRole('heading',{name:'Source references'}).waitFor();

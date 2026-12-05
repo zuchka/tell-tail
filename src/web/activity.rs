@@ -246,7 +246,22 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
         Ok(item) if p.contains_key("input") => {
             super::trace::private_input(&req, item.inspection.as_deref())
         }
-        Ok(item) => json(&item, 16 * 1024),
+        Ok(item) => {
+            #[derive(serde::Serialize)]
+            struct Detail<'a> {
+                #[serde(flatten)]
+                item: &'a crate::activity::model::Item,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                reliability_verdict: Option<crate::activity::reliability::ToolVerdict>,
+            }
+            json(
+                &Detail {
+                    item: &item,
+                    reliability_verdict: crate::activity::reliability::tool_verdict(&item),
+                },
+                16 * 1024,
+            )
+        }
         Err(e) => failure(e),
     }
 }

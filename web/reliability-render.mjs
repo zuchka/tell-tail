@@ -118,12 +118,14 @@ export function evidence(target,data,link) {
       if (r.id===s.witness?.id) tr.dataset.witness='true';
       const a=link('Record '+r.id,r.href);
       tr.insertCell().append(...(ranked?[String(data.offset+index+1)+' · ']:[]),a,el('div','context',r.subject));
-      const desc=tr.insertCell();desc.append(outcomes[r.outcome] ?? r.outcome);
+      const desc=tr.insertCell();
+      desc.append(r.facts.domain==='tool' ? r.facts.status : (outcomes[r.outcome] ?? r.outcome));
       const facts=[];
       if (r.execution_success!=null) facts.push('Host '+(r.execution_success?'success':'failure'));
       if (r.tool_error!=null) facts.push('Tool error '+r.tool_error);
       if (r.exit_code!=null) facts.push('Exit '+r.exit_code);
       if (r.facts.terminal_phase) facts.push('Terminal phase '+r.facts.terminal_phase);
+      if (r.reliability_verdict?.execution_basis==='failed_terminal_phase') facts.push('Execution failure from terminal phase');
       if (r.facts.reason) facts.push(r.facts.reason);
       if (facts.length) desc.append(el('div','context',facts.join(' · ')));
       tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis ?? ''));
@@ -135,15 +137,18 @@ export function record(target,r) {
   target.append(el('h2','','Record '+r.id+' · '+r.subject));
   const dl=el('dl');
   const fields={
-    'Activity revision':r.revision,'Outcome':outcomes[r.outcome] ?? r.outcome,'Source':r.source,'Client':r.client,
+    'Activity revision':r.revision,'Recorded outcome':r.facts?.domain==='tool'?r.facts.status:(outcomes[r.outcome] ?? r.outcome),'Source':r.source,'Client':r.client,
     'Adapter':r.adapter,'Source reference':r.source_ref,'Server':r.server,'Provider':r.plugin,
     'Scope':r.scope_ref ?? r.scope,'Source time':stamp(r.occurred_ms),'First receipt':stamp(r.received_ms),
     'Origin':r.historical?'Imported history':'Live intake'
   };
   if (r.facts?.domain==='tool') Object.assign(fields,{
-    'Local call ID':r.facts.call_id,'Correlated':r.facts.correlated,'Status':r.facts.status,'Terminal phase':r.facts.terminal_phase,
+    'Local call ID':r.facts.call_id,'Correlated':r.facts.correlated,'Terminal phase':r.facts.terminal_phase,
     'Start observed':r.start_observed,'Completion observed':r.completion_observed,'Host success':r.execution_success,
-    'Tool error':r.tool_error,'Captured process exit':r.inspection?.exit_code,'Duration':r.duration_ms==null?null:r.duration_ms+' ms',
+    'Tool error':r.tool_error,'Execution verdict used in counts':r.reliability_verdict.execution==null?null:(r.reliability_verdict.execution?'Succeeded':'Failed'),
+    'Execution verdict basis':r.reliability_verdict.execution_basis?.replaceAll('_',' '),
+    'Tool error used in counts':r.reliability_verdict.tool_error,'Nonzero exit used in counts':r.reliability_verdict.nonzero_exit,
+    'Captured process exit':r.inspection?.exit_code,'Duration':r.duration_ms==null?null:r.duration_ms+' ms',
     'Duration basis':r.duration_basis
   });
   if (r.facts?.domain==='mcp') Object.assign(fields,{
