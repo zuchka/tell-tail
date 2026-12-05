@@ -3,7 +3,7 @@ fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tell-tail"))
 }
 #[test]
-fn desktop_once_unifies_observations_without_private_values() {
+fn ai_once_unifies_observations_without_private_values() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("desktop.log"),
@@ -11,7 +11,7 @@ fn desktop_once_unifies_observations_without_private_values() {
     )
     .unwrap();
     let result = bin()
-        .args(["desktop", "--source", "codex-desktop", "--log-dir"])
+        .args(["ai", "--source", "codex-desktop", "--log-dir"])
         .arg(dir.path())
         .args(["--once", "--output", "json"])
         .output()
@@ -40,33 +40,30 @@ fn desktop_once_unifies_observations_without_private_values() {
     );
 }
 #[test]
-fn ai_help_names_the_primary_command_and_alias() {
+fn ai_help_names_the_command() {
     let help = bin().arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout);
     assert!(help.contains("tell-tail ai --open"));
-    assert!(help.contains("alias: desktop"));
-    for name in ["ai", "desktop"] {
-        let output = bin().args([name, "--help"]).output().unwrap();
-        assert!(output.status.success());
-        assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: tell-tail ai [OPTIONS]"));
-    }
+    let output = bin().args(["ai", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: tell-tail ai [OPTIONS]"));
 }
 
 #[test]
-fn literal_activity_command_names_can_still_be_monitored() {
+fn desktop_is_a_plain_filename_and_ai_can_be_escaped() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["ai", "desktop"] {
         fs::write(dir.path().join(name), "INFO example\n").unwrap();
-        let relative = format!("./{name}");
-        for args in [
-            vec![relative.as_str(), "--once", "--output", "json"],
-            vec!["--once", "--output", "json", "--", name],
-        ] {
-            let output = bin().current_dir(dir.path()).args(args).output().unwrap();
-            assert!(output.status.success());
-            let row: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(row["totals"]["records"], 1);
-        }
+    }
+    for args in [
+        vec!["desktop", "--once", "--output", "json"],
+        vec!["./ai", "--once", "--output", "json"],
+        vec!["--once", "--output", "json", "--", "ai"],
+    ] {
+        let output = bin().current_dir(dir.path()).args(args).output().unwrap();
+        assert!(output.status.success());
+        let row: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(row["totals"]["records"], 1);
     }
 }
 

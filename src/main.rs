@@ -126,8 +126,8 @@ fn main() {
         std::process::exit(tell_tail::writer::run_helper());
     }
     let entry = std::env::args_os().nth(1);
-    if let Some(name @ ("ai" | "desktop" | "mcp")) = entry.as_deref().and_then(|arg| arg.to_str()) {
-        let desktop = name != "mcp";
+    if let Some(name @ ("ai" | "mcp")) = entry.as_deref().and_then(|arg| arg.to_str()) {
+        let desktop = name == "ai";
         let mut command = tell_tail::mcp::cli::Args::command();
         if desktop {
             command = command.name("tell-tail ai").about(
