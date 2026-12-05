@@ -24,7 +24,7 @@ pub fn inspect(dir: &Path) -> Result<Health> {
     if &header[..16] != b"SQLite format 3\0" || header[18..20] != [1, 1] {
         return Err(Error::Storage);
     }
-    let conn = Connection::open_with_flags(
+    let mut conn = Connection::open_with_flags(
         dir.canonicalize()?.join("history.sqlite3"),
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX

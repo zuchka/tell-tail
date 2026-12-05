@@ -44,7 +44,7 @@ Declared direct dependency licenses from `cargo metadata --locked`:
 | memchr | 2.8.3 | Unlicense OR MIT |
 | ratatui | 0.30.2 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
-| rusqlite (bundled SQLite) | 0.37.0 | MIT |
+| rusqlite (bundled SQLite) | 0.41.1 | MIT |
 | rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | serde | 1.0.229 | MIT OR Apache-2.0 |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 |
