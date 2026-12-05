@@ -22,8 +22,15 @@ Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
 
 ## Install and try it
 
-Install Tell-Tail through Homebrew or
-[crates.io](https://crates.io/crates/tell-tail):
+On Apple Silicon Macs running macOS 14+ or on x86_64 or ARM64 Linux,
+install Tell-Tail and open the MCP demo in your browser. The demo uses synthetic logs.
+
+```sh
+curl -fsSL https://tell-tail.dev/install.sh | bash
+~/.local/bin/tell-tail mcp --demo --open
+```
+
+You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
 ```sh
 brew install ding-labs/tap/tell-tail
