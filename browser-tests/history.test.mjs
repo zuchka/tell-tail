@@ -1,12 +1,13 @@
+import {evidenceGraph,pages} from './reliability-evidence.mjs';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
-import {batch,record} from './otlp-fixture.mjs';
+import {attr,batch,record} from './otlp-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,readFile,readdir,utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {chromium,monitorDesktop,root} from './helpers.mjs';
+import {chromium,monitorDesktop,openIncident,root} from './helpers.mjs';
 
 async function fixture(t) {
   const tmp=await mkdtemp(join(tmpdir(),'tell-tail-history-'));
@@ -220,3 +221,69 @@ for(const limit of ['age','size']) {
     assert.equal(ids.size,retained.value);
   });
 }
+
+test('a project-filtered CLI cohort preserves exact evidence across overlap, reimport and offline open',async t=>{
+  const {tmp,dir,cli,start}=await fixture(t);
+  const seed=(await readFile(join(root,'tests/fixtures/codex-rollout/exec-0.171.jsonl'),'utf8')).trim().split('\n').map(r=>JSON.parse(r));
+  const header=seed[0],calls=seed.filter(r=>['function_call','function_call_output','item_completed'].includes(r.payload.type));
+  const generated=Array.from({length:125},(_,i)=>calls.map(row=>{
+    const r=structuredClone(row),p=r.payload,id='native_'+i;
+    if(p.item){p.item.id=id;p.item.exit_code=i%7===0?2:0;p.item.duration={secs:0,nanos:i*1_000_000};}
+    else p.call_id=id;
+    return r;
+  })).flat();
+  const file=join(tmp,'PRIVATE_rollout.jsonl');
+  const contents=[...seed.slice(0,3),...generated,seed.at(-1)].map(r=>JSON.stringify(r)).join('\n')+'\n';
+  await writeFile(file,contents);
+  const run=flag=>JSON.parse(cli('history','import','--file',file,'--format','codex-rollout',flag)).sources[0];
+  assert.equal(run('--dry-run').selected,125);
+  cli('history','enable');
+  const project=JSON.parse(cli('history','workspace','--path','/PRIVATE/worktree','--alias','Demo')).id;
+  assert.equal(run('--apply').committed_through,125);
+  const {server,post}=await receiver(tmp,start);
+  const base='/api/activity/reliability?dataset=saved&range=all&by=tool&client=codex_cli&project='+project;
+  const summary=await json(server,base);assert.equal(summary.projects[project],'Demo');
+  const row=summary.rows[0];assert.equal(row.metrics.calls.value,125);assert.equal(row.metrics.exit_failed.value,18);
+  const graph=await evidenceGraph(server.url,row);assert.equal(graph.members.timed.length,125);assert.equal(graph.percentiles.p95.rank,119);
+  const originals=await pages(server.url,row.metrics.calls.href);
+  const first=originals.rows.find(r=>r.duration_ms===0);
+  const original=await json(server,first.href);
+  assert.equal(original.client,'codex_cli');assert.equal(original.workspace.alias,'Demo');assert.equal(original.rollout.witnesses.length,3);
+  const raw=Buffer.from(contents);
+  for(const w of original.rollout.witnesses){const record=JSON.parse(raw.subarray(w.offset).toString().split('\n')[0]);assert.equal(record.payload.item?.id??record.payload.call_id,'native_0');}
+  assert.equal((await json(server,base.replace(project,'unknown'))).rows.length,0);
+  const before=JSON.parse(cli('history','status')).watermark;run('--apply');assert.equal(JSON.parse(cli('history','status')).watermark,before);
+
+  const otlp=batch([Buffer.concat(Object.entries({'event.name':'codex.tool_result','tool_name':'exec_command',
+    'conversation.id':header.payload.id,call_id:'native_0',duration_ms:'12',success:'true'}).map(([k,v])=>attr(k,v)))]);
+  await post(otlp);
+  const deadline=Date.now()+8000;let updated;
+  do{updated=await json(server,base);if(updated.rows.length===2)break;assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,40));}while(true);
+  const combined=new Set();
+  for(const group of updated.rows){
+    await evidenceGraph(server.url,group);
+    for(const r of (await pages(server.url,group.metrics.calls.href)).rows){assert.ok(!combined.has(r.id));combined.add(r.id);}
+  }
+  assert.deepEqual(combined,new Set(originals.rows.map(r=>r.id)));
+  assert.deepEqual(await json(server,first.href),original);
+  const merged=updated.rows.find(r=>r.dimensions.client==='codex_exporter');
+  const matched=(await pages(server.url,merged.metrics.calls.href)).rows[0],detail=await json(server,matched.href);
+  assert.equal(detail.id,first.id);assert.notEqual(detail.revision,first.revision);assert.equal(detail.rollout.exporter,true);
+  assert.equal(detail.duration_ms,12);assert.equal(detail.rollout.fields.exit_code,2);
+  const investigation=await json(server,merged.investigation_href),preview=await json(server,investigation.selection.preview_href);
+  const bytes=await (await fetch(new URL(preview.download_href,server.url))).text();assert.doesNotMatch(bytes,/PRIVATE_|call_smoke|native_0/);assert.ok(!bytes.includes(project));
+  const bundle=join(tmp,'incident.json');await writeFile(bundle,bytes);
+  const offline=await openIncident(bundle);t.after(()=>offline.close());
+  const reopened=await json(offline,'/api/activity/reliability');assert.equal(reopened.incident.project,'project-1');
+  assert.deepEqual(await evidenceGraph(offline.url,reopened.rows[0]),await evidenceGraph(server.url,merged));
+  const offDetail=await json(offline,(await pages(offline.url,reopened.rows[0].metrics.calls.href)).rows[0].href);
+  assert.deepEqual(offDetail.rollout.witnesses.map(w=>[w.shape,w.offset]),detail.rollout.witnesses.map(w=>[w.shape,w.offset]));
+  assert.ok(offDetail.rollout.witnesses.every(w=>/^source-\d+$/.test(w.file)));
+  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
+  await page.goto(new URL('activity/reliability?'+new URL(updated.href,server.url).searchParams,server.url).href);
+  await page.locator('td > a[data-metric=calls]').first().click();await page.getByRole('link',{name:/^Record /}).first().click();
+  await page.getByRole('heading',{name:'Codex CLI rollout evidence'}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('project'),project);
+  for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
+});
+
