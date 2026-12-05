@@ -1,17 +1,19 @@
 //! The archive wire format is an allowlist. Never serialize an Activity item or an inspection.
 use super::Keys;
+#[cfg(any(feature = "web", test))]
 use crate::{
     activity::{
         model::{Evidence, Item},
         project,
     },
+    tool_trace::inspection::Inspection,
+};
+use crate::{
     mcp::model::{Event, Host, Kind, Reason},
-    tool_trace::{
-        inspection::Inspection,
-        model::{Call, DurationBasis, Observation, Phase, Status},
-    },
+    tool_trace::model::{Call, DurationBasis, Observation, Phase, Status},
 };
 use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "web", test))]
 use std::sync::Arc;
 
 fn label(s: &str) -> Option<String> {
@@ -216,6 +218,7 @@ impl Fact {
             },
         }
     }
+    #[cfg(any(feature = "web", test))]
     pub fn item(&self, id: u64, revision: u64) -> Item {
         let mut i = match &self.domain {
             Domain::Tool {
