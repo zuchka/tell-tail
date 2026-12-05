@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium, monitorMcp, monitorDesktop } from './helpers.mjs';
-import {batch,record} from './otlp-fixture.mjs';
+import {attr,batch,record} from './otlp-fixture.mjs';
 
 test('tool calls flow through authenticated OTLP, freeze outcomes, filter, paginate and fit mobile', async t => {
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-traces-')); t.after(()=>rm(dir,{recursive:true,force:true}));
