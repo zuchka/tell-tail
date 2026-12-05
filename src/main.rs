@@ -98,6 +98,23 @@ fn run(args: &Args) -> io::Result<i32> {
 fn main() {
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|arg| arg == "doctor")
+    {
+        let args = tell_tail::doctor::Args::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail doctor"))
+                .chain(std::env::args_os().skip(2)),
+        );
+        std::process::exit(match tell_tail::doctor::run(args) {
+            Ok(code) => code,
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
+            Err(_) => {
+                eprintln!("tell-tail: could not write doctor report");
+                2
+            }
+        });
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|arg| arg == "history")
     {
         let args = tell_tail::history::cli::Args::parse_from(

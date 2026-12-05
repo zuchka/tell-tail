@@ -48,3 +48,5 @@ pub mod activity;
 pub mod log_sources;
 
 pub mod history;
+
+pub mod doctor;
