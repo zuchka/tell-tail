@@ -12,6 +12,9 @@ pub struct State {
     pub replay: bool,
     pub running: bool,
     pub last_received_ms: Option<i64>,
+    /// Receipt time of the most recent authenticated tool result accepted by the store.
+    pub last_result_ms: Option<i64>,
+    pub last_rejected_ms: Option<i64>,
     pub accepted_batches: u64,
     pub rejected_batches: u64,
     pub ignored_records: u64,
@@ -43,7 +46,7 @@ impl State {
             "mode":if self.replay {"synthetic_replay"} else {"result_only"},"adapter":if self.replay {"normalized_fixture_v1"} else {"codex-otlp-tool-result-v1"},"verified_client":if self.replay {None} else {Some("26.1111.21308 / codex-cli 0.169.0-alpha.11.1")},
             "capabilities":if self.replay {serde_json::json!({"synthetic_fixture":true,"live_capture_verified":false})} else {serde_json::json!({"starts":false,"nested_calls":"verified_railway","parallel_calls":"verified_railway","subagents":"unverified","cancellation":"unverified","tool_errors":"unverified","parent_calls":self.inspecting,"retained_turn_link_records":self.links.retained_records()})},
             "attribution":if self.replay {"Fixture supplied labels; no verified plugin mapping"} else {"Hosted provider namespace suffix; not an installed manifest identity"},
-            "observed_plugins":self.store.observed_plugins(),"last_received_ms":self.last_received_ms,"accepted_batches":self.accepted_batches.to_string(),"rejected_batches":self.rejected_batches.to_string(),
+            "observed_plugins":self.store.observed_plugins(),"last_received_ms":self.last_received_ms,"last_result_ms":self.last_result_ms,"last_rejected_ms":self.last_rejected_ms,"accepted_batches":self.accepted_batches.to_string(),"rejected_batches":self.rejected_batches.to_string(),
             "last_rejection":self.last_rejection,"ignored_records":self.ignored_records.to_string(),"rejected_records":self.rejected_records.to_string(),"inspecting":self.inspecting,"durable":false,"snapshot":self.store.snapshot()})
     }
 }
