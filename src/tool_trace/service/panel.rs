@@ -1,5 +1,6 @@
 //! Read-only MCP access to the managed collector. Only this projection crosses the host bridge.
-use super::{Paths, response_json, snapshot};
+use super::{Paths, collector_json, response_json, snapshot};
+use crate::tool_trace::{identity::is_chat_id, model::PanelCall};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -10,27 +11,31 @@ use rmcp::{
     },
     service::RequestContext,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io, sync::Arc};
 
 const OPEN_PANEL: &str = "open_tool_activity";
-const PANEL_URI: &str = "ui://tell-tail/tool-activity-v1.html";
+const PANEL_URI: &str = "ui://tell-tail/tool-activity-v2.html";
 const FEED_URI: &str = "tell-tail://desktop/recent-calls";
 const MIME: &str = "text/html;profile=mcp-app";
 const RECENT_CALLS: &str = "tell_tail_recent_calls";
 
-#[derive(Deserialize, Serialize)]
-struct CallRow {
-    tool: String,
-    status: String,
-    completed_ms: Option<i64>,
-    received_ms: i64,
-    duration_ms: Option<u64>,
-    execution_success: Option<bool>,
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    #[default]
+    Chat,
+    Desktop,
 }
 
-fn live_rows(page: &Value) -> Option<Vec<CallRow>> {
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FeedArgs {
+    scope: Scope,
+}
+
+fn live_rows(page: &Value) -> Option<Vec<PanelCall>> {
     if page["schema_version"] != 1 {
         return None;
     }
@@ -49,28 +54,44 @@ fn live_rows(page: &Value) -> Option<Vec<CallRow>> {
         .collect()
 }
 
-fn activity(paths: &Paths) -> Value {
-    let offline = json!({"status":"offline", "calls":[]});
+fn activity(paths: &Paths, chat: Option<&str>) -> Value {
+    let scope = if chat.is_some() { "chat" } else { "desktop" };
+    let empty = |status| json!({"scope":scope,"status":status,"calls":[]});
     let Ok(install) = paths.install() else {
-        return offline;
+        return empty("offline");
     };
     let Some(source) = snapshot(install.web_port) else {
-        return offline;
+        return empty("offline");
     };
-    let Some(calls) =
+    let supports_scope = source["panel_scopes"]
+        .as_array()
+        .is_some_and(|scopes| scopes.iter().any(|v| v == scope));
+    let calls = if supports_scope {
+        collector_json(
+            install.web_port,
+            &format!("/api/traces/panel/{scope}"),
+            chat,
+        )
+        .filter(|page| page["scope"] == scope && page["schema_version"] == 1)
+        .and_then(|mut page| serde_json::from_value::<Vec<PanelCall>>(page["calls"].take()).ok())
+    } else if chat.is_none() {
+        // Older collectors can still satisfy an explicit desktop-wide read.
         response_json(install.web_port, "/api/traces/calls").and_then(|page| live_rows(&page))
-    else {
-        return json!({"status":"unavailable", "calls":[]});
+    } else {
+        return empty("upgrade_required");
     };
-    json!({"status":source["status"], "calls":calls})
+    match calls {
+        Some(calls) => json!({"scope":scope, "status":source["status"], "calls":calls}),
+        None => empty("unavailable"),
+    }
 }
 
 struct Panel(Arc<Paths>);
 
 impl Panel {
-    async fn feed(&self) -> Result<Value, ErrorData> {
+    async fn feed(&self, chat: Option<String>) -> Result<Value, ErrorData> {
         let paths = self.0.clone();
-        tokio::task::spawn_blocking(move || activity(&paths))
+        tokio::task::spawn_blocking(move || activity(&paths, chat.as_deref()))
             .await
             .map_err(|_| ErrorData::internal_error("Unable to read the collector", None))
     }
@@ -96,13 +117,14 @@ impl ServerHandler for Panel {
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let schema = json!({"type":"object","properties":{},"additionalProperties":false});
-        let tool = |name, description| {
+        let tool = |name, description, schema: &Value| {
             Tool::new(name, description, schema.as_object().unwrap().clone())
                 .with_annotations(ToolAnnotations::new().read_only(true).open_world(false))
         };
         let open = tool(
             OPEN_PANEL,
-            "Open Tell-Tail to see recent tool results across local Codex chats.",
+            "Open Tell-Tail to see tool results from this Codex chat.",
+            &schema,
         )
         .with_title("Tell-Tail")
         .with_meta(MetaObject(
@@ -116,12 +138,17 @@ impl ServerHandler for Panel {
             .into_iter()
             .collect(),
         ));
-        let refresh =
-            tool(RECENT_CALLS, "Refresh the desktop activity panel.").with_meta(MetaObject(
-                [("ui".into(), json!({"visibility":["app"]}))]
-                    .into_iter()
-                    .collect(),
-            ));
+        let feed_schema = json!({"type":"object","properties":{"scope":{"type":"string","enum":["chat","desktop"],"default":"chat"}},"additionalProperties":false});
+        let refresh = tool(
+            RECENT_CALLS,
+            "Refresh tool results for the chosen panel scope.",
+            &feed_schema,
+        )
+        .with_meta(MetaObject(
+            [("ui".into(), json!({"visibility":["app"]}))]
+                .into_iter()
+                .collect(),
+        ));
         Ok(ListToolsResult::with_all_items(vec![open, refresh]))
     }
 
@@ -142,7 +169,7 @@ impl ServerHandler for Panel {
         _: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         if request.uri == FEED_URI {
-            let feed = ResourceContents::text(self.feed().await?.to_string(), FEED_URI)
+            let feed = ResourceContents::text(self.feed(None).await?.to_string(), FEED_URI)
                 .with_mime_type("application/json");
             return Ok(ReadResourceResult::new(vec![feed]).into());
         }
@@ -168,24 +195,44 @@ impl ServerHandler for Panel {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         if request.name != OPEN_PANEL && request.name != RECENT_CALLS {
             return Err(ErrorData::invalid_params("Unknown Tell-Tail tool", None));
         }
-        if request.arguments.is_some_and(|args| !args.is_empty()) {
-            return Ok(CallToolResult::error(vec![ContentBlock::text(
-                "This tool takes no arguments.",
-            )])
-            .into());
-        }
+        let arguments = request.arguments.unwrap_or_default();
         if request.name == OPEN_PANEL {
+            if !arguments.is_empty() {
+                return Err(ErrorData::invalid_params(
+                    "The panel opens without arguments",
+                    None,
+                ));
+            }
             return Ok(CallToolResult::success(vec![ContentBlock::text(
-                "Opened Tell-Tail desktop activity.",
+                "Opened Tell-Tail tool activity.",
             )])
             .into());
         }
-        Ok(CallToolResult::structured(self.feed().await?).into())
+        let args: FeedArgs = serde_json::from_value(Value::Object(arguments))
+            .map_err(|_| ErrorData::invalid_params("Expected a chat or desktop scope", None))?;
+        let chat = match args.scope {
+            Scope::Desktop => None,
+            Scope::Chat => {
+                let Some(id) = context
+                    .meta
+                    .get("threadId")
+                    .and_then(Value::as_str)
+                    .filter(|id| is_chat_id(id))
+                else {
+                    return Ok(CallToolResult::structured(
+                        json!({"scope":"chat","status":"chat_unavailable","calls":[]}),
+                    )
+                    .into());
+                };
+                Some(id.to_owned())
+            }
+        };
+        Ok(CallToolResult::structured(self.feed(chat).await?).into())
     }
 }
 

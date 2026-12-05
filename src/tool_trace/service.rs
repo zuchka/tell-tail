@@ -242,6 +242,9 @@ fn launchctl(args: &[&str]) -> io::Result<bool> {
     }
 }
 fn response_json(port: u16, path: &str) -> Option<serde_json::Value> {
+    collector_json(port, path, None)
+}
+fn collector_json(port: u16, path: &str, chat: Option<&str>) -> Option<serde_json::Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(1)))
         .max_redirects(0)
@@ -249,10 +252,11 @@ fn response_json(port: u16, path: &str) -> Option<serde_json::Value> {
         .max_response_header_size(8192)
         .build()
         .into();
-    let mut response = agent
-        .get(format!("http://127.0.0.1:{port}{path}"))
-        .call()
-        .ok()?;
+    let mut request = agent.get(format!("http://127.0.0.1:{port}{path}"));
+    if let Some(chat) = chat {
+        request = request.header("x-tell-tail-thread", chat);
+    }
+    let mut response = request.call().ok()?;
     let body = response
         .body_mut()
         .with_config()
