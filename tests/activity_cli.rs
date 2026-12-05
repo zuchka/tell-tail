@@ -50,13 +50,13 @@ fn ai_help_names_the_command() {
 }
 
 #[test]
-fn desktop_is_a_plain_filename_and_ai_can_be_escaped() {
+fn command_names_can_be_escaped_to_monitor_files() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["ai", "desktop"] {
         fs::write(dir.path().join(name), "INFO example\n").unwrap();
     }
     for args in [
-        vec!["desktop", "--once", "--output", "json"],
+        vec!["./desktop", "--once", "--output", "json"],
         vec!["./ai", "--once", "--output", "json"],
         vec!["--once", "--output", "json", "--", "ai"],
     ] {

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tell_tail::{
-    cli::{Args, Output},
+    cli::{Args, DesktopArgs, Output},
     output,
     platform::StdoutWriter,
     prometheus::MetricsFile,
@@ -15,7 +15,12 @@ use tell_tail::{
 };
 
 fn run(args: &Args) -> io::Result<i32> {
-    if !args.demo && !args.apple_unified && args.path().is_none() && io::stdin().is_terminal() {
+    if !args.demo
+        && !args.apple_unified
+        && !args.journal
+        && args.path().is_none()
+        && io::stdin().is_terminal()
+    {
         Args::command().print_help()?;
         return Ok(0);
     }
@@ -153,7 +158,19 @@ fn main() {
             }
         }
     }
-    let args = Args::parse();
+    let args = if entry.as_deref() == Some(std::ffi::OsStr::new("desktop")) {
+        DesktopArgs::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail desktop"))
+                .chain(std::env::args_os().skip(2)),
+        )
+        .into_log_args()
+        .unwrap_or_else(|message| {
+            eprintln!("tell-tail: {message}");
+            std::process::exit(2);
+        })
+    } else {
+        Args::parse()
+    };
     if let Err(message) = args.validate() {
         eprintln!("tell-tail: {message}");
         std::process::exit(2);

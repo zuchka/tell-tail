@@ -1,5 +1,8 @@
 use clap::{Parser, ValueEnum};
-use std::path::PathBuf;
+use std::{
+    ops::{Deref, DerefMut},
+    path::PathBuf,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Format {
@@ -70,12 +73,16 @@ pub enum From {
   tell-tail ai --demo --open   Try synthetic activity and tool results
   tell-tail ai --help          Show AI Activity options
 
+System logs
+  tell-tail desktop            Follow macOS unified logs or the Linux system journal
+  tell-tail desktop --open     Open system logs in the Logs dashboard
+
 MCP diagnostics
   tell-tail mcp --open         Watch desktop MCP logs
   tell-tail mcp --demo --open  Try synthetic MCP failures and recovery
   tell-tail mcp --help         Show MCP options
 
-For a file named ai, mcp, or tracing, use a path such as ./ai or put -- before the filename."
+For a file named ai, desktop, mcp, or tracing, use a path such as ./ai or put -- before the filename."
 )]
 pub struct Args {
     /// File to follow; omit or use - to read stdin.
@@ -106,6 +113,14 @@ pub struct Args {
     /// Unwrap a container record before applying format/profile/field options.
     #[arg(long, value_enum)]
     pub envelope: Option<Envelope>,
+    #[arg(skip)]
+    pub journal: bool,
+    #[command(flatten)]
+    pub monitor: MonitorOptions,
+}
+
+#[derive(Clone, Debug, clap::Args)]
+pub struct MonitorOptions {
     /// Rolling window in seconds (1..=3600).
     #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..=3600))]
     pub window: u32,
@@ -115,7 +130,7 @@ pub struct Args {
     #[cfg(feature = "web")]
     #[arg(long)]
     pub web_port: Option<u16>,
-    /// Open the local dashboard in the default browser; requires --output web.
+    /// Open the local dashboard in the default browser (web output).
     #[cfg(feature = "web")]
     #[arg(long)]
     pub open: bool,
@@ -150,10 +165,54 @@ pub struct Args {
     #[arg(long, default_value_t = 300, requires = "alert_webhook", value_parser = clap::value_parser!(u32).range(0..=86_400))]
     pub alert_cooldown: u32,
 }
+impl Deref for Args {
+    type Target = MonitorOptions;
+
+    fn deref(&self) -> &MonitorOptions {
+        &self.monitor
+    }
+}
+impl DerefMut for Args {
+    fn deref_mut(&mut self) -> &mut MonitorOptions {
+        &mut self.monitor
+    }
+}
+
+#[derive(Parser)]
+#[command(
+    name = "tell-tail desktop",
+    version,
+    about = "Follow live system logs using macOS unified logging or the Linux systemd journal."
+)]
+pub struct DesktopArgs {
+    #[command(flatten)]
+    monitor: MonitorOptions,
+}
+impl DesktopArgs {
+    pub fn into_log_args(self) -> Result<Args, &'static str> {
+        let mut args = Args {
+            monitor: self.monitor,
+            ..Args::parse_from(["tell-tail"])
+        };
+        match std::env::consts::OS {
+            "macos" => args.apple_unified = true,
+            "linux" => args.journal = true,
+            _ => return Err("Desktop system logs require macOS or Linux with systemd-journald"),
+        }
+        #[cfg(feature = "web")]
+        if args.open && args.output == Output::Auto {
+            args.output = Output::Web;
+        }
+        Ok(args)
+    }
+}
+
 impl Args {
     pub fn input_format(&self) -> Format {
         if self.apple_unified {
             Format::AppleUnified
+        } else if self.journal {
+            Format::Journal
         } else {
             self.format
         }
@@ -258,6 +317,21 @@ impl Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_accepts_monitor_options_and_selects_its_own_input() {
+        for arg in ["app.log", "--demo", "--once", "--source", "--apple-unified"] {
+            assert!(DesktopArgs::try_parse_from(["tell-tail desktop", arg]).is_err());
+        }
+        #[cfg(feature = "web")]
+        {
+            let args = DesktopArgs::parse_from(["tell-tail desktop", "--open"])
+                .into_log_args()
+                .unwrap();
+            assert_eq!(args.output, Output::Web);
+            assert!(args.validate().is_ok());
+        }
+    }
+
     #[test]
     fn demo_rejects_other_sources_and_accepts_sample_selectors() {
         let args = Args::parse_from(["tell-tail", "--demo"]);
