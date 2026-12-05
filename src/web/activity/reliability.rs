@@ -2,11 +2,7 @@
 use super::{App, boolean, failure, json, time, watermark};
 use crate::activity::{
     model::Item,
-    reliability::{
-        Members,
-        mcp::{FailureGroup, Recovery, servers},
-        tool_verdict, tools,
-    },
+    reliability::{Members, investigation::Metrics, mcp::Recovery, tool_verdict},
 };
 use axum::{
     extract::{Request, State},
@@ -38,26 +34,6 @@ const PARAMS: &[&str] = &[
 ];
 type Params = BTreeMap<String, String>;
 
-struct Metrics {
-    members: Members,
-    issues: BTreeMap<u64, FailureGroup>,
-}
-impl Metrics {
-    fn new(by: &str, g: &Cohort) -> Self {
-        if by == "mcp" {
-            let m = servers(g.selected.iter().copied());
-            Self {
-                members: m.members,
-                issues: m.groups,
-            }
-        } else {
-            Self {
-                members: tools(g.selected.iter().copied()),
-                issues: BTreeMap::new(),
-            }
-        }
-    }
-}
 fn group_metric(metric: &str) -> bool {
     matches!(
         metric,
@@ -106,7 +82,7 @@ fn summary_row(
     links: &Links,
     index: &BTreeMap<u64, &Item>,
 ) -> Value {
-    let m = Metrics::new(by, g);
+    let m = Metrics::new(by == "mcp", &g.selected);
     let href = links.evidence(g.id);
     let mut cells: BTreeMap<_, _> = m
         .members
@@ -187,7 +163,7 @@ fn evidence(
         .get("metric")
         .ok_or("Missing reliability metric")?
         .as_str();
-    let m = Metrics::new(f.by, g);
+    let m = Metrics::new(f.by == "mcp", &g.selected);
     let mut metadata = json!({"dimensions":dims,"metric":metric,"group":id.to_string()});
     if params.contains_key("issue") != (metric == "group_members") {
         return Err("Unexpected failure group filter");
