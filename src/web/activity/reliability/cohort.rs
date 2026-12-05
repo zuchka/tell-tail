@@ -118,6 +118,15 @@ pub(super) struct Cohort<'a> {
     pub(super) selected: Vec<&'a Item>,
     pub(super) undated: Vec<u64>,
 }
+impl Cohort<'_> {
+    pub(super) fn record_ids(&self) -> std::collections::BTreeSet<u64> {
+        self.selected
+            .iter()
+            .map(|i| i.id)
+            .chain(self.undated.iter().copied())
+            .collect()
+    }
+}
 pub(super) fn cohorts<'a>(f: &Filter, items: &'a [Item]) -> BTreeMap<Dimensions<'a>, Cohort<'a>> {
     let mut groups = BTreeMap::<_, Cohort>::new();
     for i in items {

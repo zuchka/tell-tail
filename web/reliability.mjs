@@ -144,7 +144,8 @@ function offerSave(target,selection) {
     if(!r || !section.isConnected)return;
     const p=await r.json(), s=p.selection;
     const range=s.since==null?'All retained times':stamp(s.since)+' to '+stamp(s.until)+' (exclusive)';
-    info.append(el('h3','','Export preview'),el('p','',p.records+' records · '+p.bytes+' bytes · '+p.source+' · '+p.adapter),
+    const size=el('p');size.append(link(p.records+' records',p.records_href),' · '+p.bytes+' bytes · '+p.source+' · '+p.adapter);
+    info.append(el('h3','','Export preview'),size,
       el('p','',s.dataset+' · '+s.clock+' clock · '+range+'. Dated source evidence spans '+stamp(p.first_ms)+' to '+stamp(p.last_ms)+'.'),
       el('p','','Includes normalized outcomes, timing, numeric exit codes, source references, coverage, metric members and witnesses. Identifiers are local to the file.'),
       el('p','','Omits prompts, commands, output, chat titles, paths and raw identifiers.'));

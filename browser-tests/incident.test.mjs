@@ -99,6 +99,8 @@ async function evidenceGraph(url,row){
   const ordered=[...references.keys()].sort((a,b)=>Number(BigInt(a)-BigInt(b)));
   const rank=id=>{if(id==null)return null;assert.ok(references.has(id),id);return ordered.indexOf(id)+1;};
   const revisions=[...new Set([...references.values()].map(r=>r.revision))].sort((a,b)=>Number(BigInt(a)-BigInt(b)));
+  const all=await pages(url,timeline.selection.incident_records.href);
+  assert.equal(timeline.selection.incident_records.value,ordered.length);assert.deepEqual(all.rows.map(r=>r.id),ordered);
   const records=[],sourceNames=new Map(),scopes=new Map(),generations=new Map(),hrefs=new Map();
   const alias=(m,s)=>{if(s==null)return null;if(!m.has(s))m.set(s,m.size+1);return m.get(s);};
   for(const id of ordered){
@@ -222,7 +224,7 @@ test('over-limit exports stay complete by offering a smaller pinned interval',as
   await page.getByRole('button',{name:'Show narrower selection'}).click();
   await page.getByRole('link',{name:'Investigate'}).click();
   await page.getByRole('button',{name:'Preview incident export'}).click();
-  await page.getByText(/^10 records ·/).waitFor();
+  await page.getByRole('link',{name:'10 records'}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('as_of'),all.detail.as_of);
   await page.getByRole('button',{name:'Save selected incident'}).waitFor();
   const narrow=await read(live.url,'/api/activity/reliability/evidence'+new URL(page.url()).search);
@@ -249,10 +251,10 @@ test('per-call gap, failure with missing terminal time and undated members survi
   assert.ok(g.highlights.first_gap.time>20);
   const preview=await read(live.url,detail.selection.preview_href);
   assert.equal(preview.records,4);
+  assert.equal((await pages(live.url,preview.records_href)).total,4);
   const file=join(dir,'incident.json');const r=await fetch(new URL(preview.download_href,live.url));
   await writeFile(file,Buffer.from(await r.arrayBuffer()));await live.close();await rm(input);
   const offline=await openIncident(file);t.after(()=>offline.close());
   const opened=await read(offline.url,'/api/activity/reliability');
   assert.deepEqual(await evidenceGraph(offline.url,opened.rows[0]),g);
 });
-

@@ -158,7 +158,7 @@ when an individual execution lost evidence.
 
 1. In the frozen investigation, select **Preview incident export**. Review the
    source, adapter, selected interval, span of dated evidence, fields, omissions,
-   record count and file size.
+   record count and file size. Select the record count to inspect the full export membership.
 2. Select **Save selected incident** to download the complete group. The file
    includes the separate missing-source-time drill, even for a bounded source
    interval. Exports work from live memory, saved history and unmatched imports.

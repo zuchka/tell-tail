@@ -10,7 +10,7 @@ const labels = {
   discovery_failed:'Discovery failures', diagnostic_failed:'Diagnostic failures', unexpected_close:'Unexpected closes',
   groups:'Failure groups', recovered:'Groups with evidenced recovery', no_ready:'Groups without a matching ready',
   indeterminate:'Groups with indeterminate recovery', undated:'Missing source time', group_members:'Failure observations in group',
-  investigation:'Investigation',p50:'Median duration', p95:'95th percentile duration',
+  incident_records:'Records in incident',investigation:'Investigation',p50:'Median duration', p95:'95th percentile duration',
 };
 const name = k => labels[k] || k;
 const statusLabel = {recovered:'Ready observed',no_ready:'No matching ready observed',indeterminate:'Recovery indeterminate'};
@@ -97,6 +97,7 @@ export function evidence(target,data,link) {
   if(s.highlights){
     const h=s.highlights,dl=el('dl');target.append(el('h3','','Highlights'),dl);
     const witness=(w,empty='Unavailable')=>w?link('Record '+w.id,w.href):empty;
+    field(dl,'Records in incident',link(s.incident_records.value,s.incident_records.href));
     field(dl,'First dated failure',witness(h.first_failure));
     if(h.first_failure)field(dl,'Failure observed at',stamp(h.first_failure.at_ms));
     if(h.undated_failure) field(dl,'Failure with unknown ordering',witness(h.undated_failure));

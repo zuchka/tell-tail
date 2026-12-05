@@ -47,7 +47,9 @@ fn group_metric(metric: &str) -> bool {
     )
 }
 fn cell(metric: &str, n: usize, href: &str, by: &str) -> Value {
-    let unit = if group_metric(metric) {
+    let unit = if metric == "incident_records" {
+        "records"
+    } else if group_metric(metric) {
         "failure groups"
     } else if is_mcp(by) || matches!(metric, "uncorrelated" | "undated") {
         "observations"
@@ -176,7 +178,17 @@ fn evidence(
     }
     let timeline;
     let ids = match metric {
+        "incident_records" => {
+            timeline = g.record_ids().into_iter().collect::<Vec<_>>();
+            timeline.as_slice()
+        }
         "investigation" => {
+            metadata["incident_records"] = cell(
+                "incident_records",
+                g.record_ids().len(),
+                &links.evidence(id),
+                f.by,
+            );
             let h = m.highlights(&g.selected, f.clock == "receipt");
             let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id)});
             let dated = |id: u64, at: Option<i64>| json!({"id":id.to_string(),"href":links.item(id),"at_ms":at});
@@ -293,12 +305,7 @@ fn export(
         .values()
         .find(|g| g.id == id)
         .ok_or("Unknown reliability group")?;
-    let ids = g
-        .selected
-        .iter()
-        .map(|i| i.id)
-        .chain(g.undated.iter().copied())
-        .collect::<std::collections::BTreeSet<_>>();
+    let ids = g.record_ids();
     if ids.len() > crate::incident::record::MAX_ROWS {
         return Err(crate::incident::TOO_LARGE);
     }
@@ -326,7 +333,7 @@ fn export(
     let times = rows.iter().filter_map(|i| i.occurred_ms);
     Ok(json(
         &json!({"selection":b.selection,"source":rows[0].client,"adapter":rows[0].adapter,
-        "first_ms":times.clone().min(),"last_ms":times.max(),"records":rows.len(),"bytes":bytes.len(),
+        "first_ms":times.clone().min(),"last_ms":times.max(),"records":rows.len(),"records_href":format!("{}&metric=incident_records",links.evidence(id)),"bytes":bytes.len(),
         "download_href":format!("{BASE}/download?{}&group={id}",links.base)}),
         8192,
     ))

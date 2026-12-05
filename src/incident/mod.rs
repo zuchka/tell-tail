@@ -163,6 +163,9 @@ impl Relationships {
             .iter()
             .map(|(k, ids)| (k.to_owned(), ids.iter().copied().map(&alias).collect()))
             .collect::<BTreeMap<_, _>>();
+        let mut all: Vec<_> = rows.iter().map(|i| alias(i.id)).collect();
+        all.sort_unstable();
+        members.insert("incident_records".into(), all);
         members.insert("undated".into(), undated);
         members.insert(
             "investigation".into(),
