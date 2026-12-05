@@ -23,12 +23,16 @@ Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
 ## Install and try it
 
 On Apple Silicon Macs running macOS 14+ or on x86_64 or ARM64 Linux,
-install Tell-Tail and open the MCP demo in your browser. The demo uses synthetic logs.
+install Tell-Tail and open the AI Activity demo in your browser. The demo shows synthetic tool calls.
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail mcp --demo --open
+~/.local/bin/tell-tail ai --demo --open
 ```
+
+Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
+for system logs. These command names are available on `main`. If you install
+0.5.0, use the demo command printed by its installer.
 
 You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
@@ -88,7 +92,6 @@ tell-tail ai --source claude-desktop --open
 tell-tail ai --demo --open
 ```
 
-In the published 0.5.0 release, AI Activity used the name `tell-tail desktop`.
 See the [AI Activity guide](docs/DESKTOP-ACTIVITY.md) for source coverage and filters.
 
 ### Desktop system logs
