@@ -138,6 +138,29 @@ impl Default for Store {
     }
 }
 impl Store {
+    fn source_label(&self, source: &str, epoch: &str) -> String {
+        self.identity.label("source", (source, epoch))
+    }
+    fn execution_label(&self, source: &str, execution: &str) -> String {
+        self.identity.label("execution", (source, execution))
+    }
+
+    #[cfg(feature = "web")]
+    pub(crate) fn panel_calls(&self, chat: Option<&str>) -> Vec<PanelCall> {
+        // The live receiver passes this store's epoch to the Codex adapter at startup.
+        let execution = chat.map(|id| {
+            self.execution_label(&self.source_label(super::otlp::SOURCE, &self.epoch), id)
+        });
+        self.calls
+            .values()
+            .rev()
+            .map(|tracked| &tracked.call)
+            .filter(|c| !c.historical && execution.as_ref().is_none_or(|key| &c.execution == key))
+            .filter(|c| !is_panel_refresh(&c.tool))
+            .take(30)
+            .map(PanelCall::from)
+            .collect()
+    }
     /// Suggestions are derived from bounded retained evidence, never plugin-cache guesses.
     pub fn observed_plugins(&self) -> Vec<String> {
         self.calls
@@ -203,11 +226,11 @@ impl Store {
         if self.sequence == u64::MAX || self.next_id == u64::MAX {
             return Err("Trace sequence exhausted");
         }
-        let source = self.identity.label("source", (&o.source, &o.source_epoch));
+        let source = self.source_label(&o.source, &o.source_epoch);
         if self.sources.len() >= MAX_SOURCES && !self.sources.contains(&source) {
             return Err("Trace source limit reached");
         }
-        let execution = self.identity.label("execution", (&source, &o.execution_id));
+        let execution = self.execution_label(&source, &o.execution_id);
         let delivery = o
             .event_id
             .as_ref()
@@ -461,6 +484,19 @@ impl Store {
     }
 }
 
+#[cfg(feature = "web")]
+pub(crate) fn is_panel_refresh(tool: &str) -> bool {
+    // Namespaced OTLP events use a dot; some clients qualify the whole name with "__".
+    matches!(
+        tool,
+        "tell_tail_recent_calls"
+            | "mcp__tell-tail-panel__tell_tail_recent_calls"
+            | "mcp__tell-tail-panel.tell_tail_recent_calls"
+            | "mcp__tell_tail_panel__tell_tail_recent_calls"
+            | "mcp__tell_tail_panel.tell_tail_recent_calls"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,6 +518,38 @@ mod tests {
             execution_success: None,
             tool_error: None,
         }
+    }
+    #[cfg(feature = "web")]
+    #[test]
+    fn panel_filters_full_retention_by_exact_live_execution_before_limiting_rows() {
+        let mut store = Store::default();
+        let epoch = store.epoch.clone();
+        let mut add = |chat: &str, id: &str, tool: &str, history| {
+            let mut o = observation(id, Phase::Completed);
+            o.source = super::super::otlp::SOURCE.into();
+            o.source_epoch = epoch.clone();
+            o.execution_id = chat.into();
+            o.tool = tool.into();
+            store.accept(o, 200, history).unwrap();
+        };
+        add("chat-a", "1", "original", false);
+        for i in 0..80 {
+            add("chat-b", &i.to_string(), "other", false);
+        }
+        add("chat-a", "2", "imported", true);
+        add("unscoped", "3", "unknown", false);
+        add(
+            "chat-a",
+            "4",
+            "mcp__tell-tail-panel.tell_tail_recent_calls",
+            false,
+        );
+        let rows = store.panel_calls(Some("chat-a"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].tool, "original");
+        assert!(store.panel_calls(Some("unknown-chat")).is_empty());
+        assert_eq!(store.panel_calls(None).len(), 30);
+        assert_eq!(store.panel_calls(None)[0].tool, "unknown");
     }
     #[test]
     fn scope_isolation_duplicate_delivery_and_missing_ids() {

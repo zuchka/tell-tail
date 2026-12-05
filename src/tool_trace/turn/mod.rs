@@ -22,16 +22,9 @@ pub struct Locator {
 }
 impl Locator {
     pub fn new(chat: &str, call: &str) -> Option<Self> {
-        if chat.len() != 36
+        if !super::identity::is_chat_id(chat)
             || call.is_empty()
             || call.len() > 256
-            || !chat.bytes().enumerate().all(|(i, b)| {
-                if [8, 13, 18, 23].contains(&i) {
-                    b == b'-'
-                } else {
-                    b.is_ascii_hexdigit()
-                }
-            })
             || chat.as_bytes()[14] != b'7'
         {
             return None;

@@ -68,6 +68,30 @@ async fn snapshot(State(app): State<App>) -> Response {
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
+async fn panel_calls(State(app): State<App>, Path(scope): Path<String>, req: Request) -> Response {
+    let chat = match scope.as_str() {
+        "desktop" => None,
+        "chat" => {
+            let mut values = req.headers().get_all("x-tell-tail-thread").iter();
+            let Some(id) = values
+                .next()
+                .and_then(|v| v.to_str().ok())
+                .filter(|id| crate::tool_trace::identity::is_chat_id(id))
+            else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if values.next().is_some() {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            Some(id)
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let Ok(s) = app.shared.lock() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    json(&serde_json::json!({"schema_version":1,"scope":scope,"calls":s.store.panel_calls(chat)}))
+}
 async fn calls(State(app): State<App>, req: Request) -> Response {
     let p = match query(
         &req,
@@ -269,6 +293,7 @@ pub(super) fn router(shared: Shared) -> Router {
         )
         .route("/api/traces/snapshot", get(snapshot))
         .route("/api/traces/calls", get(calls))
+        .route("/api/traces/panel/{scope}", get(panel_calls))
         .route("/api/traces/call/{id}", get(detail))
         .route("/api/traces/call/{id}/turn", get(turn))
         .route("/api/traces/events", get(events))

@@ -14,6 +14,8 @@ use std::{
 };
 
 mod lifecycle;
+#[cfg(feature = "desktop-panel")]
+mod panel;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
@@ -29,6 +31,9 @@ pub struct Args {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Serve the read-only Codex tool activity panel over MCP stdio.
+    #[cfg(feature = "desktop-panel")]
+    Panel,
     /// Install a login service and owned exporter settings; restart Codex once after first setup.
     Enable {
         #[arg(long, default_value_t = 63701)]
@@ -237,16 +242,21 @@ fn launchctl(args: &[&str]) -> io::Result<bool> {
     }
 }
 fn response_json(port: u16, path: &str) -> Option<serde_json::Value> {
+    collector_json(port, path, None)
+}
+fn collector_json(port: u16, path: &str, chat: Option<&str>) -> Option<serde_json::Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(1)))
         .max_redirects(0)
+        .proxy(None)
         .max_response_header_size(8192)
         .build()
         .into();
-    let mut response = agent
-        .get(format!("http://127.0.0.1:{port}{path}"))
-        .call()
-        .ok()?;
+    let mut request = agent.get(format!("http://127.0.0.1:{port}{path}"));
+    if let Some(chat) = chat {
+        request = request.header("x-tell-tail-thread", chat);
+    }
+    let mut response = request.call().ok()?;
     let body = response
         .body_mut()
         .with_config()
@@ -492,6 +502,10 @@ pub fn run(args: Args) -> io::Result<()> {
         ));
     }
     let paths = Paths::discover()?;
+    #[cfg(feature = "desktop-panel")]
+    if matches!(args.command, Action::Panel) {
+        return panel::serve(paths);
+    }
     if matches!(args.command, Action::Status) {
         return status(&paths);
     }
@@ -543,6 +557,8 @@ pub fn run(args: Args) -> io::Result<()> {
         Action::Upgrade { inspect_calls } => lifecycle::upgrade(&paths, &executable, inspect_calls),
         Action::Rollback => lifecycle::rollback(&paths),
         Action::Uninstall => lifecycle::uninstall(&paths),
+        #[cfg(feature = "desktop-panel")]
+        Action::Panel => unreachable!(),
         Action::Status => unreachable!(),
     };
     drop(_lock);
