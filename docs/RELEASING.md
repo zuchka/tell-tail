@@ -98,7 +98,7 @@ publication requires a commit reachable from `origin/main` and a run on `main`.
 Download the `release-candidate` Actions artifact to inspect the archives,
 manifest, checksums, and generated `tell-tail.rb`. Artifacts last 14 days.
 
-Local packaging checks require Python 3.11+ and the pinned Rust 1.88.0 toolchain:
+Local packaging checks require Python 3.11+ and the pinned Rust 1.89.0 toolchain:
 
 ```sh
 python3.11 -m unittest discover -s scripts -p 'test_release*.py'

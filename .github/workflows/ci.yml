@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+      - run: rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
       - run: uname -a && rustc --version && python3 --version
       - run: cargo fmt --check
       - run: python3 -m unittest discover -s scripts -p 'test_release*.py'
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo build --locked
       - run: npm ci --ignore-scripts
         working-directory: browser-tests
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo install cargo-audit --version 0.22.2 --locked
       - run: mkdir -p work && cargo audit --json > work/audit.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

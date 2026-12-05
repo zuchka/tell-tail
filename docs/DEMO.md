@@ -29,7 +29,7 @@ assessment of your machine or any actual service. The demo runs offline.
 `--web-port 8765` for a fixed port if it is free. Browser output requires the
 default web feature; a CLI-only build still supports terminal and machine output.
 
-For development, the repository pins Rust 1.88.0. From its root, run
+For development, the repository pins Rust 1.89.0. From its root, run
 `cargo run --locked -- --demo --window 5 --output web --open`, or build once with
 `cargo build --locked` and substitute `./target/debug/tell-tail` below. The first
 build may download dependencies. `cargo install --path . --locked` installs the

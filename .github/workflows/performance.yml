@@ -30,7 +30,7 @@ jobs:
           ref: ${{ steps.candidate.outputs.commit }}
           path: work/candidate
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo build --release --locked --manifest-path work/candidate/Cargo.toml
       - run: python3 scripts/test_soak_support.py
       - name: Measure with separate producer and consumer CPUs

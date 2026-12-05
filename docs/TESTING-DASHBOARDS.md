@@ -2,7 +2,7 @@
 
 This guide covers the log dashboard, parser and built-in demo, plus AI Activity and reliability investigations in this checkout. It complements the [broader validation commands](TESTING-0.2.md), which
 cover packaging, fuzzing, performance, and extended campaigns. Run commands from
-the repository root unless specified otherwise. The repository pins Rust 1.88.0;
+the repository root unless specified otherwise. The repository pins Rust 1.89.0;
 browser development checks require Node 22+, npm, and Chromium. The installed
 Tell-Tail binary itself does not require Node or Python.
 

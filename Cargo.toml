@@ -2,7 +2,7 @@
 name = "tell-tail"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Bounded-memory log throughput and severity monitor"
 license = "MIT"
 repository = "https://github.com/zuchka/tell-tail"

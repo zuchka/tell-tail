@@ -38,7 +38,7 @@ You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io
 
 ```sh
 brew install ding-labs/tap/tell-tail
-# Or build with Cargo (requires Rust 1.88 or later):
+# Or install the published crate with Cargo:
 cargo install tell-tail --locked
 ```
 
@@ -71,7 +71,7 @@ for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node
 or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
 
 The released examples below target **0.5.0 or later**. The new `ai` and
-`desktop` commands described below require a build from this checkout. Upgrade an existing Homebrew
+`desktop` commands described below require a build from this checkout with Rust 1.89 or later. Upgrade an existing Homebrew
 installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
 Check `tell-tail --version` before trying the demo or parser profiles.
 

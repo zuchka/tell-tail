@@ -68,13 +68,13 @@ def check_binary(target, compiler, binary):
 def runtime_licenses(target, compiler):
     if not target.endswith('-linux-musl'):
         return {}, []
-    if not compiler.startswith('rustc 1.88.0 '):
+    if not compiler.startswith('rustc 1.89.0 '):
         raise ValueError('review bundled musl notices when changing the release compiler')
     directory = ROOT / 'packaging/licenses'
     names = ('musl-1.2.3.COPYRIGHT', 'musl-1.2.3-SOURCE-NOTICES.txt')
     files = {f'THIRD_PARTY_LICENSES/musl/{name}': ((directory / name).read_bytes(), False)
              for name in names}
-    return files, ['- musl 1.2.3 (Rust 1.88.0 runtime): see THIRD_PARTY_LICENSES/musl/.']
+    return files, ['- musl 1.2.3 (Rust 1.89.0 runtime): see THIRD_PARTY_LICENSES/musl/.']
 
 
 def main():

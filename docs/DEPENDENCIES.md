@@ -4,7 +4,7 @@ The [0.3.0 candidate review](validation/0.3.0-release/dependency-review.md)
 records the November 12 audit, including two informational advisories affecting
 unused APIs. The dated results below are historical, not the current audit.
 
-The application stays on Rust 1.88.0. Development tooling is separate: sanitizer
+Building this checkout requires Rust 1.89.0 or later. Development tooling is separate: sanitizer
 fuzzing uses nightly-2026-10-14 and cargo-fuzz 0.13.2; RustSec checks use
 cargo-audit 0.22.2. Install audit tooling with:
 
@@ -84,7 +84,7 @@ uses the system `open` (macOS) or `xdg-open` (Linux) command without a shell.
 
 Webhook delivery uses [ureq 3.4.2](https://docs.rs/ureq/3.4.2/ureq/) with default
 features disabled and only the `rustls` feature enabled. Its Rust 1.85 minimum
-fits the existing 1.88 toolchain. Requests run in a supervised helper process;
+was verified with the 1.88 toolchain. Requests run in a supervised helper process;
 the parent enforces a deadline even if name resolution stalls. HTTP responses
 have a 16 KiB header limit and their bodies are not consumed. Each queued payload
 is at most 64 KiB, and each helper request is at most 128 KiB. The fuzz workspace

@@ -1,7 +1,7 @@
 # Fuzzing Tell-Tail
 
 The fuzz workspace uses nightly-2026-10-14 and cargo-fuzz 0.13.2; the application
-continues to build with Rust 1.88. LLVM/C++ build tools are required.
+continues to build with Rust 1.89. LLVM/C++ build tools are required.
 
 From the repository root:
 
