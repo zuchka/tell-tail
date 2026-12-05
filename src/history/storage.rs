@@ -96,6 +96,23 @@ fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
             tx.last_insert_rowid()
         }
     };
+    // A Claude execution starts at a file edge. Mirrors may arrive in a
+    // different order after a restart. Resolve either edge to the same saved start.
+    if matches!(fact.domain, Domain::Mcp { .. })
+        && let Some(scope) = &fact.scope
+    {
+        let anchor = if aliases.contains(&scope.as_str()) {
+            Some(id)
+        } else {
+            tx.query_row("SELECT id FROM aliases WHERE alias=?", [scope], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+        };
+        if let Some(start) = anchor {
+            fact.scope = Some(format!("start-{start}"));
+        }
+    }
     let mut previous = None;
     for old in ids {
         let bytes: Vec<u8> = tx.query_row(
@@ -133,6 +150,7 @@ fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
 impl Fact {
     fn merge(&mut self, old: &Fact) {
         self.received = old.received;
+        self.occurred = old.occurred;
         self.historical = old.historical;
         if self.scope.is_none() {
             self.scope.clone_from(&old.scope);
@@ -357,6 +375,7 @@ mod tests {
                 unmatched: false,
                 fact: Fact {
                     scope: None,
+                    occurred: Some(3),
                     received: 4,
                     historical: true,
                     domain: Domain::Tool {

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,rm,readFile,readdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,readFile,readdir,utimes} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -73,7 +73,12 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
     '2026-11-19T12:00:03.000Z [docs] [info] Server started and connected successfully\n');
   await writeFile(join(claude,'mcp.log'),'2026-11-19T12:00:01.025Z [error] [docs] Server transport closed unexpectedly\n');
   const capture=()=>cli('desktop','--source','claude-desktop','--log-dir',claude,'--once','--output','json');
-  capture();capture();server=await start();
+  // Process the aggregate before its authoritative per-server mirror, then reverse order.
+  await utimes(join(claude,'mcp.log'),1700000002,1700000002);
+  await utimes(join(claude,'mcp-server-docs.log'),1700000001,1700000001);
+  capture();
+  await utimes(join(claude,'mcp-server-docs.log'),1700000003,1700000003);
+  capture();server=await start();
   await page.goto(server.url+'activity/reliability');
   await page.locator('[name=dataset]').selectOption('saved');await page.locator('[name=range]').selectOption('all');
   await page.locator('[name=by]').selectOption('mcp');await page.getByRole('button',{name:'Apply filters'}).click();

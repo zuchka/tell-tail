@@ -168,7 +168,7 @@ impl Selection {
                         change = Some(Change::Fact(Box::new(Entry {
                             identity,
                             unmatched: key.is_none(),
-                            fact: Fact::call(&c, true, key),
+                            fact: Fact::call(&c, true, key, &keys),
                         })));
                     }
                 }

@@ -16,7 +16,7 @@ use std::{
     sync::{
         Arc, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        mpsc::{self, Receiver, SyncSender},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -81,7 +81,7 @@ impl Sink {
             Change::Fact(Box::new(Entry {
                 identity,
                 unmatched: false,
-                fact: Fact::call(c, replay, key),
+                fact: Fact::call(c, replay, key, k),
             })),
             Some((k.digest("trace-position", &[epoch.as_bytes()]), c.revision)),
         );
@@ -274,10 +274,7 @@ fn work(
             if batch.len() >= 16 {
                 break;
             }
-            env = match rx.try_recv() {
-                Ok(next) => Some(next),
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
-            };
+            env = rx.try_recv().ok();
         }
         let missed = std::mem::take(&mut *sink.loss.lock().unwrap());
         if missed.count > 0 {

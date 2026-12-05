@@ -102,6 +102,8 @@ impl Keys {
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Fact {
+    #[serde(default)]
+    pub occurred: Option<i64>,
     pub received: i64,
     pub historical: bool,
     pub scope: Option<String>,
@@ -134,20 +136,48 @@ pub(crate) enum Domain {
         kind: Kind,
         reason: Option<Reason>,
         time: Option<i64>,
+        #[serde(default)]
+        level: Option<String>,
+        #[serde(default)]
+        method: Option<String>,
         edges: Vec<Edge>,
     },
 }
+fn saved_level(value: &str) -> &'static str {
+    ["info", "warning", "error", "debug", "unknown"]
+        .into_iter()
+        .find(|s| *s == value)
+        .unwrap_or("unknown")
+}
+fn saved_method(value: &str) -> Option<&'static str> {
+    [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list",
+        "tools/call",
+        "ping",
+    ]
+    .into_iter()
+    .find(|s| *s == value)
+}
 impl Fact {
-    pub fn call(c: &Call, replay: bool, key: Option<&CallKey>) -> Self {
+    pub fn call(c: &Call, replay: bool, key: Option<&CallKey>, keys: &Keys) -> Self {
+        let saved_label = |kind: &str, s: &str| {
+            label(s).unwrap_or_else(|| {
+                format!("redacted-{kind}-{}", keys.digest(kind, &[s.as_bytes()]))
+            })
+        };
         Self {
+            occurred: c.started_ms.or(c.completed_ms),
             received: c.received_ms,
             historical: c.historical,
             scope: key.map(|k| k.scope.clone()),
             domain: Domain::Tool {
                 replay,
-                tool: label(&c.tool).unwrap_or_else(|| "unknown-tool".into()),
-                server: c.server.as_deref().and_then(label),
-                provider: c.plugin.as_deref().and_then(label),
+                tool: saved_label("tool", &c.tool),
+                server: c.server.as_deref().map(|s| saved_label("server", s)),
+                provider: c.plugin.as_deref().map(|s| saved_label("provider", s)),
                 correlated: key.is_some(),
                 status: c.status,
                 phase: c.terminal_phase,
@@ -166,15 +196,18 @@ impl Fact {
     }
     pub fn mcp(e: &Event) -> Self {
         Self {
+            occurred: e.timestamp_ms,
             received: e.observed_ms,
             historical: e.historical,
             scope: e.saved_scope.clone(),
             domain: Domain::Mcp {
                 host: e.host,
-                server: label(&e.server).unwrap_or_else(|| "unknown-server".into()),
+                server: crate::mcp::model::label(&e.server),
                 kind: e.kind,
                 reason: e.reason,
                 time: e.timestamp_ms,
+                level: Some(saved_level(e.level).to_owned()),
+                method: e.method.and_then(saved_method).map(str::to_owned),
                 edges: e
                     .evidence
                     .iter()
@@ -244,6 +277,8 @@ impl Fact {
                 reason,
                 time,
                 edges,
+                level,
+                method,
             } => {
                 let mut i = project::mcp(&Event {
                     saved_generation: None,
@@ -255,11 +290,14 @@ impl Fact {
                     timestamp_ms: *time,
                     observed_ms: self.received,
                     historical: self.historical,
-                    level: if kind.is_failure() { "error" } else { "info" },
+                    level: saved_level(level.as_deref().unwrap_or("unknown")),
                     kind: *kind,
                     reason: *reason,
-                    summary: kind.label().into(),
-                    method: None,
+                    summary: reason.map_or_else(
+                        || kind.label().to_owned(),
+                        |r| format!("{}: {}", kind.label(), r.label()),
+                    ),
+                    method: method.as_deref().and_then(saved_method),
                     evidence: vec![],
                     payload_available: false,
                     fingerprint: 0,
@@ -282,6 +320,7 @@ impl Fact {
                 i
             }
         };
+        i.occurred_ms = self.occurred;
         i.id = id;
         i.ordinal = id;
         i.revision = revision;
@@ -308,7 +347,7 @@ mod tests {
             ..Default::default()
         }));
         let call = store.accept(o, 44, false).unwrap().unwrap();
-        let fact = Fact::call(&call, true, call.history_key.as_ref());
+        let fact = Fact::call(&call, true, call.history_key.as_ref(), &keys);
         let bytes = serde_json::to_string(&fact).unwrap();
         assert!(!bytes.contains("PRIVATE"));
         let restored: Fact = serde_json::from_str(&bytes).unwrap();
@@ -316,6 +355,18 @@ mod tests {
         assert_eq!(item.id, 7);
         assert_eq!(item.occurred_ms, Some(33));
         assert_eq!(item.inspection.unwrap().exit_code, Some(7));
+        let mut private_call = call.clone();
+        private_call.tool = "/PRIVATE_PATH".into();
+        let masked = Fact::call(&private_call, true, call.history_key.as_ref(), &keys);
+        assert!(masked.item(1, 1).subject.starts_with("redacted-tool-"));
+        assert!(!serde_json::to_string(&masked).unwrap().contains("PRIVATE"));
+        private_call.tool = "/ANOTHER_PATH".into();
+        assert_ne!(
+            masked.item(1, 1).subject,
+            Fact::call(&private_call, true, call.history_key.as_ref(), &keys)
+                .item(1, 1)
+                .subject
+        );
         assert!(label("/private/path").is_none());
         assert!(label("foo.sk-private").is_none());
     }
