@@ -81,13 +81,32 @@ impl Keys {
         })
     }
 }
+pub(super) fn registry(conn: &rusqlite::Connection) -> Result<Registry> {
+    Ok(conn
+        .prepare("SELECT path,project,alias FROM workspaces")?
+        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+        .collect::<rusqlite::Result<_>>()?)
+}
 impl Db {
     pub(super) fn registry(&self) -> Result<Registry> {
-        Ok(self
+        registry(&self.conn)
+    }
+    pub(super) fn forget_workspace(&mut self, path: &Path) -> Result<()> {
+        let keys = self.keys()?;
+        let path = path_key(&keys, path).ok_or(Error::Invalid)?;
+        let tx = self
             .conn
-            .prepare("SELECT path,project,alias FROM workspaces")?
-            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
-            .collect::<rusqlite::Result<_>>()?)
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if tx.execute("DELETE FROM workspaces WHERE path=?", [path])? > 0
+            && tx.execute(
+                "UPDATE state SET session=session+1 WHERE enabled AND generation=? AND session=?",
+                params![keys.generation, keys.session],
+            )? != 1
+        {
+            return Err(Error::Disabled);
+        }
+        tx.commit()?;
+        Ok(())
     }
     pub(super) fn register(
         &mut self,
@@ -188,6 +207,9 @@ mod tests {
                 .windows(7)
                 .any(|w| w == b"PRIVATE")
         );
+        db.forget_workspace(renamed).unwrap();
+        assert!(db.keys().unwrap().workspace(renamed, None, None).is_none());
+        assert_eq!(db.keys().unwrap().workspace(old, None, None).unwrap().id, a);
         db.purge().unwrap();
         assert!(db.registry().unwrap().is_empty());
     }

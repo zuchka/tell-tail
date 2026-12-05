@@ -234,8 +234,9 @@ impl Db {
         Ok(())
     }
     fn keys(&self) -> Result<Keys> {
-        let registry = self.registry()?;
-        self.conn
+        let tx = self.conn.unchecked_transaction()?;
+        let registry = workspace::registry(&tx)?;
+        let keys = tx
             .query_row(
                 "SELECT generation,session,secret FROM state WHERE enabled=1",
                 [],
@@ -250,7 +251,9 @@ impl Db {
                 },
             )
             .optional()?
-            .ok_or(Error::Disabled)
+            .ok_or(Error::Disabled)?;
+        tx.commit()?;
+        Ok(keys)
     }
     pub fn status(&self) -> Result<Status> {
         Ok(self.conn.query_row("SELECT enabled,generation,seq,floor,days,mib,gaps,gap_start,gap_end,active,(SELECT count(*) FROM records) FROM state",[],|r|Ok(Status{enabled:r.get(0)?,generation:r.get(1)?,watermark:r.get(2)?,floor:r.get(3)?,days:r.get(4)?,mib:r.get(5)?,gaps:r.get(6)?,last_gap_start_ms:r.get(7)?,last_gap_end_ms:r.get(8)?,active_since_ms:r.get(9)?,records:r.get(10)?}))?)

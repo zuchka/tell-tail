@@ -35,6 +35,11 @@ enum Action {
     },
     /// List registered project IDs and display aliases.
     Workspaces,
+    /// Stop attributing new observations from this recorded root.
+    ForgetWorkspace {
+        #[arg(long)]
+        path: PathBuf,
+    },
     Status,
     Disable,
     /// Erase saved records, rotate the store identity and disable capture.
@@ -52,6 +57,14 @@ pub fn run(args: Args) -> Result<()> {
         return super::import::run(&dir, s);
     }
     let mut db = match Db::open(&dir, matches!(args.action, Action::Enable { .. })) {
+        Err(Error::Disabled)
+            if matches!(
+                args.action,
+                Action::Workspace { .. } | Action::ForgetWorkspace { .. }
+            ) =>
+        {
+            return Err(Error::Disabled);
+        }
         Err(Error::Disabled) => {
             println!("{{\"enabled\":false,\"records\":0}}");
             return Ok(());
@@ -71,6 +84,7 @@ pub fn run(args: Args) -> Result<()> {
             println!("{}", serde_json::json!({"id":id,"alias":alias}));
             return Ok(());
         }
+        Action::ForgetWorkspace { path } => db.forget_workspace(&path)?,
         Action::Workspaces => {
             let projects: std::collections::BTreeMap<_, _> = db.registry()?.into_values().collect();
             println!("{}", serde_json::json!({"projects":projects}));
