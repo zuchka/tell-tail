@@ -44,7 +44,7 @@ impl Selection {
             })
             && match (self.since, self.until) {
                 (None, None) => true,
-                (Some(s), Some(u)) => s >= 0 && s < u,
+                (Some(s), Some(u)) => s >= 0 && s < u && u <= MAX_TIME,
                 _ => false,
             }
     }
@@ -284,11 +284,10 @@ impl Bundle {
             return Err(INVALID);
         }
         let ids: BTreeSet<_> = self.records.iter().map(|r| r.id).collect();
-        if ids.iter().copied().ne(1..=n as u64)
-            || self
-                .records
-                .iter()
-                .any(|r| r.revision == 0 || r.revision > n as u64)
+        let revisions: BTreeSet<_> = self.records.iter().map(|r| r.revision).collect();
+        if [ids, revisions]
+            .iter()
+            .any(|set| set.iter().copied().ne(1..=n as u64))
         {
             return Err("Invalid incident identities");
         }
@@ -365,6 +364,8 @@ mod tests {
             ),
             ("/relationships/members/calls", serde_json::json!([])),
             ("/metric_version", serde_json::json!(2)),
+            ("/selection/until", serde_json::json!(i64::MAX)),
+            ("/records/1/revision", serde_json::json!(3)),
         ] {
             let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             *v.pointer_mut(pointer).unwrap() = bad;
