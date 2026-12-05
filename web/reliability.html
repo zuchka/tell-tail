@@ -24,6 +24,7 @@
       <label>Time basis<select name="clock"><option value="source">Source time</option><option value="receipt">First receipt</option></select></label>
       <label>Source<select name="client"><option value="">All sources</option><option value="codex_cli">Codex CLI rollout</option><option value="codex_exporter">Codex exporter</option><option value="chatgpt_codex_desktop">Codex Desktop logs</option><option value="claude_desktop">Claude Desktop logs</option><option value="synthetic_replay">Synthetic replay</option></select></label>
       <label>Workspace<select name="project"><option value="">All workspaces</option><option value="unknown">Unknown workspace</option></select></label>
+      <button id="more-projects" type="button" hidden>Load more workspaces</button>
       <label>Origin<select name="historical"><option value="">History and live</option><option value="true">Imported history</option><option value="false">Live intake</option></select></label>
       <button>Apply filters</button>
     </form>

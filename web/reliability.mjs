@@ -30,6 +30,28 @@ function currentQuery(params) {
   if (Number(q.get('until'))-Number(q.get('since'))===3_600_000) {q.delete('since');q.delete('until');}
   return q;
 }
+function projectOptions(data) {
+  const select=form.elements.project;
+  for(const [id,alias] of Object.entries(data.projects??{})){
+    const label=alias+' · '+id.slice(0,8);
+    const option=[...select.options].find(o=>o.value===id);
+    if(option)option.textContent=label;else select.add(new Option(label,id));
+  }
+  const button=$('more-projects');
+  button.hidden=!data.projects_next_href;
+  button.dataset.href=data.projects_next_href??'';
+}
+$('more-projects').addEventListener('click',async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try {
+    const r=await fetch(button.dataset.href,{cache:'no-store',signal:request.signal});
+    if(r.status===410){expired();button.hidden=true;return;}
+    if(!r.ok)throw Error('Could not read the next page of workspaces.');
+    projectOptions(await r.json());
+  }catch(e){if(e.name!=='AbortError')$('status').textContent=e.message;}
+  finally{button.disabled=false;}
+});
 function controls(q) {
   for(const key of ['dataset','by','clock','client','historical']) form.elements[key].value=q.get(key) ?? form.elements[key].options[0].value;
   const project=q.get('project');
@@ -190,10 +212,7 @@ async function load() {
       if(drill) {const parent=new URLSearchParams(q);parent.delete('id');const back=el('a','','Return to evidence list');back.href=path+'?'+parent;results.append(back);}
       record(results,data);
     } else {
-      for(const [id,alias] of Object.entries(data.projects??{})){
-        const option=[...form.elements.project.options].find(o=>o.value===id);
-        if(option)option.textContent=alias+' · '+id.slice(0,8);else form.elements.project.add(new Option(alias+' · '+id.slice(0,8),id));
-      }
+      projectOptions(data);
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
       if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);

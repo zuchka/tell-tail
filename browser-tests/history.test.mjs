@@ -245,6 +245,9 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   const summary=await json(server,base);assert.equal(summary.projects[project],'Demo');
   const row=summary.rows[0];assert.equal(row.metrics.calls.value,125);assert.equal(row.metrics.exit_failed.value,18);
   const graph=await evidenceGraph(server.url,row);assert.equal(graph.members.timed.length,125);assert.equal(graph.percentiles.p95.rank,119);
+  const memberPage=await json(server,row.metrics.calls.href);
+  assert.ok(memberPage.next_href);
+  assert.equal((await fetch(new URL(memberPage.next_href.replace(project,'unknown'),server.url))).status,400);
   const originals=await pages(server.url,row.metrics.calls.href);
   const first=originals.rows.find(r=>r.duration_ms===0);
   const original=await json(server,first.href);
@@ -288,4 +291,36 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   await page.getByRole('heading',{name:'Codex CLI rollout evidence'}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('project'),project);
   for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
+});
+
+test('the workspace picker pages frozen IDs independently of metric members',async t=>{
+  const {tmp,cli,start}=await fixture(t);
+  cli('history','enable');
+  const ids=new Set(),rows=[];
+  for(let i=0;i<65;i++){
+    const cwd='/PRIVATE_PROJECT/'+i;
+    ids.add(JSON.parse(cli('history','workspace','--path',cwd,'--alias','Example')).id);
+    rows.push(JSON.stringify({schema_version:1,source:'fixture',source_epoch:'one',execution_id:'fixture',call_id:'call'+i,
+      tool:'read',phase:'completed',timestamp_ms:10,workspace:{cwd}}));
+  }
+  const file=join(tmp,'fixture.ndjson');await writeFile(file,rows.join('\n'));cli('history','import','--file',file,'--apply');
+  const server=await start(),path='activity/reliability?dataset=saved&range=all';
+  const summary=await json(server,'api/'+path);
+  assert.equal(summary.rows[0].metrics.calls.value,65);
+  assert.equal(Object.keys(summary.projects).length,64);
+  const rest=await json(server,summary.projects_next_href);
+  assert.deepEqual(new Set([...Object.keys(summary.projects),...Object.keys(rest.projects)]),ids);
+  assert.equal(rest.projects_next_href,null);
+  const id=Object.keys(rest.projects)[0];
+  assert.equal((await fetch(new URL(summary.projects_next_href+'&project='+id,server.url))).status,400);
+  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
+  await page.goto(new URL(path,server.url).href);
+  await page.getByRole('button',{name:'Load more workspaces'}).click();
+  await page.locator('select[name=project] option[value="'+id+'"]').waitFor({state:'attached'});
+  await page.locator('select[name=project]').selectOption(id);
+  await page.getByRole('button',{name:'Apply filters'}).click();
+  const link=page.locator('td > a[data-metric=calls]').first();
+  await link.waitFor();assert.equal(await link.textContent(),'1');
+  await link.click();
+  const records=page.getByRole('link',{name:/^Record /});await records.first().waitFor();assert.equal(await records.count(),1);
 });

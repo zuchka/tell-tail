@@ -453,6 +453,10 @@ pub(super) fn router(shared: Shared) -> Router {
             "/api/activity/reliability/evidence",
             get(reliability::members),
         )
+        .route(
+            "/api/activity/reliability/projects",
+            get(reliability::projects),
+        )
         .route("/api/activity/items", get(items))
         .route("/api/activity/bins", get(bins))
         .route("/api/activity/problems", get(problems))

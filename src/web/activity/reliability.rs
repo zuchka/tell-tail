@@ -148,6 +148,22 @@ fn integer(p: &Params, key: &str) -> Result<u64, &'static str> {
         .ok_or("Invalid group identity")
 }
 
+fn page_offset(
+    cursor: Option<&str>,
+    token: impl Fn(usize) -> Result<String, &'static str>,
+) -> Result<usize, &'static str> {
+    let Some(v) = cursor else { return Ok(0) };
+    let n = v
+        .split_once('.')
+        .and_then(|(n, _)| n.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .ok_or("Invalid reliability cursor")?;
+    if v != token(n)? {
+        return Err("Invalid reliability cursor for this query");
+    }
+    Ok(n)
+}
+
 fn list_row(i: &Item, links: &Links) -> Value {
     json!({"id":i.id.to_string(),"revision":i.revision.to_string(),"href":links.item(i.id),"subject":i.subject,
         "outcome":i.outcome,"occurred_ms":i.occurred_ms,"received_ms":i.received_ms,"duration_ms":i.duration_ms,
@@ -282,6 +298,7 @@ pub(super) fn error_response(e: &'static str) -> Response {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Summary,
+    Projects,
     Evidence,
     Preview,
     Download,
@@ -348,7 +365,7 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
     {
         return Err("Expected a pinned collector epoch and watermark");
     }
-    if mode == Mode::Summary
+    if matches!(mode, Mode::Summary | Mode::Projects)
         && ["metric", "group", "issue"]
             .iter()
             .any(|k| p.contains_key(*k))
@@ -420,6 +437,31 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
                 .filter_key((href, offset))
         ))
     };
+    let project_page = |cursor: Option<&str>| -> Result<Value, &'static str> {
+        let href = format!("{BASE}/projects?{}", links.base);
+        let offset = page_offset(cursor, |n| sign(&href, n))?;
+        let catalog: BTreeMap<_, _> = items
+            .iter()
+            .filter_map(|i| i.workspace.as_ref().map(|w| (&w.id, &w.alias)))
+            .collect();
+        if offset > 0 && offset >= catalog.len() {
+            return Err("Invalid workspace page offset");
+        }
+        let more = catalog.len() > offset + 64;
+        let projects: BTreeMap<_, _> = catalog.into_iter().skip(offset).take(64).collect();
+        let next = if more {
+            Some(format!("{href}&cursor={}", sign(&href, offset + 64)?))
+        } else {
+            None
+        };
+        Ok(json!({"projects":projects, "projects_next_href":next}))
+    };
+    if mode == Mode::Projects {
+        return Ok(json(&project_page(cursor.as_deref())?, 16 * 1024));
+    }
+    let catalog = (mode == Mode::Summary)
+        .then(|| project_page(None))
+        .transpose()?;
     let frame = FrozenPage {
         f: &f,
         items: &items,
@@ -437,14 +479,10 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
         )
         .into();
     }
-    if mode == Mode::Summary {
-        let projects: BTreeMap<_, _> = items
-            .iter()
-            .filter_map(|i| i.workspace.as_ref().map(|w| (&w.id, &w.alias)))
-            .collect();
-        data["projects"] = json!(projects);
+    if let Some(Value::Object(fields)) = catalog {
+        data.as_object_mut().expect("summary object").extend(fields);
     }
-    Ok(json(&data, 96 * 1024))
+    Ok(json(&data, 64 * 1024))
 }
 
 struct FrozenPage<'a> {
@@ -486,20 +524,7 @@ impl FrozenPage<'_> {
             }
         }
         let token = |offset| sign(&href, offset);
-        let offset = match &cursor {
-            Some(v) => {
-                let n = v
-                    .split_once('.')
-                    .and_then(|(n, _)| n.parse::<usize>().ok())
-                    .filter(|n| *n > 0)
-                    .ok_or("Invalid reliability cursor")?;
-                if *v != token(n)? {
-                    return Err("Invalid reliability cursor for this query");
-                }
-                n
-            }
-            None => 0,
-        };
+        let offset = page_offset(cursor.as_deref(), token)?;
         let index = items.iter().map(|i| (i.id, i)).collect();
         let (total, rows, mut metadata) = if drill {
             evidence(f, p, &groups, links, &index, offset)?
@@ -566,6 +591,9 @@ async fn read(app: App, req: Request, mode: Mode) -> Response {
 }
 pub(super) async fn summary(State(app): State<App>, req: Request) -> Response {
     read(app, req, Mode::Summary).await
+}
+pub(super) async fn projects(State(app): State<App>, req: Request) -> Response {
+    read(app, req, Mode::Projects).await
 }
 pub(super) async fn members(State(app): State<App>, req: Request) -> Response {
     read(app, req, Mode::Evidence).await

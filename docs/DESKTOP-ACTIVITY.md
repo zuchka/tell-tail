@@ -478,7 +478,7 @@ are bounded local diagnostic views, not durable audit storage.
 
 `GET /api/activity/reliability` accepts `by=tool|transport|mcp|execution|mcp_execution`,
 `clock=source|receipt`, an optional `client` and `historical=true|false`.
-Use `project=<store-local ID>` or `project=unknown` for a workspace. The filter
+Use `project=<store-local ID>` or `project=unknown` for a workspace. Follow `projects_next_href` to page through workspace options in the same snapshot. The filter
 is part of the frozen summary, member, rank and export selection. A
 `client=codex_cli` selection matches retained CLI evidence on a reconciled
 record. Combining it with `historical=true` selects the imported side of that
