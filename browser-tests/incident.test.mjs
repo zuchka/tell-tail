@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {chromium,monitorDesktop,openIncident} from './helpers.mjs';
+import {chromium,monitorDesktop,openIncident,root} from './helpers.mjs';
 
-import {mkdtemp,rm,writeFile,readFile,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,writeFile,readFile,access} from 'node:fs/promises';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 
 const worked=['--trace-replay','tests/fixtures/tool-trace/reliability.ndjson'];
 async function read(base,href){
@@ -81,3 +82,112 @@ test('open an incident with the collector stopped and the replay removed',async 
   assert.equal((await fetch(offline.url,{headers:{origin:'https://example.org'}})).status,403);
   await assert.rejects(access(history));assert.deepEqual(errors,[]);
 });
+
+// Traverse the public links, including continuation pages. Canonicalize only the
+// identities the file deliberately replaces. Keep order, nulls and evidence values.
+async function pages(url,href){
+  const first=await read(url,href),rows=[...first.rows];
+  let next=first.next_href;
+  while(next){const more=await read(url,next);assert.equal(more.offset,rows.length);rows.push(...more.rows);next=more.next_href;}
+  assert.equal(rows.length,first.total);
+  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
+  return {...first,rows};
+}
+async function evidenceGraph(url,row){
+  const timeline=await pages(url,row.investigation_href),undated=await pages(url,row.metrics.undated.href);
+  const references=new Map([...timeline.rows,...undated.rows].map(r=>[r.id,r]));
+  const ordered=[...references.keys()].sort((a,b)=>Number(BigInt(a)-BigInt(b)));
+  const rank=id=>{if(id==null)return null;assert.ok(references.has(id),id);return ordered.indexOf(id)+1;};
+  const revisions=[...new Set([...references.values()].map(r=>r.revision))].sort((a,b)=>Number(BigInt(a)-BigInt(b)));
+  const records=[],sourceNames=new Map(),scopes=new Map(),generations=new Map(),hrefs=new Map();
+  const alias=(m,s)=>{if(s==null)return null;if(!m.has(s))m.set(s,m.size+1);return m.get(s);};
+  for(const id of ordered){
+    const r=references.get(id),d=await read(url,r.href);hrefs.set(r.href,id);assert.equal(d.id,id);assert.equal(d.revision,r.revision);
+    const {call_id,event_id,...facts}=d.facts;
+    const fields=['subject','client','adapter','server','plugin','outcome','source_level','occurred_ms','received_ms','completed_ms','terminal_received_ms','historical','duration_ms','duration_basis','execution_success','tool_error','gap_observed','gap_observed_ms','start_observed','completion_observed','reliability_verdict'];
+    records.push({...Object.fromEntries(fields.map(k=>[k,d[k]])),facts,revision:revisions.indexOf(d.revision)+1,
+      source:alias(sourceNames,d.source_ref),scope:alias(scopes,d.scope_ref),exit:d.inspection?.exit_code,
+      evidence:d.evidence.map(e=>[alias(sourceNames,e.source),alias(generations,e.source+'|'+e.generation),e.offset])});
+  }
+  const ref=w=>{if(!w)return null;assert.equal(hrefs.get(w.href),w.id,w.href);return rank(w.id);};
+  const ids=rows=>rows.map(r=>{assert.equal(references.get(r.id).revision,r.revision);return ref(r);});
+  const members={},groups={},percentiles={};
+  for(const [key,cell] of Object.entries(row.metrics)){
+    const p=await pages(url,cell.href);
+    assert.equal(p.total,cell.value,key);
+    if(['groups','recovered','indeterminate','no_ready'].includes(key)){
+      members[key]=p.rows.map(g=>rank(g.id));
+      for(const group of p.rows){
+        const failures=await pages(url,group.href);assert.equal(group.count,failures.total);
+        groups[rank(group.id)]={failures:ids(failures.rows),status:group.status,ready:ref(group.witness)};
+      }
+    }else members[key]=ids(p.rows);
+  }
+  for(const [key,cell] of Object.entries(row.percentiles)){
+    const p=await pages(url,cell.href),w=p.selection.witness;
+    assert.deepEqual(w?.id,cell.witness?.id);
+    assert.deepEqual(ids(p.rows),members.timed);
+    if(w){
+      assert.equal(p.rows[w.rank-1].id,w.id);
+      if(w.sample_href){const at=await read(url,w.sample_href);assert.equal(at.rows[w.rank-at.offset-1].id,w.id);}
+    }
+    percentiles[key]=w?{id:ref(w),rank:w.rank,ms:w.ms,basis:w.basis}:null;
+  }
+  const h=timeline.selection.highlights,highlights={};
+  for(const k of ['first_failure','undated_failure','first_gap','undated_gap','slowest']){
+    highlights[k]=h[k]?{id:ref(h[k]),time:h[k].at_ms}:null;
+  }
+  highlights.recovery=h.recovery?{ready:ref(h.recovery.ready),failures:ids((await pages(url,h.recovery.failures_href)).rows)}:null;
+  return {members,groups,percentiles,highlights,records,timeline:ids(timeline.rows),rates:row.rates};
+}
+
+for(const domain of ['tool','mcp']){
+  test(domain+' export reproduces every member, revision, rank and witness after shutdown',async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'tell-tail-parity-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const logs=join(dir,'logs');await mkdir(logs);
+    let args,query,env={...process.env,TELL_TAIL_HISTORY_DIR:join(dir,'history')};
+    const cli=(...args)=>execFileSync(resolve(root,process.env.TELL_TAIL_BIN||'target/debug/tell-tail'),args,{cwd:root,env,encoding:'utf8'});
+    if(domain==='tool'){
+      // Materialize a saved execution with a conflicting terminal, duration ties and a witness past page one.
+      const sample=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]);
+      const rows=Array.from({length:125},(_,i)=>({...sample,timestamp_ms:i+1,event_id:'PRIVATE_EVT_'+i,
+        call_id:'PRIVATE_CALL_'+i,duration_ms:Math.floor(i/2),execution_success:i%4!==0,tool_error:i%9===0}));
+      rows.push({...rows[10],event_id:'PRIVATE_OTHER',execution_success:false});
+      const file=join(logs,'PRIVATE_INPUT.ndjson');await writeFile(file,rows.map(r=>JSON.stringify(r)).join('\n'));
+      cli('history','enable');cli('history','import','--file',file,'--apply');
+      args=['--source','codex-desktop','--log-dir',logs];query='dataset=saved&range=all&by=execution';
+    }else{
+      const line=(second,status,scope)=>'2026-11-19T12:00:0'+second+'Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status='+status+' threadId=PRIVATE_'+scope+' hostId=local\n';
+      await writeFile(join(logs,'desktop.log'),line(0,'failed','A')+line(1,'failed','A')+line(2,'ready','B')+line(3,'ready','A')+line(4,'failed','C')+
+        '2026-11-19T12:00:05Z warning [electron-message-handler] Failed to discover app tools error="MCP startup failed: timed out" server=docs\n');
+      args=['--source','codex-desktop','--log-dir',logs];query='range=all&by=mcp';
+    }
+    const live=await monitorDesktop(args,env);t.after(()=>live.close());
+    const {row,detail}=await investigation(live.url,query);
+    const original=await evidenceGraph(live.url,row);
+    if(domain==='tool'){
+      assert.equal(original.members.conflict.length,1);
+      assert.ok(original.percentiles.p95.rank>100);
+    }else{
+      for(const k of ['recovered','no_ready','indeterminate'])assert.equal(original.members[k].length,1,k);
+      assert.equal(original.highlights.recovery.failures.length,2);
+    }
+    const preview=await read(live.url,detail.selection.preview_href);
+    const response=await fetch(new URL(preview.download_href,live.url));assert.equal(response.status,200);
+    const bytes=Buffer.from(await response.arrayBuffer()),file=join(dir,'incident.json');
+    assert.doesNotMatch(bytes.toString(),/PRIVATE_|localhost|127\.0\.0\.1/);await writeFile(file,bytes);
+    await live.close();await rm(logs,{recursive:true});await rm(env.TELL_TAIL_HISTORY_DIR,{recursive:true,force:true});
+    const offline=await openIncident(file,env);t.after(()=>offline.close());
+    const summary=await read(offline.url,'/api/activity/reliability');assert.equal(summary.rows.length,1);
+    assert.deepEqual(await evidenceGraph(offline.url,summary.rows[0]),original);
+    await assert.rejects(access(env.TELL_TAIL_HISTORY_DIR));
+    // An edited file must fail before announcing a listening address.
+    const forged=JSON.parse(bytes);
+    if(domain==='mcp')forged.relationships.groups[original.members.recovered[0]].ready=null;
+    else forged.records[0].fact.raw_input='PRIVATE_FORGED';
+    await writeFile(file,JSON.stringify(forged));
+    const failed=spawnSync(resolve(root,process.env.TELL_TAIL_BIN||'target/debug/tell-tail'),['incident','open','--no-open',file],{encoding:'utf8',env,timeout:2000});
+    assert.equal(failed.status,1);assert.doesNotMatch(failed.stderr,/Incident web|PRIVATE_FORGED/);
+  });
+}
+
