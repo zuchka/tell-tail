@@ -45,3 +45,42 @@ fn missing_install_is_inspectable_without_creating_any_files() {
     );
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn selected_dashboard_cannot_redirect_doctor_to_another_listener() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let source = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let trap = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    trap.set_nonblocking(true).unwrap();
+    let port = source.local_addr().unwrap().port().to_string();
+    let destination = trap.local_addr().unwrap();
+    let worker = std::thread::spawn(move || {
+        let (mut stream, _) = source.accept().unwrap();
+        let mut req = String::new();
+        BufReader::new(&stream).read_line(&mut req).unwrap();
+        assert!(req.starts_with("GET /api/traces/snapshot "));
+        write!(stream,"HTTP/1.1 302 Found\r\nLocation: http://{destination}/PRIVATE_TARGET\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+    });
+    let out = command(
+        tmp.path(),
+        &[
+            "doctor",
+            "--json",
+            "--web-port",
+            &port,
+            "--require",
+            "collector",
+        ],
+    );
+    worker.join().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(check(&report(&out), "collector.local")["status"], "broken");
+    assert_eq!(
+        trap.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

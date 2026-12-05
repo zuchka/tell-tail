@@ -12,6 +12,9 @@ pub(crate) fn response_json(port: u16, path: &str) -> Option<serde_json::Value> 
         .get(format!("http://127.0.0.1:{port}{path}"))
         .call()
         .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
     let body = response
         .body_mut()
         .with_config()

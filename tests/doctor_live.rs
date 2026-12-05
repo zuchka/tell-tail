@@ -81,6 +81,9 @@ impl Collector {
         }
     }
     fn doctor(&self, cap: &str) -> (i32, Value) {
+        self.doctor_port(cap, self.trace)
+    }
+    fn doctor_port(&self, cap: &str, trace: u16) -> (i32, Value) {
         let out = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
             .env("HOME", &self.home)
             .env("TELL_TAIL_HISTORY_DIR", self.home.join("PRIVATE_HISTORY"))
@@ -91,7 +94,7 @@ impl Collector {
                 "--web-port",
                 &self.web.to_string(),
                 "--trace-port",
-                &self.trace.to_string(),
+                &trace.to_string(),
                 "--require",
                 cap,
             ])
@@ -371,4 +374,19 @@ fn support_report_matches_golden_without_changing_settings_sources_or_archive() 
         }
     }
     assert_eq!(r, expected);
+}
+
+#[test]
+fn mismatched_receiver_port_is_diagnosed_without_contacting_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = Collector::start(tmp.path());
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    other.set_nonblocking(true).unwrap();
+    let (rc, r) = c.doctor_port("receiver", other.local_addr().unwrap().port());
+    assert_eq!(rc, 1);
+    assert_eq!(check(&r, "tools.receiver")["status"], "broken");
+    assert_eq!(
+        other.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }

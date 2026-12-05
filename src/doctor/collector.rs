@@ -19,6 +19,7 @@ struct Trace {
     adapter: String,
     enabled: bool,
     status: String,
+    receiver_port: Option<u16>,
     last_received_ms: Option<i64>,
     last_result_ms: Option<i64>,
     last_rejected_ms: Option<i64>,
@@ -112,32 +113,46 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
         }
         return target.map(|p| p.web);
     }
-    let socket = target.and_then(|p| p.trace).map(|port| {
-        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
-    });
-    let (s, f, a) = match socket {
-        Some(true) => (
-            Ok,
-            "The configured receiver socket accepted a TCP connection.",
-            NONE,
-        ),
-        Some(false) => (
-            Broken,
-            "The configured receiver socket refused or timed out.",
-            "Check the receiver port in the selected collector configuration.",
-        ),
-        None => (
+    let selected = target.and_then(|p| p.trace);
+    let (s, f, a) = match (selected, t.receiver_port) {
+        (None, _) => (
             Waiting,
             "The collector reports a receiver but its port was not supplied.",
             "Pass its configured --trace-port to verify TCP reachability.",
         ),
+        (Some(_), None) => (
+            Unsupported,
+            "This collector does not identify its bound receiver port.",
+            "Use a collector with doctor evidence support.",
+        ),
+        (Some(port), Some(bound)) if port != bound => (
+            Broken,
+            "The selected receiver port differs from the collector's bound port.",
+            "Check the receiver port in the selected collector configuration.",
+        ),
+        (Some(port), Some(_)) => {
+            let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+            if TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+                (
+                    Ok,
+                    "The configured receiver socket accepted a TCP connection.",
+                    NONE,
+                )
+            } else {
+                (
+                    Broken,
+                    "The configured receiver socket refused or timed out.",
+                    "Check the receiver port in the selected collector configuration.",
+                )
+            }
+        }
     };
+    let receiver_broken = s == Broken;
     r.check(
         "tools.receiver",
         s,
         "configured_loopback_socket",
-        socket.and(now),
+        selected.and(now),
         f,
         a,
     );
@@ -193,7 +208,7 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
             "This collector does not report a tool-result receipt clock.",
             "Use a collector with doctor evidence support.",
         ),
-        _ if socket == Some(false) => (
+        _ if receiver_broken => (
             Broken,
             "Live tool intake is unreachable.",
             "Restore the configured receiver.",
