@@ -157,6 +157,7 @@ export function record(target,r) {
     'Activity revision':r.revision,'Recorded outcome':r.facts?.domain==='tool'?r.facts.status:(outcomes[r.outcome] ?? r.outcome),'Source':r.source,'Client':r.client,
     'Adapter':r.adapter,'Source reference':r.source_ref,'Server':r.server,'Provider':r.plugin,
     'Scope':r.scope_ref ?? r.scope,'Source time':stamp(r.occurred_ms),'First receipt':stamp(r.received_ms),
+    'Workspace':r.workspace?.alias??'Unknown','Branch':r.workspace?.branch,'Recorded revision':r.workspace?.revision,
     'Origin':r.historical?'Imported history':'Live intake'
   };
   if (r.facts?.domain==='tool') Object.assign(fields,{

@@ -22,7 +22,7 @@ async function render(){
   const s=data.incident;
   const range=s.since==null?'All retained times':stamp(s.since)+' to '+stamp(s.until)+' (exclusive)';
   const origin=s.historical==null?'All origins':s.historical?'Imported history':'Live intake';
-  document.getElementById('selection').textContent=[s.dataset,s.by.replaceAll('_',' '),s.clock+' clock',range,s.client??'All sources',origin].join(' · ');
+  document.getElementById('selection').textContent=[s.dataset,s.by.replaceAll('_',' '),s.clock+' clock',range,s.client??'All sources',s.project??'All workspaces',origin].join(' · ');
   document.getElementById('coverage').textContent=coverageText(data.coverage);
   if(id!=null){
     if(!/^\d+$/.test(id) || !query.has('bundle'))throw Error('Invalid record reference.');

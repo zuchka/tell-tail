@@ -23,6 +23,8 @@ pub struct Selection {
     pub since: Option<i64>,
     pub until: Option<i64>,
     pub client: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub historical: Option<bool>,
     pub dataset: String,
 }
@@ -42,6 +44,10 @@ impl Selection {
                         | "claude_desktop"
                 )
             })
+            && self
+                .project
+                .as_deref()
+                .is_none_or(|p| p == "unknown" || record::alias_ok(p, "project-"))
             && match (self.since, self.until) {
                 (None, None) => true,
                 (Some(s), Some(u)) => s >= 0 && s < u && u <= MAX_TIME,
@@ -141,6 +147,7 @@ impl Relationships {
             if Dimensions::for_item(&s.by, i) != group
                 || (i.category == crate::activity::model::Category::Mcp) != is_mcp(&s.by)
                 || s.client.as_deref().is_some_and(|c| c != i.client)
+                || !crate::history::workspace::matches(s.project.as_deref(), i.workspace.as_ref())
                 || s.historical.is_some_and(|v| v != i.historical)
             {
                 return Err(INVALID);
@@ -233,7 +240,7 @@ pub struct Bundle {
     pub relationships: Relationships,
 }
 impl Bundle {
-    pub fn build(selection: Selection, coverage: Coverage, rows: &[&Item]) -> Result<Self> {
+    pub fn build(mut selection: Selection, coverage: Coverage, rows: &[&Item]) -> Result<Self> {
         let records = normalize(rows)?;
         let ids: BTreeMap<_, _> = rows
             .iter()
@@ -241,8 +248,12 @@ impl Bundle {
             .map(|(i, r)| (i.id, r.id))
             .collect();
         let relationships = Relationships::calculate(&selection, rows, |id| ids[&id])?;
+        if selection.project.as_ref().is_some_and(|p| p != "unknown") {
+            selection.project = Some("project-1".into());
+        }
+        let extended = selection.project.is_some() || rows.iter().any(|i| i.workspace.is_some());
         let b = Self {
-            schema_version: 1,
+            schema_version: if extended { 2 } else { 1 },
             metric_version: 1,
             selection,
             coverage,
@@ -279,7 +290,11 @@ impl Bundle {
         self.records.iter().map(Record::item).collect()
     }
     fn verify(&self) -> Result<()> {
-        if self.schema_version != 1 || self.metric_version != 1 {
+        if !matches!(self.schema_version, 1 | 2)
+            || self.metric_version != 1
+            || (self.schema_version == 1
+                && (self.selection.project.is_some() || self.records.iter().any(|r| r.extended())))
+        {
             return Err("Unsupported incident schema or metric version");
         }
         let n = self.records.len();
@@ -341,6 +356,7 @@ mod tests {
                 since: Some(20),
                 until: Some(30),
                 client: None,
+                project: None,
                 historical: None,
                 dataset: "live".into(),
             },
@@ -353,6 +369,34 @@ mod tests {
         )
         .unwrap();
         let bytes = b.encode().unwrap();
+        let mut attributed = rows.clone();
+        let project = "a".repeat(64);
+        for i in &mut attributed {
+            i.workspace = Some(crate::history::workspace::Workspace {
+                id: project.clone(),
+                alias: "backend".into(),
+                branch: None,
+                revision: None,
+            });
+        }
+        let mut selection: Selection =
+            serde_json::from_value(serde_json::to_value(&b.selection).unwrap()).unwrap();
+        selection.project = Some(project.clone());
+        let copy = Bundle::build(
+            selection,
+            Coverage {
+                flags: Default::default(),
+                trace: "quiet".into(),
+                last_gap_ms: None,
+            },
+            &attributed.iter().collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let encoded = copy.encode().unwrap();
+        assert!(!String::from_utf8_lossy(&encoded).contains(&project));
+        let reopened = Bundle::decode(&encoded).unwrap();
+        assert_eq!(reopened.selection.project.as_deref(), Some("project-1"));
+        assert_eq!(b.relationships, reopened.relationships);
         let b = Bundle::decode(&bytes).unwrap();
         assert_eq!(b.relationships.members["investigation"], [3, 1]);
         assert_eq!(b.relationships.members["undated"], [2]);

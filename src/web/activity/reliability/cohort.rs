@@ -9,6 +9,7 @@ pub(super) struct Filter<'a> {
     bounds: Option<(i64, i64)>,
     historical: Option<bool>,
     client: Option<&'a str>,
+    pub(super) project: Option<&'a str>,
 }
 impl<'a> Filter<'a> {
     pub(super) fn parse(p: &'a Params, pinned: bool) -> Result<Self, &'static str> {
@@ -31,6 +32,10 @@ impl<'a> Filter<'a> {
         {
             return Err("Invalid reliability dimension or source");
         }
+        let project = p.get("project").map(String::as_str);
+        if project.is_some_and(|s| s != "unknown" && !crate::history::workspace::valid_id(s)) {
+            return Err("Invalid project identity");
+        }
         let bounds = match (
             p.get("range").map(String::as_str),
             time(p, "since")?,
@@ -50,6 +55,7 @@ impl<'a> Filter<'a> {
             bounds,
             historical: boolean(p, "historical")?,
             client,
+            project,
         })
     }
     pub(super) fn from_incident(s: &'a crate::incident::Selection) -> Self {
@@ -58,6 +64,7 @@ impl<'a> Filter<'a> {
             clock: &s.clock,
             bounds: s.since.zip(s.until),
             client: s.client.as_deref(),
+            project: s.project.as_deref(),
             historical: s.historical,
         }
     }
@@ -68,6 +75,7 @@ impl<'a> Filter<'a> {
             since: self.bounds.map(|b| b.0),
             until: self.bounds.map(|b| b.1),
             client: self.client.map(str::to_owned),
+            project: self.project.map(str::to_owned),
             historical: self.historical,
             dataset: dataset.into(),
         }
@@ -83,6 +91,9 @@ impl<'a> Filter<'a> {
         }
         if let Some(origin) = self.historical {
             q.push_str(&format!("&historical={origin}"));
+        }
+        if let Some(project) = self.project {
+            q.push_str(&format!("&project={project}"));
         }
         if let Some(client) = self.client {
             q.push_str(&format!("&client={client}"));
@@ -130,6 +141,9 @@ impl Cohort<'_> {
 pub(super) fn cohorts<'a>(f: &Filter, items: &'a [Item]) -> BTreeMap<Dimensions<'a>, Cohort<'a>> {
     let mut groups = BTreeMap::<_, Cohort>::new();
     for i in items {
+        if !crate::history::workspace::matches(f.project, i.workspace.as_ref()) {
+            continue;
+        }
         let selected = f.in_range(i);
         // Undated source records cannot be placed in a source-time interval.
         let undated = i.occurred_ms.is_none() && (f.clock == "source" || selected);

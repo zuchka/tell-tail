@@ -32,6 +32,9 @@ function currentQuery(params) {
 }
 function controls(q) {
   for(const key of ['dataset','by','clock','client','historical']) form.elements[key].value=q.get(key) ?? form.elements[key].options[0].value;
+  const project=q.get('project');
+  if(project && ![...form.elements.project.options].some(o=>o.value===project))form.elements.project.add(new Option(project,project));
+  form.elements.project.value=project??'';
   const custom=q.has('until') && Number(q.get('until'))-Number(q.get('since'))!==3_600_000;
   if (custom && !form.elements.range.querySelector('[value=custom]')) form.elements.range.add(new Option('Selected interval','custom'));
   form.elements.range.value=custom?'custom':q.get('range')==='all'?'all':'hour';
@@ -46,7 +49,7 @@ form.addEventListener('submit',event=>{
     q.set('since',original.get('since'));q.set('until',original.get('until'));
   }
   if (q.get('range')!=='all') q.delete('range');
-  for(const key of ['dataset','client','historical']) if (!q.get(key)) q.delete(key);
+  for(const key of ['dataset','client','historical','project']) if (!q.get(key)) q.delete(key);
   location.assign(path+'?'+q);
 });
 function frozen(q) {
@@ -187,6 +190,10 @@ async function load() {
       if(drill) {const parent=new URLSearchParams(q);parent.delete('id');const back=el('a','','Return to evidence list');back.href=path+'?'+parent;results.append(back);}
       record(results,data);
     } else {
+      for(const [id,alias] of Object.entries(data.projects??{})){
+        const option=[...form.elements.project.options].find(o=>o.value===id);
+        if(option)option.textContent=alias+' · '+id.slice(0,8);else form.elements.project.add(new Option(alias+' · '+id.slice(0,8),id));
+      }
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
       if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);

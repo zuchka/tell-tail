@@ -26,6 +26,7 @@ fn alias<K: Ord>(map: &mut BTreeMap<K, u64>, key: K) -> u64 {
 #[derive(Default)]
 struct Names {
     scopes: BTreeMap<String, u64>,
+    projects: BTreeMap<String, u64>,
     sources: BTreeMap<String, u64>,
     generations: BTreeMap<(u64, u64), u64>,
     labels: BTreeMap<String, u64>,
@@ -118,7 +119,11 @@ impl Names {
             revision,
             source,
             fact: Fact {
-                workspace: None,
+                workspace: i.workspace.as_ref().map(|w| {
+                    let mut w = w.clone();
+                    w.id = format!("project-{}", alias(&mut self.projects, w.id));
+                    w
+                }),
                 occurred: i.occurred_ms,
                 received: i.received_ms,
                 historical: i.historical,
@@ -147,17 +152,27 @@ pub fn normalize(rows: &[&Item]) -> Result<Vec<Record>> {
         .map(|i| names.row(i, ids[&i.id], revisions[&i.revision]))
         .collect()
 }
-fn alias_ok(s: &str, prefix: &str) -> bool {
+pub(super) fn alias_ok(s: &str, prefix: &str) -> bool {
     s.strip_prefix(prefix)
         .and_then(|n| n.parse::<usize>().ok())
         .is_some_and(|n| (1..=MAX_ROWS * 16).contains(&n) && s == format!("{prefix}{n}"))
 }
 impl Record {
+    pub(super) fn extended(&self) -> bool {
+        self.fact.workspace.is_some()
+    }
     pub fn item(&self) -> Result<Item> {
         let f = &self.fact;
         let time = |t: i64| (0..=MAX_TIME).contains(&t);
         let label = |s: &str| displayable(s) || alias_ok(s, "~label-");
         let valid = f.occurred.is_none_or(time)
+            && f.workspace.as_ref().is_none_or(|w| {
+                use crate::history::workspace::{valid_alias, valid_branch, valid_revision};
+                alias_ok(&w.id, "project-")
+                    && valid_alias(&w.alias)
+                    && w.branch.as_deref().is_none_or(valid_branch)
+                    && w.revision.as_deref().is_none_or(valid_revision)
+            })
             && time(f.received)
             && f.scope.as_ref().is_none_or(|s| alias_ok(s, "scope-"))
             && (1..=(MAX_ROWS * 16) as u64).contains(&self.source)

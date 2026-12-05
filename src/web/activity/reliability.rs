@@ -31,6 +31,7 @@ const PARAMS: &[&str] = &[
     "until",
     "historical",
     "client",
+    "project",
     "group",
     "metric",
     "issue",
@@ -436,7 +437,14 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
         )
         .into();
     }
-    Ok(json(&data, 64 * 1024))
+    if mode == Mode::Summary {
+        let projects: BTreeMap<_, _> = items
+            .iter()
+            .filter_map(|i| i.workspace.as_ref().map(|w| (&w.id, &w.alias)))
+            .collect();
+        data["projects"] = json!(projects);
+    }
+    Ok(json(&data, 96 * 1024))
 }
 
 struct FrozenPage<'a> {

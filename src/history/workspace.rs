@@ -26,6 +26,9 @@ pub struct ReportedWorkspace {
     pub revision: Option<String>,
 }
 pub(crate) type Registry = BTreeMap<String, (String, String)>;
+pub fn matches(project: Option<&str>, w: Option<&Workspace>) -> bool {
+    project.is_none_or(|p| p == w.map_or("unknown", |w| w.id.as_str()))
+}
 pub fn valid_id(id: &str) -> bool {
     id.len() == 64
         && id
