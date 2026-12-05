@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tell-Tail · Desktop activity</title>
+<title>Tell-Tail · Tool activity</title>
 <style>
 :root { color-scheme:light dark; font:14px/1.45 system-ui,sans-serif; color:CanvasText; background:Canvas }
 * { box-sizing:border-box }
@@ -12,6 +12,8 @@ h1 { font-size:19px; letter-spacing:-.03em; margin:0; flex:auto }
 #status { display:flex; align-items:center; gap:6px; font-size:12px }
 #status::before { content:""; width:7px; height:7px; border-radius:50%; background:GrayText }
 #status[data-state="receiving"]::before { background:light-dark(#127450,#70d8ab) }
+.scope { display:inline-flex; align-items:center; gap:6px; margin-top:12px; cursor:pointer }
+.scope input { accent-color:light-dark(#127450,#70d8ab) }
 #message { color:GrayText; margin:5px 0 16px }
 table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums }
 th,td { padding:9px 2px; border-bottom:1px solid color-mix(in srgb, CanvasText 15%, transparent); text-align:left; vertical-align:top }
@@ -21,28 +23,35 @@ time { display:block; color:GrayText; font:11px/1.5 system-ui,sans-serif }
 th:last-child, td:last-child { text-align:right; white-space:nowrap }
 td[data-failed="true"] { color:light-dark(#983b20,#ffaf92) }
 </style>
-<header><h1>Desktop activity</h1><span id="status" role="status">Connecting</span></header>
-<p id="message">Recent tool results across local Codex chats.</p>
+<header><h1>Tool activity</h1><span id="status" role="status">Connecting</span></header>
+<label class="scope"><input id="desktop" type="checkbox" role="switch" autocomplete="off">All desktop activity</label>
+<p id="message">Recent tool results from this chat.</p>
 <table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
 <script type="module">
 const status = document.querySelector('#status');
 const message = document.querySelector('#message');
 const table = document.querySelector('table');
 const rows = document.querySelector('tbody');
+const desktop = document.querySelector('#desktop');
+desktop.checked = false;
+const scope = () => desktop.checked ? 'desktop' : 'chat';
+const description = () => desktop.checked ? 'Recent tool results across local Codex chats.' : 'Recent tool results from this chat.';
 const states = {
-  receiving: ['Receiving', 'Recent tool results across local Codex chats.'],
-  quiet: ['Quiet', 'Recent tool results across local Codex chats.'],
+  receiving: ['Receiving', null],
+  quiet: ['Quiet', null],
   waiting_for_exporter: ['Waiting', 'Waiting for the first export. Restart Codex once after enabling tracing.'],
   offline: ['Offline', 'The local collector is unavailable. Ask Tell-Tail to check tracing status or set up tracing.'],
+  chat_unavailable: ['Chat unavailable', 'Open Tell-Tail beside a local Codex chat, or turn on All desktop activity.'],
+  upgrade_required: ['Upgrade needed', 'Ask Tell-Tail to upgrade the local collector for chat filtering.'],
   unavailable: ['Unavailable', 'The collector could not return recent calls. Retrying…'],
 };
 function render(data) {
-  if (!data || !Object.hasOwn(states, data.status) || !Array.isArray(data.calls)) throw new Error('Invalid feed');
-  const [label, description] = states[data.status];
+  if (!data || data.scope !== scope() || !Object.hasOwn(states, data.status) || !Array.isArray(data.calls)) throw new Error('Invalid feed');
+  const [label, note] = states[data.status];
   status.dataset.state = data.status;
   status.textContent = label;
-  message.textContent = data.calls.length || !['quiet','receiving'].includes(data.status)
-    ? description : 'No tool results retained yet. Run a tool in a local Codex chat.';
+  message.textContent = note ?? (data.calls.length ? description()
+    : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.'));
   const fragment = document.createDocumentFragment();
   for (const call of data.calls) {
     const row = document.createElement('tr');
@@ -89,6 +98,7 @@ let resourceReads = false;
 let disposed = false;
 let timer;
 let refreshing = false;
+let generation = 0;
 function disconnected() {
   status.textContent = 'Disconnected';
   status.dataset.state = 'disconnected';
@@ -108,8 +118,7 @@ window.addEventListener('message', event => {
     pending.delete(msg.id);
     if (msg.error) reply.reject(new Error('Host request failed'));
     else reply.resolve(msg.result);
-  } else if (msg.method === 'ui/notifications/tool-result' && msg.params?.structuredContent) {
-    render(msg.params.structuredContent);
+
   } else if (msg.method === 'ui/notifications/host-context-changed') {
     updateTheme(msg.params);
   } else if (msg.method === 'ui/resource-teardown') {
@@ -122,6 +131,8 @@ async function refresh() {
   clearTimeout(timer);
   if (disposed || refreshing || document.hidden) return;
   refreshing = true;
+  const own = generation;
+  const selected = scope();
   try {
     if (!ready) {
       const host = await request('ui/initialize', {
@@ -132,20 +143,32 @@ async function refresh() {
       send({method:'ui/notifications/initialized', params:{}});
       ready = true;
     }
-    if (resourceReads) {
+    if (own !== generation || disposed) return;
+    let data;
+    if (selected === 'desktop' && resourceReads) {
       const result = await request('resources/read', {uri:'tell-tail://desktop/recent-calls'});
-      render(JSON.parse(result.contents[0].text));
+      data = JSON.parse(result.contents[0].text);
     } else {
-      const result = await request('tools/call', {name:'tell_tail_recent_calls', arguments:{}});
-      render(result.structuredContent);
+      const result = await request('tools/call', {name:'tell_tail_recent_calls', arguments:{scope:selected}});
+      data = result.structuredContent;
     }
+    if (own === generation && !disposed) render(data);
   } catch {
-    disconnected();
+    if (own === generation && !disposed) disconnected();
   } finally {
     refreshing = false;
-    if (!disposed && !document.hidden) timer = setTimeout(refresh, 2500);
+    if (!disposed && !document.hidden) timer = setTimeout(refresh, own === generation ? 2500 : 0);
   }
 }
+desktop.addEventListener('change', () => {
+  generation++;
+  rows.replaceChildren();
+  table.hidden = true;
+  status.textContent = 'Loading';
+  status.dataset.state = 'loading';
+  message.textContent = description();
+  refresh();
+});
 document.addEventListener('visibilitychange', refresh);
 refresh();
 </script>

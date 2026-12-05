@@ -9,17 +9,26 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {chromium, root} from '../helpers.mjs';
 
-test('thread panel discovers a live call through its MCP resource and app-tool fallback',
-  {timeout:30000}, async t => {
+test('panel isolates each chat, switches to desktop and rejects stale scope results',
+  {timeout:60000}, async t => {
     const home = await mkdtemp(join(tmpdir(), 'tell-tail-panel-'));
     t.after(() => rm(home, {recursive:true, force:true}));
+    const chatA = '01234567-89ab-7000-8000-000000000001';
+    const chatB = '01234567-89ab-7000-8000-000000000002';
     let calls = [];
+    let legacy = false;
     const collector = createServer((req, res) => {
+      const id = req.headers['x-tell-tail-thread'];
+      const filtered = calls.filter(c => c.chat === id).map(c => c.row);
+      const all = calls.map(c => c.row);
       const data = {
-        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:'receiving'},
-        '/api/traces/calls': {schema_version:1,calls},
+        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:'receiving',
+          panel_scopes:legacy ? undefined : ['chat','desktop']},
+        '/api/traces/panel/chat': {schema_version:1,scope:'chat',calls:filtered},
+        '/api/traces/panel/desktop': {schema_version:1,scope:'desktop',calls:all},
+        '/api/traces/calls': {schema_version:1,calls:all},
       }[req.url];
-      assert.ok(data, 'panel reads only snapshot and call list');
+      assert.ok(data);
       res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify(data));
     });
     await new Promise(resolve => collector.listen(0, '127.0.0.1', resolve));
@@ -64,10 +73,26 @@ test('thread panel discovers a live call through its MCP resource and app-tool f
 
     const browser = await chromium.launch();
     t.after(() => browser.close());
-    for (const useResource of [true,false]) {
+    const feed = (args, meta) => request('tools/call', {name:'tell_tail_recent_calls',arguments:args,_meta:meta});
+    const row = tool => ({tool,status:'completed',received_ms:1700000000000,completed_ms:null,
+      duration_ms:47,execution_success:true,historical:false,inspection:{chat:'PRIVATE'}});
+    for (const [index,useResource] of [true,false].entries()) {
       calls = [];
+      const current = index === 0 ? chatA : chatB;
+      const ownTool = index === 0 ? 'alpha' : 'beta';
+      const otherTool = index === 0 ? 'beta' : 'alpha';
       const page = await browser.newPage({viewport:{width:380,height:560}});
-      await page.exposeFunction('hostRequest', request);
+      let holdDesktop;
+      let desktopStarted;
+      await page.exposeFunction('hostRequest', async (method, params) => {
+        if (method === 'tools/call') params._meta = {threadId:current};
+        const result = await request(method, params);
+        if (holdDesktop && (method === 'resources/read' || params.arguments?.scope === 'desktop')) {
+          desktopStarted();
+          await holdDesktop;
+        }
+        return result;
+      });
       await page.setContent('<iframe title="Tell-Tail" sandbox="allow-scripts"></iframe>');
       await page.evaluate(({html,useResource}) => {
         const frame = document.querySelector('iframe');
@@ -82,14 +107,39 @@ test('thread panel discovers a live call through its MCP resource and app-tool f
         frame.srcdoc = html;
       }, {html:contents[0].text,useResource});
       const frame = page.frameLocator('iframe');
-      await frame.getByText('No tool results retained yet.', {exact:false}).waitFor();
-      calls = [{
-        tool:'mcp__example__lookup',status:'failed',received_ms:1700000000000,completed_ms:null,
-        duration_ms:47,execution_success:false,historical:false,inspection:{chat:'PRIVATE'},
-      }];
-      await frame.getByRole('row').filter({hasText:'mcp__example__lookup'}).getByText('47 ms').waitFor({timeout:8000});
-      assert.equal(await frame.getByText('Failed',{exact:true}).count(),1);
+      const toggle = frame.getByRole('switch', {name:'All desktop activity'});
+      await frame.getByText('No tool results retained for this chat yet.').waitFor();
+      assert.equal(await toggle.isChecked(), false);
+      calls = [{chat:chatA, row:row('alpha')}, {chat:chatB, row:row('beta')}];
+      await frame.getByRole('row').filter({hasText:ownTool}).waitFor();
+      assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
+      await toggle.check();
+      await frame.getByRole('row').filter({hasText:otherTool}).waitFor();
+      assert.equal(await frame.locator('tbody tr').count(), 2);
       assert.ok(!(await frame.locator('body').innerText()).includes('PRIVATE'));
+
+      // Switch back with a desktop refresh in flight. Count any transient leak after the switch.
+      let release;
+      holdDesktop = new Promise(resolve => { release = resolve; });
+      await new Promise(resolve => { desktopStarted = resolve; });
+      await toggle.uncheck();
+      assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
+      await frame.locator('tbody').evaluate((body, other) => {
+        window.leaked = false;
+        new MutationObserver(records => {
+          if (records.some(r => [...r.addedNodes].some(n => n.textContent.includes(other)))) window.leaked = true;
+        }).observe(body, {childList:true});
+      }, otherTool);
+      release();
+      await frame.getByRole('row').filter({hasText:ownTool}).waitFor();
+      assert.equal(await frame.locator('body').evaluate(() => window.leaked), false);
       await page.close();
     }
+    for (const meta of [{},{threadId:'unscoped'},{sessionId:chatA}]) {
+      const result = await feed({}, meta);
+      assert.deepEqual(result.structuredContent,{scope:'chat',status:'chat_unavailable',calls:[]});
+    }
+    legacy = true;
+    assert.equal((await feed({}, {threadId:chatA})).structuredContent.status, 'upgrade_required');
+    assert.equal((await feed({scope:'desktop'}, {})).structuredContent.calls.length,2);
   });
