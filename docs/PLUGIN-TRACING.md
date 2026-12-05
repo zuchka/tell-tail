@@ -181,7 +181,7 @@ preservation, edited-exporter refusal, uninstall and interrupted cleanup recover
 
 ## Install the desktop plugin
 
-For the tool activity panel, add `zuchka/tell-tail-plugins` in **Plugins → Add a marketplace** on an Apple Silicon Mac and install **Tell-Tail** 0.4.0 or later. In a local Codex chat, open the side-panel tab picker and choose **Tell-Tail**. The panel reads the existing managed collector and refreshes while visible. If it shows Offline, ask Tell-Tail to check tracing status. First-time persistent tracing requires setup and one Codex restart. Run a read-only tool in a local chat and look for its name, outcome and duration. The feed covers the desktop and can include other local chats.
+For the tool activity panel, add `zuchka/tell-tail-plugins` in **Plugins → Add a marketplace** on an Apple Silicon Mac and install **Tell-Tail** 0.5.0 or later. In a local Codex chat, open the side-panel tab picker and choose **Tell-Tail**. The panel reads the existing managed collector and refreshes while visible. If it shows Offline, ask Tell-Tail to check tracing status. First-time persistent tracing requires setup and one Codex restart. Run a read-only tool in the adjacent chat and look for its name, outcome and duration. Turn on **All desktop activity** to include other local chats. Switch it off to return to this chat. Each newly opened panel starts with the switch off. If the panel asks for a collector upgrade, updating the managed collector clears its in-memory history.
 
 For the older skill-based installation, download the [local marketplace ZIP](https://github.com/zuchka/tell-tail/releases/download/v0.5.0/tell-tail-macos-arm64.zip). It includes plugin 0.3.0 and Tell-Tail 0.5.0.
 

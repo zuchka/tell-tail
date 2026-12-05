@@ -12,7 +12,10 @@ package rather than downloading and executing an unverified replacement.
 
 When someone asks for the tool activity panel beside a chat, use the plugin's
 `open_tool_activity` tool. Users can also open **Tell-Tail** from the local
-chat's side-panel tab picker. The view refreshes across local Codex chats. If
+chat's side-panel tab picker. Each new panel shows results from the adjacent chat.
+Turn on **All desktop activity** to include other local chats. When Codex omits
+the chat ID, the panel explains why the chat feed is unavailable. Older collectors
+require a tracing upgrade for the chat view. If
 this host has not yet loaded the plugin, offer the existing local dashboard in
 the in-app browser and identify it as the browser view. If the panel reports
 Offline, check tracing status and explain the normal setup below.

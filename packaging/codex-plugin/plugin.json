@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tell-tail",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Inspect local desktop logs and trace Codex tool results on Apple Silicon Macs.",
   "author": { "name": "Matt Abrams", "url": "https://tell-tail.dev/" },
   "license": "MIT",
@@ -13,7 +13,7 @@
       "interface": {
         "displayName": "Tell-Tail",
         "shortDescription": "See tool activity beside a Codex chat",
-        "longDescription": "Open Tell-Tail beside a local Codex chat to see recent desktop tool results, duration, and reported outcome. Tell-Tail runs on Apple Silicon Macs. After installing, ask to open your Codex logs for a live local dashboard of supported desktop events and MCP connections. For ongoing tool-call tracing, run setup once and restart Codex. Setup configures a local exporter and a service that starts at login. Ask Tell-Tail to uninstall the collector before removing the plugin. Default tracing retains diagnostic metadata in memory. Optional call inspection can show submitted commands, the matching local chat request, and failure excerpts. Application logs you add can show excerpts of the original errors.",
+        "longDescription": "Open Tell-Tail beside a local Codex chat to see that chat’s recent tool results, duration, and reported outcome. Turn on All desktop activity to include other local chats. Tell-Tail runs on Apple Silicon Macs. After installing, ask to open your Codex logs for a live local dashboard of supported desktop events and MCP connections. For ongoing tool-call tracing, run setup once and restart Codex. Setup configures a local exporter and a service that starts at login. Ask Tell-Tail to uninstall the collector before removing the plugin. Default tracing retains diagnostic metadata in memory. Optional call inspection can show submitted commands, the matching local chat request, and failure excerpts. Application logs you add can show excerpts of the original errors.",
         "developerName": "Matt Abrams",
         "category": "Developer Tools",
         "websiteURL": "https://tell-tail.dev/",
