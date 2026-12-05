@@ -343,6 +343,7 @@ fn support_report_matches_golden_without_changing_settings_sources_or_archive() 
     assert!(!text.contains("PRIVATE"));
     assert!(!text.contains(&c.key));
     assert!(!text.contains("127.0.0.1"));
+    assert!(text.contains("1970-01-01T00:00:00.070Z"));
     assert_eq!(file_state(home), original);
     assert_eq!(receiver_state(), receiver);
     assert_eq!(

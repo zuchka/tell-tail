@@ -223,14 +223,18 @@ impl Report {
         for c in &self.checks {
             let at = c
                 .observed_at_ms
-                .map_or_else(|| "never observed".to_owned(), |t| format!("{t} ms UTC"));
+                .map_or_else(|| "never observed".to_owned(), crate::mcp::time::utc);
             writeln!(out, "{:<11} {}  {}", c.status.label(), c.code, c.finding)?;
             writeln!(out, "            {} · {} · {}", c.source, at, c.action)?;
             if let Some(n) = c.count {
                 writeln!(out, "            Recorded count {n}")?;
             }
             if let Some(start) = c.interval_start_ms {
-                writeln!(out, "            Interval began {start} ms UTC")?;
+                writeln!(
+                    out,
+                    "            Interval began {}",
+                    crate::mcp::time::utc(start)
+                )?;
             }
         }
         Ok(())

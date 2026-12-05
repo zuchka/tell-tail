@@ -9,6 +9,23 @@ pub fn now_ms() -> i64 {
         .min(i64::MAX as u128) as i64
 }
 
+/// Render an observed millisecond timestamp in UTC without consulting local time settings.
+pub fn utc(ms: i64) -> String {
+    let Ok(t) = ::time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
+    else {
+        return format!("{ms} ms since Unix epoch");
+    };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    )
+}
 /// Unknown formats remain undated. In particular, never guess a local timezone.
 pub fn timestamp_ms(s: &str) -> Option<i64> {
     if !s.is_ascii() || s.len() < 20 || s.len() > 30 || !s.ends_with('Z') {
