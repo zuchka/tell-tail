@@ -12,16 +12,25 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use ring::digest::{SHA256, digest};
 use serde_json::Value;
-use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::Arc};
+use std::sync::Arc;
 
 struct Snapshot {
     items: Vec<Item>,
     selection: Selection,
     coverage: Value,
-    cursor_key: RandomState,
+    fingerprint: String,
+}
+fn fingerprint(bytes: &[u8]) -> String {
+    digest(&SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 pub(in crate::web) fn routes(b: Bundle) -> Result<Router, &'static str> {
+    let fingerprint = fingerprint(&b.encode()?);
     let items = b.items()?;
     let mut coverage =
         serde_json::json!({"trace":b.coverage.trace,"last_gap_ms":b.coverage.last_gap_ms});
@@ -32,7 +41,7 @@ pub(in crate::web) fn routes(b: Bundle) -> Result<Router, &'static str> {
         items,
         selection: b.selection,
         coverage,
-        cursor_key: RandomState::new(),
+        fingerprint,
     });
     Ok(Router::new()
         .route(super::BASE, get(page))
@@ -46,7 +55,14 @@ async fn page(State(s): State<Arc<Snapshot>>, req: Request) -> Response {
         Ok(v) => v,
         Err(status) => return status.into_response(),
     };
-    if p.get("bundle").is_some_and(|v| v != "1") || (!drill && p.keys().any(|k| k != "bundle")) {
+    if (drill || !p.is_empty()) && p.get("bundle") != Some(&s.fingerprint) {
+        return (
+            StatusCode::GONE,
+            "This link belongs to a different incident",
+        )
+            .into_response();
+    }
+    if !drill && p.keys().any(|k| k != "bundle") {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let cursor = p.remove("cursor");
@@ -54,15 +70,18 @@ async fn page(State(s): State<Arc<Snapshot>>, req: Request) -> Response {
         f: &Filter::from_incident(&s.selection),
         items: &s.items,
         links: Links {
-            base: "bundle=1".into(),
-            pin: "bundle=1".into(),
+            base: format!("bundle={}", s.fingerprint),
+            pin: format!("bundle={}", s.fingerprint),
         },
-        epoch: "incident",
+        epoch: &s.fingerprint,
         at: 1,
         coverage: &s.coverage,
     };
     match frame.render(&p, cursor, drill, |href, n| {
-        Ok(format!("{n}.{}", s.cursor_key.hash_one((href, n))))
+        Ok(format!(
+            "{n}.{}",
+            fingerprint(format!("{href}#offset={n}").as_bytes())
+        ))
     }) {
         Ok(mut data) => {
             data["incident"] = serde_json::to_value(&s.selection).expect("typed selection");
@@ -72,8 +91,12 @@ async fn page(State(s): State<Arc<Snapshot>>, req: Request) -> Response {
     }
 }
 async fn record(State(s): State<Arc<Snapshot>>, Path(id): Path<u64>, req: Request) -> Response {
-    if query(&req, &["bundle"]).is_err() {
-        return StatusCode::BAD_REQUEST.into_response();
+    match query(&req, &["bundle"]) {
+        Err(e) => return e.into_response(),
+        Ok(p) if p.get("bundle") != Some(&s.fingerprint) => {
+            return StatusCode::GONE.into_response();
+        }
+        _ => {}
     }
     match s.items.iter().find(|i| i.id == id) {
         Some(i) => super::super::record_detail(i, 2 * crate::incident::MAX_BYTES),

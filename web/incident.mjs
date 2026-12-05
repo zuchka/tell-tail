@@ -8,7 +8,7 @@ function link(text,href){
   const api=new URL(href,location.origin);
   const item=api.pathname.match(/^\/api\/activity\/item\/(\d+)$/);
   const q=item?new URLSearchParams(query):api.searchParams;
-  if(item)q.set('id',item[1]);
+  if(item){q.set('id',item[1]);q.set('bundle',api.searchParams.get('bundle'));}
   const a=el('a','',text);a.href='/?'+q;return a;
 }
 async function get(url){
@@ -25,9 +25,9 @@ async function render(){
   document.getElementById('selection').textContent=[s.dataset,s.by.replaceAll('_',' '),s.clock+' clock',range,s.client??'All sources',origin].join(' · ');
   document.getElementById('coverage').textContent=coverageText(data.coverage);
   if(id!=null){
-    if(!/^\d+$/.test(id))throw Error('Invalid record reference.');
+    if(!/^\d+$/.test(id) || !query.has('bundle'))throw Error('Invalid record reference.');
     results.append(link('Return to evidence list',data.href));
-    record(results,await get('/api/activity/item/'+id+'?bundle=1'));
+    record(results,await get('/api/activity/item/'+id+'?bundle='+query.get('bundle')));
   }else{
     if(drill)evidence(results,data,link);else summary(results,data,s.by,link);
     if(data.next_href)results.append(link('Next page',data.next_href));

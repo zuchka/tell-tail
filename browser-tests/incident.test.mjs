@@ -183,6 +183,19 @@ for(const domain of ['tool','mcp']){
     const summary=await read(offline.url,'/api/activity/reliability');assert.equal(summary.rows.length,1);
     assert.deepEqual(await evidenceGraph(offline.url,summary.rows[0]),original);
     await assert.rejects(access(env.TELL_TAIL_HISTORY_DIR));
+    const drill=await read(offline.url,summary.rows[0].investigation_href);
+    const witness=drill.rows[0];
+    const wrong=new URL(witness.href,offline.url);wrong.searchParams.set('bundle','another-file');
+    assert.equal((await fetch(wrong)).status,410);
+    if(domain==='tool'){
+      const ranked=await pages(offline.url,summary.rows[0].percentiles.p95.href);
+      const href=ranked.selection.witness.sample_href;
+      const sample=await read(offline.url,href);
+      await offline.close();
+      const reopened=await openIncident(file,env);t.after(()=>reopened.close());
+      assert.deepEqual(await read(reopened.url,href),sample);
+      assert.equal((await read(reopened.url,witness.href)).revision,witness.revision);
+    }
     // An edited file must fail before announcing a listening address.
     const forged=JSON.parse(bytes);
     if(domain==='mcp')forged.relationships.groups[original.members.recovered[0]].ready=null;
