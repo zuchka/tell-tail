@@ -98,6 +98,10 @@ tell-tail desktop --open
 
 Use Activity, Tools & MCP, Problems and Sources to inspect supported local
 observations. Pause freezes the evidence; filters search all retained history.
+Run `tell-tail doctor` to diagnose empty or stale activity. For scripts,
+`tell-tail doctor --json --require tool-results` checks whether the collector
+has received a recognizable tool result. [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
+
 See [Desktop activity](docs/DESKTOP-ACTIVITY.md) for coverage, controls and API.
 To reopen reliability counts and their evidence after a collector restart, use
 `tell-tail history preview` and `tell-tail history enable`, then select

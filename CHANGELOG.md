@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a read-only collection doctor with human and JSON reports, per-signal
+  receipt times, archive gap diagnostics and scriptable capability checks.
+
 - Add opt-in local reliability history. Saved tool and MCP counts open their
   committed records and witnesses across collector restarts. The CLI supports
   retention limits, preview, disable, purge and resumable file imports.

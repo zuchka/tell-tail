@@ -206,6 +206,65 @@ available for review. Opening or querying history enforces retention again
 after downtime. `tell-tail history purge` erases the saved evidence and import
 positions, rotates the store identity and disables capture.
 
+## Diagnose collection with doctor
+
+Run `tell-tail doctor` when a dashboard is empty or stops updating. Each line
+identifies the check, its evidence source, the observation time and an action.
+For example, `tools.receiver` can be `ok` while `tools.result` is `waiting`.
+In that case, run a tool in the configured Codex client and check again.
+`tools.result` becomes `ok` when the collector accepts a recognizable result.
+
+```sh
+tell-tail doctor
+tell-tail doctor --json --require tool-results
+tell-tail doctor --require collector --require receiver --require tool-results
+```
+
+On macOS, doctor inspects the managed installation manifest, launch agent,
+client exporter, and owned fragment. It checks whether launchd loaded the owned
+definition and whether the client settings match the configured port and
+credential. It probes a managed dashboard only for a loaded, matching launch
+agent. For a manual collector, supply its actual dashboard and receiver ports.
+The following example uses the usual managed port numbers.
+
+```sh
+tell-tail doctor --web-port 61193 --trace-port 63701 --require receiver
+```
+
+HTTP reads use IPv4 loopback with redirects and proxies disabled. The optional
+TCP check requires agreement between the selected receiver port and the dashboard's
+reported bound port. Doctor sends no tool calls or test batches. It does not edit
+exporters, load services, create archives or run retention. A collector version
+that lacks the relevant receipt fields yields `unsupported` for that check.
+
+| Capability for `--require` | Evidence checked |
+| --- | --- |
+| `service`, `exporter` | Managed launchd service and owned Codex exporter configuration, respectively. Managed inspection requires macOS and the web feature. |
+| `collector`, `receiver` | A Tell-Tail dashboard snapshot and a TCP connection to the matching configured receiver, respectively. |
+| `tool-results` | Last authenticated result accepted by the tool adapter. Batch receipt is reported separately. Ignored records, rejected access, unsupported encoding and queue pressure have distinct findings. |
+| `desktop`, `codex-mcp`, `claude-mcp` | Recognized records for that adapter. Each host also has discovery and file-readability checks. Without a live Activity source frame, doctor inspects the standard log roots and reports that receipt evidence is unavailable. |
+| `history` | The latest committed tool or MCP revision in the selected private history store. A separate gap check gives the archive's recorded loss count and latest interval. The count includes missed updates and interruption markers. |
+
+An inventory that produces a report exits **0**, including when it finds problems.
+With `--require`, **0** means every requested check is `ok` or `quiet`.
+**1** means at least one requirement is unverified. **2** indicates invalid
+arguments or a report output error. Repeat `--require` to check multiple signals.
+
+`quiet` preserves positive evidence from an idle source. Tool results become
+quiet after 30 seconds. File and archive age checks use 24 hours. Recognized
+bootstrap log evidence can also be quiet. `waiting` indicates missing evidence,
+`degraded` indicates partial collection or rejected input, and `broken`
+indicates an observed failure. Optional integrations can be `disabled` or
+`unsupported` independently of the other checks.
+
+The version 1 JSON report contains `checked_at_ms` and an ordered `checks`
+array. Each check has a stable `code`, `status`, `source`, `observed_at_ms`,
+`age_ms`, `finding`, and `action`. An absent observation time is JSON `null`.
+Times use UTC epoch milliseconds. Readable-file and archive-gap checks can
+include `count`, and the gap check can include `interval_start_ms`. The support
+report omits paths, endpoints, credentials, tool arguments, titles and execution
+identifiers. [Example report from the CLI tests](../tests/fixtures/doctor/report-v1.json)
+
 ## What the desktop adapter recognizes
 
 `desktop-log-v1` accepts an explicit component/event allowlist from the local
