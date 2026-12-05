@@ -95,6 +95,8 @@ pub struct Item {
     pub execution_success: Option<bool>,
     pub tool_error: Option<bool>,
     pub gap_observed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_observed_ms: Option<i64>,
     pub note: &'static str,
     pub advice: Option<&'static str>,
     pub evidence: Vec<Evidence>,
@@ -146,6 +148,7 @@ impl Item {
             execution_success: None,
             tool_error: None,
             gap_observed: false,
+            gap_observed_ms: None,
             note: "A desktop observation; no verified chat link or complete cloud execution coverage.",
             advice: None,
             evidence: Vec::new(),

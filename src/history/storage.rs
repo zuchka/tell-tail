@@ -186,6 +186,7 @@ impl Fact {
                     basis,
                     exit,
                     gap,
+                    gap_ms,
                     tool,
                     server,
                     provider,
@@ -204,6 +205,7 @@ impl Fact {
                     basis: db,
                     exit: c,
                     gap: g,
+                    gap_ms: prior_gap_ms,
                     tool: ot,
                     server: os,
                     provider: op,
@@ -258,6 +260,7 @@ impl Fact {
                     *exit = *c;
                 }
                 *gap |= *g;
+                *gap_ms = prior_gap_ms.or(*gap_ms);
                 if conflict {
                     *status = Status::Conflict;
                 } else if !*end_seen && *gap {
@@ -408,6 +411,7 @@ mod tests {
                         tool_error: None,
                         exit: None,
                         gap: false,
+                        gap_ms: None,
                     },
                 },
             }))),

@@ -48,6 +48,7 @@ impl Tracked {
                 start_observed: false,
                 completion_observed: false,
                 gap_observed: false,
+                gap_observed_ms: None,
                 historical,
             },
             terminal: None,
@@ -123,6 +124,7 @@ impl Tracked {
             return false;
         }
         self.call.gap_observed = true;
+        self.call.gap_observed_ms = Some(crate::mcp::time::now_ms());
         if self.call.status != Status::Conflict {
             self.call.status = Status::Incomplete;
         }
@@ -194,6 +196,7 @@ mod tests {
         let mut t = tracked(&o);
         t.observe(&o);
         assert!(t.gap());
+        assert!(t.call.gap_observed_ms.is_some());
         assert_eq!(t.call.status, Status::Incomplete);
         t.observe(&observation(Phase::Completed, Some(5)));
         assert_eq!(t.call.status, Status::Completed);

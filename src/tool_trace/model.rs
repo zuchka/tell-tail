@@ -148,6 +148,8 @@ pub struct Call {
     pub start_observed: bool,
     pub completion_observed: bool,
     pub gap_observed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_observed_ms: Option<i64>,
     pub historical: bool,
 }
 

@@ -132,6 +132,8 @@ pub(crate) enum Domain {
         tool_error: Option<bool>,
         exit: Option<i32>,
         gap: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap_ms: Option<i64>,
     },
     #[serde(rename = "mcp-log-v1", alias = "Mcp")]
     Mcp {
@@ -195,6 +197,7 @@ impl Fact {
                 tool_error: c.tool_error,
                 exit: c.inspection.as_ref().and_then(|i| i.exit_code),
                 gap: c.gap_observed,
+                gap_ms: c.gap_observed_ms,
             },
         }
     }
@@ -241,6 +244,7 @@ impl Fact {
                 tool_error,
                 exit,
                 gap,
+                gap_ms,
             } => project::call(
                 &Call {
                     id,
@@ -265,6 +269,7 @@ impl Fact {
                     start_observed: *start_seen,
                     completion_observed: *end_seen,
                     gap_observed: *gap,
+                    gap_observed_ms: *gap_ms,
                     historical: self.historical,
                     inspection: exit.map(|n| {
                         Arc::new(Inspection {

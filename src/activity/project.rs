@@ -127,6 +127,7 @@ pub fn call(call: &Call, replay: bool) -> Item {
     item.execution_success = call.execution_success;
     item.tool_error = call.tool_error;
     item.gap_observed = call.gap_observed;
+    item.gap_observed_ms = call.gap_observed_ms;
     let exit_code = call.inspection.as_ref().and_then(|c| c.exit_code);
     item.outcome = match call.status {
         Status::Running => "start_observed",
