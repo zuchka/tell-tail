@@ -6,19 +6,22 @@ pub(super) fn looks_like(line: &[u8]) -> bool {
 pub(super) fn classify(line: &[u8]) -> Classification {
     match priority(line) {
         Some(priority) => Classification {
-            level: match priority % 8 {
-                0..=2 => Level::Fatal,
-                3 => Level::Error,
-                4 => Level::Warn,
-                5..=6 => Level::Info,
-                _ => Level::Debug,
-            },
+            level: severity(priority % 8),
             parse_failure: false,
         },
         None => Classification {
             level: Level::Unknown,
             parse_failure: true,
         },
+    }
+}
+pub(super) fn severity(priority: u8) -> Level {
+    match priority {
+        0..=2 => Level::Fatal,
+        3 => Level::Error,
+        4 => Level::Warn,
+        5..=6 => Level::Info,
+        _ => Level::Debug,
     }
 }
 fn priority(line: &[u8]) -> Option<u8> {

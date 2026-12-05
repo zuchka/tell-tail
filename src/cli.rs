@@ -12,6 +12,8 @@ pub enum Format {
     Syslog,
     /// Apple unified log NDJSON; maps messageType and skips stream metadata.
     AppleUnified,
+    /// systemd journal JSON with a top-level PRIORITY field.
+    Journal,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Envelope {
@@ -182,6 +184,11 @@ impl Args {
         }
         if self.envelope.is_some() && self.input_format() == Format::AppleUnified {
             return Err("--envelope cannot be combined with Apple unified input");
+        }
+        if self.input_format() == Format::Journal
+            && (self.level_field.is_some() || self.envelope.is_some())
+        {
+            return Err("Journal JSON uses its top-level PRIORITY field");
         }
         if self.profile.is_some() && !matches!(self.input_format(), Format::Auto | Format::Json) {
             return Err("--profile requires auto or json format");
