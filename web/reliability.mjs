@@ -174,6 +174,8 @@ function offerSave(target,selection) {
       el('p','',s.dataset+' · '+s.clock+' clock · '+range+'. Dated source evidence spans '+stamp(p.first_ms)+' to '+stamp(p.last_ms)+'.'),
       el('p','','Includes normalized outcomes, timing, numeric exit codes, source references, coverage, metric members and witnesses. Identifiers are local to the file.'),
       el('p','','Omits prompts, commands, output, chat titles, paths and raw identifiers.'));
+    if(p.cli_evidence)info.append(el('p','','Includes Codex CLI rollout evidence, native field values and source byte offsets.'));
+    if(p.workspace_context)info.append(el('p','','Includes workspace aliases and any recorded branch, revision and checkout time.'));
     const save=el('button','','Save selected incident');info.append(save);
     save.onclick=()=>perform(save,async()=>{
       const download=await fetchPinned(p.download_href);

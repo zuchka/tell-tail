@@ -277,6 +277,7 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   assert.equal(detail.id,first.id);assert.notEqual(detail.revision,first.revision);assert.equal(detail.rollout.exporter,true);
   assert.equal(detail.duration_ms,12);assert.equal(detail.rollout.fields.exit_code,2);
   const investigation=await json(server,merged.investigation_href),preview=await json(server,investigation.selection.preview_href);
+  assert.equal(preview.cli_evidence,true);assert.equal(preview.workspace_context,true);
   const bytes=await (await fetch(new URL(preview.download_href,server.url))).text();assert.doesNotMatch(bytes,/PRIVATE_|call_smoke|native_0/);assert.ok(!bytes.includes(project));
   const bundle=join(tmp,'incident.json');await writeFile(bundle,bytes);
   const offline=await openIncident(bundle);t.after(()=>offline.close());

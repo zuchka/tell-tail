@@ -349,8 +349,11 @@ fn export(
             .into_response());
     }
     let times = rows.iter().filter_map(|i| i.occurred_ms);
+    let cli_evidence = rows.iter().any(|i| i.rollout.is_some());
+    let workspace_context = rows.iter().any(|i| i.workspace.is_some());
     Ok(json(
         &json!({"selection":b.selection,"source":rows[0].client,"adapter":rows[0].adapter,
+        "cli_evidence":cli_evidence,"workspace_context":workspace_context,
         "first_ms":times.clone().min(),"last_ms":times.max(),"records":rows.len(),"records_href":format!("{}&metric=incident_records",links.evidence(id)),"bytes":bytes.len(),
         "download_href":format!("{BASE}/download?{}&group={id}",links.base)}),
         8192,
