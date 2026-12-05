@@ -4,7 +4,8 @@ import {summary,evidence,record,stamp} from './reliability-render.mjs';
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
 const form=document.querySelector('form'), results=$('results');
-let events, request;
+let events, request, historyTimer;
+function stopWatching(){events?.close();clearTimeout(historyTimer);}
 
 function pageURL(href) {
   const api=new URL(href,location.origin);
@@ -25,12 +26,12 @@ function summaryQuery(params) {
 }
 function currentQuery(params) {
   const q=summaryQuery(params);
-  q.delete('as_of');q.delete('epoch');
+  q.delete('as_of');q.delete('epoch');q.delete('floor');
   if (Number(q.get('until'))-Number(q.get('since'))===3_600_000) {q.delete('since');q.delete('until');}
   return q;
 }
 function controls(q) {
-  for(const key of ['by','clock','client','historical']) form.elements[key].value=q.get(key) ?? form.elements[key].options[0].value;
+  for(const key of ['dataset','by','clock','client','historical']) form.elements[key].value=q.get(key) ?? form.elements[key].options[0].value;
   const custom=q.has('until') && Number(q.get('until'))-Number(q.get('since'))!==3_600_000;
   if (custom && !form.elements.range.querySelector('[value=custom]')) form.elements.range.add(new Option('Selected interval','custom'));
   form.elements.range.value=custom?'custom':q.get('range')==='all'?'all':'hour';
@@ -45,7 +46,7 @@ form.addEventListener('submit',event=>{
     q.set('since',original.get('since'));q.set('until',original.get('until'));
   }
   if (q.get('range')!=='all') q.delete('range');
-  for(const key of ['client','historical']) if (!q.get(key)) q.delete(key);
+  for(const key of ['dataset','client','historical']) if (!q.get(key)) q.delete(key);
   location.assign(path+'?'+q);
 });
 function frozen(q) {
@@ -53,11 +54,30 @@ function frozen(q) {
   $('bounds').textContent=interval+' · '+(q.get('clock')==='receipt'?'First receipt':'Source time')+' · Snapshot '+q.get('as_of');
 }
 function expired() {
-  events?.close();results.replaceChildren();$('coverage').textContent='';
+  stopWatching();results.replaceChildren();$('coverage').textContent='';
   $('summary-link').removeAttribute('href');
   $('status').textContent='This snapshot expired or the collector restarted. Refresh to current evidence to continue.';
 }
+function watchHistory(q) {
+  const signal=request.signal;
+  const poll=async()=>{
+    try{
+      const r=await fetch('/api/activity/history',{cache:'no-store',signal});
+      if (!r.ok) throw Error();
+      const s=await r.json();
+      if (signal.aborted) return;
+      if (s.generation!==q.get('epoch') || s.floor!==q.get('floor')) {expired();return;}
+      const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
+      const limits=s.days+' days · '+s.mib+' MiB';
+      $('status').textContent=prefix+' · '+limits+' · '+(s.enabled?'Capture enabled.':'Capture disabled.')+
+        (BigInt(s.watermark)>BigInt(q.get('as_of'))?' New committed evidence available.':' Showing committed evidence.');
+    }catch{if(signal.aborted)return;$('status').textContent='Saved history status temporarily unavailable.';}
+    historyTimer=setTimeout(poll,1800);
+  };
+  poll();
+}
 function watch(q) {
+  if(q.has('dataset')){watchHistory(q);return;}
   events=new EventSource('/api/activity/events');
   events.addEventListener('activity',e=>{
     const v=JSON.parse(e.data), at=BigInt(q.get('as_of'));
@@ -67,7 +87,7 @@ function watch(q) {
   events.onerror=()=>{$('status').textContent='Live connection interrupted. This view is frozen.';};
 }
 const notes={
-  evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
+  archive_gap:'Saved history has a collection gap.',evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
   projection_gap:'Intermediate trace revisions were missed or coalesced.',limited_discovery:'Source discovery was limited.',
   unread_sources:'Some source files could not be read.',unsupported:'Some records were unsupported or ignored.',rejected_trace:'Some trace batches were rejected.'
 };
@@ -75,6 +95,7 @@ function coverage(c) {
   $('coverage').textContent=['Counts cover retained observations.', 'Tool telemetry: '+c.trace.replaceAll('_',' ')+'.',
     ...(c.demo?['Synthetic evidence.']:[]),
     ...(c.trace_enabled && c.result_only?['The live Codex exporter reports host results. Explicit tool-error flags are unavailable from this adapter.']:[]),
+    ...(c.last_gap_ms?['Last recorded gap from '+stamp(c.last_gap_ms[0])+' to '+stamp(c.last_gap_ms[1])+'.']:[]),
     ...Object.entries(notes).filter(([key])=>c[key]).map(([,note])=>note)].join(' ');
 }
 document.addEventListener('click',e=>{
@@ -92,7 +113,7 @@ function restoreFocus() {
   if (a) {const details=a.closest('details');if(details) details.open=true;a.focus();}
 }
 async function load() {
-  request?.abort();events?.close();request=new AbortController();
+  request?.abort();stopWatching();request=new AbortController();
   results.replaceChildren();$('coverage').textContent='';
   const q=new URLSearchParams(location.search);
   controls(q);
@@ -101,11 +122,17 @@ async function load() {
   if (q.has('id')) {
     if (!/^\d+$/.test(id) || !q.has('epoch') || !q.has('as_of')) {expired();return;}
     const pin=new URLSearchParams({epoch:q.get('epoch'),as_of:q.get('as_of')});
+    for(const k of ['dataset','floor']) if(q.has(k))pin.set(k,q.get(k));
     endpoint='/api/activity/item/'+id+'?'+pin;
   }
   try {
     const r=await fetch(endpoint,{cache:'no-store',signal:request.signal});
-    if(r.status===410){expired();return;}
+    if(r.status===410){
+      if(q.has('dataset') && !q.has('epoch')){
+        $('status').textContent='Saved history is off. Use tell-tail history preview to see the fields and limits, then tell-tail history enable to start saving.';
+      } else expired();
+      return;
+    }
     if(!r.ok)throw new Error('Could not read this selection (HTTP '+r.status+').');
     const data=await r.json();
     let pinned=q;
@@ -124,5 +151,5 @@ async function load() {
     if(e.name!=='AbortError') {results.replaceChildren();$('status').textContent=e.message;}
   }
 }
-window.addEventListener('pagehide',()=>{events?.close();request?.abort();});
+window.addEventListener('pagehide',()=>{stopWatching();request?.abort();});
 window.addEventListener('pageshow',load);

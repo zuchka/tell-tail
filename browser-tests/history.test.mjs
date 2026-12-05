@@ -51,3 +51,45 @@ test('archived pages, witnesses and cursors resolve identical revisions across c
   for(const href of [summary.href,token,p.selection.witness.href]) assert.equal((await fetch(new URL(href,server.url))).status,410);
   for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
 });
+
+test('saved MCP recovery opens the same ready witness after restart and expires on purge',async t=>{
+  const {tmp,logs,cli,start}=await fixture(t);
+  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
+  let server=await start();
+  await page.goto(server.url+'activity/reliability?dataset=saved&range=all');
+  await page.getByText(/history preview/).waitFor();
+  cli('history','enable');
+  // The first collector picks up enablement without being restarted.
+  await page.waitForFunction(()=>document.readyState==='complete');
+  const deadline=Date.now()+8000;
+  while(JSON.parse(cli('history','status')).active_since_ms==null){
+    assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,50));
+  }
+  await server.close();
+  const claude=join(tmp,'claude');await mkdir(claude);
+  await writeFile(join(claude,'mcp-server-docs.log'),
+    '2026-11-19T12:00:00.000Z [docs] [info] Initializing server...\n'+
+    '2026-11-19T12:00:01.000Z [docs] [error] Server transport closed unexpectedly\n'+
+    '2026-11-19T12:00:03.000Z [docs] [info] Server started and connected successfully\n');
+  await writeFile(join(claude,'mcp.log'),'2026-11-19T12:00:01.025Z [error] [docs] Server transport closed unexpectedly\n');
+  const capture=()=>cli('desktop','--source','claude-desktop','--log-dir',claude,'--once','--output','json');
+  capture();capture();server=await start();
+  await page.goto(server.url+'activity/reliability');
+  await page.locator('[name=dataset]').selectOption('saved');await page.locator('[name=range]').selectOption('all');
+  await page.locator('[name=by]').selectOption('mcp');await page.getByRole('button',{name:'Apply filters'}).click();
+  await page.locator('td > a[data-metric=recovered]').waitFor();
+  assert.equal(await page.locator('td > a[data-metric=observations]').innerText(),'3');
+  assert.equal(await page.locator('td > a[data-metric=failures]').innerText(),'1');
+  await page.locator('td > a[data-metric=recovered]').click();
+  const witness=page.getByRole('link',{name:/^Ready record/});await witness.waitFor();
+  const bookmark=new URL(page.url()).pathname+new URL(page.url()).search;
+  await witness.click();await page.getByText('2026-11-19T12:00:03.000Z',{exact:true}).waitFor();
+  await server.close();server=await start();await page.goto(new URL(bookmark,server.url).href);
+  await page.getByRole('link',{name:/^Group /}).click();
+  await page.getByRole('link',{name:/^Record /}).click();
+  await page.getByRole('heading',{name:'Source references'}).waitFor();
+  assert.equal(await page.locator('tbody tr').count(),2);
+  assert.match(page.url(),/dataset=saved/);
+  cli('history','purge');await page.getByText(/snapshot expired/).waitFor();
+  assert.equal(await page.locator('#results a').count(),0);
+});
