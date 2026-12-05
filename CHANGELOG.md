@@ -1,28 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
-- Add opt-in workspace filters and selected Codex CLI rollout imports. Saved
-  reliability counts reconcile matching exporter and CLI evidence, preserve
-  ambiguous observations separately and reopen with source witnesses offline.
+Open `tell-tail ai --demo --open` to explore AI Activity with synthetic data.
+In **Tools & MCP → Reliability**, select a tool or server, then select a count
+to inspect the records that produced it.
 
-- Add execution highlights, complete frozen incident exports and a read-only
-  offline viewer. `tell-tail incident open <file>` reopens the same metric
-  members, percentile ranks, failure groups and ready witnesses.
+1. **Tool and server reliability.** Inspect execution failures, reported tool
+   errors, nonzero exits and missing evidence separately. Each rate opens both
+   its numerator and denominator. Select p50 or p95 to see the ranked call,
+   or an MCP recovery to see the ready event that qualified it.
+2. **Saved history.** Preview the normalized fields with `tell-tail history preview`
+   and opt into a private SQLite archive. The default limits are seven days and
+   100 MiB. Reopen a saved count at its committed revision after a restart.
+   An expired link reports that its evidence has aged out.
+3. **Read-only collection doctor.** Run `tell-tail doctor` to see which sources
+   were discovered, whether the receiver is reachable, when it last accepted
+   each signal, and where the archive has gaps. Use `--json` for scripts.
+   Diagnosis leaves collector and client settings untouched.
+4. **Execution highlights and offline investigations.** Jump to the first
+   evidenced failure, slowest timed call, collection gap or qualifying recovery.
+   Preview and export a frozen investigation, then run
+   `tell-tail incident open <file>` to follow the same records, ranks and
+   witnesses offline.
+5. **Workspace context and Codex CLI history.** Register project roots and
+   aliases, distinguish worktrees, and preview or import selected rollout files.
+   A verified exporter/CLI match counts once and retains both sources.
+   Ambiguous observations can be inspected in **Unmatched imports**. Native
+   witnesses identify the input revision and byte offsets.
 
-- Add a read-only collection doctor with human and JSON reports, per-signal
-  receipt times, archive gap diagnostics and scriptable capability checks.
-
-- Add opt-in local reliability history. Saved tool and MCP counts open their
-  committed records and witnesses across collector restarts. The CLI supports
-  retention limits, preview, disable, purge and resumable file imports.
-
-- Add per-tool, transport-server and passive MCP reliability analytics to AI
-  Activity. Each count links to its retained records, each rate exposes both
-  sets, and latency and recovery link to their individual witnesses.
-
-- Rename the AI Activity command to `tell-tail ai`. Use `tell-tail mcp` for focused MCP diagnostics.
-- Repurpose `tell-tail desktop` for live operating-system logs. It selects Apple Unified Logs on macOS and the systemd journal on Linux. Add `--open` for the browser dashboard.
+**Upgrading from 0.5.0.** Use `tell-tail ai --open` for AI Activity.
+The former `desktop` command now follows operating-system logs on macOS
+and systemd Linux. `tell-tail mcp` opens focused MCP diagnostics.
+History and workspace attribution are opt-in. Codex CLI import is retrospective.
+Source builds require Rust 1.89 or later and bundle SQLite 3.54.1.
 
 ## 0.5.0
 
