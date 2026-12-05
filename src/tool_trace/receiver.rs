@@ -132,8 +132,13 @@ impl Running {
                         s.links.push(link);
                     }
                     for o in batch.observations {
-                        if s.store.accept(o, now, false).is_err() {
-                            s.rejected_records += 1;
+                        match s.store.accept(o, now, false) {
+                            Ok(_) => s.last_result_ms = Some(now),
+                            Err(_) => {
+                                s.rejected_records += 1;
+                                s.last_rejection = Some("invalid_observation");
+                                s.last_rejected_ms = Some(now);
+                            }
                         }
                     }
                     consumer_events.fetch_sub(count, Ordering::Relaxed);
@@ -161,6 +166,7 @@ impl Running {
                 .map_err(|_| io::Error::other("Trace state failed"))?;
             s.inspecting = inspect;
             s.turn_root = chat_index.and_then(Path::parent).map(Path::to_path_buf);
+            s.receiver_port = Some(port);
             s.enabled = true;
             s.running = true;
         }
@@ -176,6 +182,7 @@ impl Running {
                     s.running = false;
                     if result.is_err() {
                         s.rejected_batches += 1;
+                        s.last_rejected_ms = Some(crate::mcp::time::now_ms());
                     }
                 }
             })?;
@@ -312,10 +319,11 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
         StatusCode::OK
     }
     .await;
-    if result != StatusCode::OK {
-        if let Ok(mut s) = app.shared.lock() {
-            s.rejected_batches += 1;
-        }
+    if result != StatusCode::OK
+        && let Ok(mut s) = app.shared.lock()
+    {
+        s.rejected_batches += 1;
+        s.last_rejected_ms = Some(crate::mcp::time::now_ms());
     }
     (
         result,
@@ -383,16 +391,28 @@ mod tests {
                     .starts_with(&format!("HTTP/1.1 {status}"))
             );
         }
+        assert!(send(running.port, key, b"", "").starts_with("HTTP/1.1 200"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while state.lock().unwrap().accepted_batches == 0 && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        {
+            let s = state.lock().unwrap();
+            assert!(s.last_received_ms.is_some());
+            assert!(s.last_rejected_ms.is_some());
+            assert!(s.last_result_ms.is_none());
+        }
         let body = include_bytes!("../../tests/fixtures/tool-trace/codex-result.pb");
         assert!(send(running.port, key, body, "").starts_with("HTTP/1.1 200"));
         assert!(send(running.port, key, body, "").starts_with("HTTP/1.1 200"));
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while state.lock().unwrap().accepted_batches < 2 && std::time::Instant::now() < deadline {
+        while state.lock().unwrap().accepted_batches < 3 && std::time::Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
         let s = state.lock().unwrap();
         assert_eq!(s.store.snapshot().retained_calls, 1);
-        assert_eq!(s.accepted_batches, 2);
+        assert_eq!(s.accepted_batches, 3);
+        assert!(s.last_result_ms.is_some());
         assert_eq!(s.rejected_batches, 3);
         let page = s.store.page(&Default::default(), None, None).unwrap();
         let json = serde_json::to_string(&page).unwrap();

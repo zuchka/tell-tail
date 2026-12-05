@@ -20,17 +20,24 @@ use std::{
 pub type Shared = Arc<Mutex<Store>>;
 pub struct Bridge {
     pub shared: Shared,
+    history: Option<crate::history::capture::Sink>,
+    epoch: String,
     trace_sequence: u64,
+    signals: super::store::sources::LogSignals,
     unsupported: u64,
     ignored: u64,
     gaps: u64,
     source_tick: Instant,
 }
 impl Bridge {
-    pub fn new(shared: Shared) -> Self {
+    pub fn new(shared: Shared, history: Option<crate::history::capture::Sink>) -> Self {
+        let epoch = shared.lock().unwrap().epoch.clone();
         Self {
             shared,
+            history,
+            epoch,
             trace_sequence: 0,
+            signals: Default::default(),
             unsupported: 0,
             ignored: 0,
             gaps: 0,
@@ -47,18 +54,43 @@ impl Bridge {
         }
     }
     pub fn record(&mut self, record: Record<'_>, mcp: &crate::mcp::runtime::Shared) {
-        let parsed = parse::record(&record, crate::mcp::time::now_ms());
+        let now = crate::mcp::time::now_ms();
+        let historical = record.historical;
+        let parsed = parse::record(&record, now);
         let key = format!(
             "file-{}-{}-{}",
             record.source_id, record.generation, record.offset
         );
-        let event = mcp.lock().ok().and_then(|mut s| s.accept_delta(record));
+        let keys = self.history.as_ref().and_then(|h| h.keys());
+        let event = mcp.lock().ok().and_then(|mut s| {
+            s.history = keys.clone();
+            let event = s.accept_delta(record)?;
+            if let (Some(sink), Some(k)) = (&self.history, &keys) {
+                sink.mcp(k, &self.epoch, &event, s.sequence);
+            }
+            Some(event)
+        });
         if let Some(event) = event {
+            let signal = match event.host {
+                crate::mcp::model::Host::CodexDesktop => &mut self.signals.codex_mcp,
+                crate::mcp::model::Host::ClaudeDesktop => &mut self.signals.claude_mcp,
+            };
+            signal.record(
+                now,
+                event.kind != crate::mcp::model::Kind::Unknown,
+                historical,
+            );
             self.accept(format!("mcp-{}", event.id), project::mcp(&event));
         } else {
             match parsed {
-                Parsed::Event(item) => self.accept(key, *item),
-                Parsed::Unsupported => self.unsupported += 1,
+                Parsed::Event(item) => {
+                    self.signals.desktop.record(now, true, historical);
+                    self.accept(key, *item);
+                }
+                Parsed::Unsupported => {
+                    self.signals.desktop.record(now, false, historical);
+                    self.unsupported += 1;
+                }
                 Parsed::Ignored => self.ignored += 1,
             }
         }
@@ -70,15 +102,17 @@ impl Bridge {
         running: bool,
         demo: bool,
     ) {
-        let (updates, watermark, trace) = match traces.lock() {
+        let (updates, watermark, replay, trace) = match traces.lock() {
             Ok(s) => (
                 s.store.updates_after(self.trace_sequence),
                 s.store.snapshot().watermark,
+                s.replay,
                 TraceSource::from_state(&s),
             ),
             Err(_) => (
                 Vec::new(),
                 self.trace_sequence,
+                false,
                 TraceSource {
                     status: "unavailable",
                     ..TraceSource::default()
@@ -91,7 +125,7 @@ impl Bridge {
             .saturating_sub(self.trace_sequence)
             .saturating_sub(updates.len() as u64);
         for call in updates {
-            self.accept(format!("call-{}", call.id), project::call(&call));
+            self.accept(format!("call-{}", call.id), project::call(&call, replay));
         }
         self.trace_sequence = watermark;
         if running && self.source_tick.elapsed() < Duration::from_secs(1) {
@@ -112,11 +146,17 @@ impl Bridge {
             rejected_files: collector.map_or(0, |c| c.rejected as u64),
             open_failures: collector.map_or(0, |c| c.open_failures),
             retired_sources: collector.map_or(0, |c| c.retired),
+            signals: self.signals.clone(),
             unsupported_records: self.unsupported,
             ignored_records: self.ignored,
             projection_gaps: self.gaps,
             trace,
         };
+        if let Some(h) = &self.history
+            && h.keys().is_some()
+        {
+            h.coverage(crate::history::storage::Coverage::from_live(&sources));
+        }
         if self
             .shared
             .lock()

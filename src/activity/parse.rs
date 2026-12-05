@@ -275,6 +275,7 @@ mod tests {
     fn parse(line: &str) -> Parsed {
         record(
             &Record {
+                file_identity: (0, 1),
                 source_id: 1,
                 generation: 2,
                 offset: 10,
@@ -326,7 +327,7 @@ mod tests {
     proptest::proptest! {
         #[test]
         fn arbitrary_input_never_panics(bytes in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..8192)) {
-            let _ = record(&Record { source_id: 0, generation: 0, offset: 0, historical: false, host: Host::CodexDesktop, bytes: &bytes }, 0);
+            let _ = record(&Record { file_identity:(0,1), source_id: 0, generation: 0, offset: 0, historical: false, host: Host::CodexDesktop, bytes: &bytes }, 0);
         }
     }
 }

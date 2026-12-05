@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo build --release --locked
       - run: mkdir -p work
       - run: python3 scripts/soak.py --seconds 3600 --profile burst --tui --exercise-terminal --report work/dashboard-hour.json 2> work/dashboard-progress.ndjson
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo build --release --locked
       - run: mkdir -p work
       - name: Measure cached rates and five matched mixed-input pairs

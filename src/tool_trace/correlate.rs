@@ -25,6 +25,8 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                workspace: None,
+                history_key: None,
                 inspection: observation.inspection.clone(),
                 id,
                 revision: 0,
@@ -36,8 +38,10 @@ impl Tracked {
                 server: observation.server.clone(),
                 plugin: observation.plugin.clone(),
                 status: Status::Running,
+                terminal_phase: None,
                 started_ms: None,
                 completed_ms: None,
+                terminal_received_ms: None,
                 received_ms,
                 duration_ms: None,
                 duration_basis: None,
@@ -46,13 +50,14 @@ impl Tracked {
                 start_observed: false,
                 completion_observed: false,
                 gap_observed: false,
+                gap_observed_ms: None,
                 historical,
             },
             terminal: None,
         }
     }
 
-    pub fn observe(&mut self, o: &Observation) -> bool {
+    pub fn observe(&mut self, o: &Observation, received_ms: i64) -> bool {
         let before = self.call.clone();
         let c = &mut self.call;
         if c.tool != o.tool || c.server != o.server || c.plugin != o.plugin {
@@ -78,7 +83,9 @@ impl Tracked {
                 // Preserve the original evidence and mark disagreement explicitly.
                 c.status = Status::Conflict;
             } else {
+                c.terminal_received_ms.get_or_insert(received_ms);
                 self.terminal = Some(t);
+                c.terminal_phase = Some(o.phase);
                 c.completion_observed = true;
                 c.completed_ms = o.timestamp_ms;
                 c.execution_success = o.execution_success;
@@ -120,6 +127,7 @@ impl Tracked {
             return false;
         }
         self.call.gap_observed = true;
+        self.call.gap_observed_ms = Some(crate::mcp::time::now_ms());
         if self.call.status != Status::Conflict {
             self.call.status = Status::Incomplete;
         }
@@ -132,6 +140,7 @@ mod tests {
     use super::*;
     fn observation(phase: Phase, time: Option<i64>) -> Observation {
         Observation {
+            workspace: None,
             inspection: None,
             schema_version: 1,
             source: "private-source".into(),
@@ -163,10 +172,11 @@ mod tests {
     fn late_start_enriches_result_without_reverting_completion() {
         let o = observation(Phase::Completed, Some(100));
         let mut t = tracked(&o);
-        assert!(t.observe(&o));
-        assert!(!t.observe(&o));
+        assert!(t.observe(&o, 123));
+        assert!(!t.observe(&o, 321));
+        assert_eq!(t.call.terminal_received_ms, Some(123));
         assert_eq!(t.call.duration_ms, None);
-        assert!(t.observe(&observation(Phase::Started, Some(80))));
+        assert!(t.observe(&observation(Phase::Started, Some(80)), 123));
         assert_eq!(t.call.status, Status::Completed);
         assert_eq!(t.call.duration_ms, Some(20));
         assert_eq!(t.call.execution_success, None);
@@ -175,13 +185,13 @@ mod tests {
     fn source_duration_wins_and_clock_reversal_is_not_latency() {
         let mut o = observation(Phase::Completed, Some(50));
         let mut t = tracked(&o);
-        t.observe(&observation(Phase::Started, Some(100)));
-        t.observe(&o);
+        t.observe(&observation(Phase::Started, Some(100)), 123);
+        t.observe(&o, 123);
         assert_eq!(t.call.duration_ms, None);
         o.duration_ms = Some(12);
         let mut t = tracked(&o);
-        t.observe(&o);
-        t.observe(&observation(Phase::Started, Some(100)));
+        t.observe(&o, 123);
+        t.observe(&observation(Phase::Started, Some(100)), 123);
         assert_eq!(t.call.duration_ms, Some(12));
         assert_eq!(t.call.duration_basis, Some(DurationBasis::SourceReported));
     }
@@ -189,10 +199,11 @@ mod tests {
     fn gap_does_not_invent_timeout_and_late_completion_preserves_gap() {
         let o = observation(Phase::Started, Some(1));
         let mut t = tracked(&o);
-        t.observe(&o);
+        t.observe(&o, 123);
         assert!(t.gap());
+        assert!(t.call.gap_observed_ms.is_some());
         assert_eq!(t.call.status, Status::Incomplete);
-        t.observe(&observation(Phase::Completed, Some(5)));
+        t.observe(&observation(Phase::Completed, Some(5)), 123);
         assert_eq!(t.call.status, Status::Completed);
         assert!(t.call.gap_observed);
     }
@@ -202,10 +213,10 @@ mod tests {
         o.execution_success = Some(true);
         o.tool_error = Some(true);
         let mut t = tracked(&o);
-        t.observe(&o);
+        t.observe(&o, 123);
         assert_eq!(t.call.status, Status::Failed);
         o.tool = "different.tool".into();
-        t.observe(&o);
+        t.observe(&o, 123);
         assert_eq!(t.call.status, Status::Conflict);
         assert_eq!(t.call.tool, "docs.search");
         assert!(!serde_json::to_string(&t.call).unwrap().contains("private"));
@@ -214,9 +225,9 @@ mod tests {
     fn terminal_disagreement_is_sticky() {
         let o = observation(Phase::Completed, Some(1));
         let mut t = tracked(&o);
-        t.observe(&o);
-        t.observe(&observation(Phase::Failed, Some(1)));
-        t.observe(&o);
+        t.observe(&o, 123);
+        t.observe(&observation(Phase::Failed, Some(1)), 123);
+        t.observe(&o, 123);
         assert_eq!(t.call.status, Status::Conflict);
     }
 }

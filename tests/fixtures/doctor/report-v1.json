@@ -1,0 +1,193 @@
+{
+  "checked_at_ms": 172800000,
+  "checks": [
+    {
+      "action": "Review the incomplete managed installation.",
+      "age_ms": 0,
+      "code": "managed.install",
+      "finding": "Managed setup files exist without an installation manifest.",
+      "observed_at_ms": 172800000,
+      "source": "installation_metadata",
+      "status": "broken"
+    },
+    {
+      "action": "Review the incomplete managed installation.",
+      "age_ms": null,
+      "code": "managed.service",
+      "finding": "Managed setup files exist without an installation manifest.",
+      "observed_at_ms": null,
+      "source": "launch_agent",
+      "status": "broken"
+    },
+    {
+      "action": "Inspect that exporter in its owning configuration.",
+      "age_ms": 0,
+      "code": "exporter.config",
+      "finding": "The client has an exporter outside managed ownership.",
+      "observed_at_ms": 172800000,
+      "source": "owned_exporter",
+      "status": "unsupported"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "collector.local",
+      "finding": "The configured dashboard returned a Tell-Tail trace snapshot.",
+      "observed_at_ms": 172800000,
+      "source": "loopback_dashboard",
+      "status": "ok"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "tools.receiver",
+      "finding": "The configured receiver socket accepted a TCP connection.",
+      "observed_at_ms": 172800000,
+      "source": "configured_loopback_socket",
+      "status": "ok"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "tools.batch",
+      "finding": "The receiver accepted an OTLP batch.",
+      "observed_at_ms": 172800000,
+      "source": "trace_snapshot",
+      "status": "ok"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "tools.result",
+      "finding": "The live collector accepted a recognizable Codex tool result.",
+      "observed_at_ms": 172800000,
+      "source": "authenticated_tool_results",
+      "status": "ok"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "logs.discovery",
+      "finding": "The bounded discovery inventory was inspected.",
+      "observed_at_ms": 172800000,
+      "source": "activity_source_frame",
+      "status": "ok"
+    },
+    {
+      "action": "No action needed.",
+      "age_ms": 0,
+      "code": "codex.discovery",
+      "finding": "The host log root was discovered.",
+      "observed_at_ms": 172800000,
+      "source": "activity_source_frame",
+      "status": "ok"
+    },
+    {
+      "action": "Confirm that this host is still writing to the selected directory.",
+      "age_ms": 86400000,
+      "code": "codex.readable",
+      "count": 1,
+      "finding": "The latest readable file was modified over a day ago.",
+      "observed_at_ms": 86400000,
+      "source": "activity_source_frame",
+      "status": "quiet"
+    },
+    {
+      "action": "Produce a new host event if fresh evidence is needed.",
+      "age_ms": 0,
+      "code": "desktop.records",
+      "finding": "Recognized evidence exists; only older or bootstrap activity is visible.",
+      "observed_at_ms": 172800000,
+      "source": "activity_adapter_receipts",
+      "status": "quiet"
+    },
+    {
+      "action": "Produce a new host event if fresh evidence is needed.",
+      "age_ms": 0,
+      "code": "codex_mcp.records",
+      "finding": "Recognized evidence exists; only older or bootstrap activity is visible.",
+      "observed_at_ms": 172800000,
+      "source": "activity_adapter_receipts",
+      "status": "quiet"
+    },
+    {
+      "action": "Select this host if its MCP activity is needed.",
+      "age_ms": 0,
+      "code": "claude.discovery",
+      "finding": "This host was not selected in the collector.",
+      "observed_at_ms": 172800000,
+      "source": "activity_source_frame",
+      "status": "disabled"
+    },
+    {
+      "action": "Select this host if its MCP activity is needed.",
+      "age_ms": null,
+      "code": "claude.readable",
+      "count": 0,
+      "finding": "This host was not selected in the collector.",
+      "observed_at_ms": null,
+      "source": "activity_source_frame",
+      "status": "disabled"
+    },
+    {
+      "action": "Select this host if its MCP activity is needed.",
+      "age_ms": null,
+      "code": "claude_mcp.records",
+      "finding": "This host was not selected in the collector.",
+      "observed_at_ms": null,
+      "source": "activity_adapter_receipts",
+      "status": "disabled"
+    },
+    {
+      "action": "Check whether any new activity was expected.",
+      "age_ms": 172799900,
+      "code": "history.commit",
+      "finding": "The latest committed evidence is over a day old.",
+      "observed_at_ms": 100,
+      "source": "private_history_store",
+      "status": "quiet"
+    },
+    {
+      "action": "Review the recorded gap interval in Saved history.",
+      "age_ms": 172799920,
+      "code": "history.gaps",
+      "count": 2,
+      "finding": "The archive recorded collection gaps.",
+      "interval_start_ms": 70,
+      "observed_at_ms": 80,
+      "source": "private_history_store",
+      "status": "degraded"
+    }
+  ],
+  "schema_version": 1,
+  "host_capabilities": [
+    {
+      "host": "Codex Desktop tool exporter",
+      "adapter": "codex-otlp-tool-result-v1",
+      "mode": "Opt-in live or OTLP import",
+      "evidence": "Tool identity, reported host verdict and duration",
+      "limitations": "Result-only coverage. Numeric process exit requires available inspection evidence."
+    },
+    {
+      "host": "Codex Desktop MCP",
+      "adapter": "mcp-log-v1",
+      "mode": "Passive desktop logs",
+      "evidence": "Server lifecycle, failure phase and scoped ready witnesses",
+      "limitations": "Tool execution outcomes are unavailable from this source."
+    },
+    {
+      "host": "Claude Desktop MCP",
+      "adapter": "mcp-log-v1",
+      "mode": "Passive desktop logs",
+      "evidence": "Server lifecycle and mirrored file references",
+      "limitations": "Recovery requires a verified server execution and source time."
+    },
+    {
+      "host": "Codex CLI",
+      "adapter": "codex-rollout-v1",
+      "mode": "Selected rollout file import",
+      "evidence": "Call and turn identity, request and output records, structured shell status, exit, duration and registered workspace",
+      "limitations": "Verified with codex exec 0.171.0-alpha.13.2. Coverage depends on recorded fields. Live CLI capture and token totals are unavailable."
+    }
+  ]
+}

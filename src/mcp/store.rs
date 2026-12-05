@@ -72,6 +72,7 @@ pub struct Snapshot {
     pub view_omitted: usize,
 }
 pub struct Store {
+    pub history: Option<crate::history::Keys>,
     pub demo: bool,
     pub events: VecDeque<Event>,
     pub issues: VecDeque<Issue>,
@@ -91,6 +92,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Self {
         Self {
+            history: None,
             demo: false,
             events: VecDeque::new(),
             issues: VecDeque::new(),
@@ -113,45 +115,8 @@ impl Store {
     pub fn accept(&mut self, r: Record<'_>) {
         let _ = self.accept_delta(r);
     }
-    /// Return the sanitized accepted revision, including a mirror evidence update.
-    pub fn accept_delta(&mut self, r: Record<'_>) -> Option<Event> {
-        let Some(p) = parse::record(r.host, r.bytes) else {
-            self.counts.ignored += 1;
-            return None;
-        };
-        let evidence = Evidence {
-            source_id: r.source_id,
-            generation: r.generation,
-            offset: r.offset,
-        };
-        if p.host == Host::ClaudeDesktop
-            && let Some(stamp) = p.timestamp_ms
-        {
-            let mirror = self.events.iter_mut().find(|e| {
-                e.host == p.host
-                    && e.server == p.server
-                    && e.level == p.level
-                    && e.aggregate != p.aggregate
-                    && e.fingerprint == p.fingerprint
-                    && e.evidence.len() == 1
-                    && e.evidence[0].source_id != r.source_id
-                    && e.timestamp_ms.is_some_and(|t| t.abs_diff(stamp) <= 50)
-            });
-            if let Some(e) = mirror {
-                if p.aggregate {
-                    e.evidence.push(evidence);
-                } else {
-                    e.evidence.insert(0, evidence);
-                }
-                self.counts.mirrors += 1;
-                self.sequence += 1;
-                return Some(e.clone());
-            }
-        }
-        let id = self.next_id;
-        self.next_id += 1;
-        let prior_start = self
-            .events
+    fn prior_start(&self, r: &Record<'_>, p: &Parsed) -> Option<&Event> {
+        self.events
             .iter()
             .rev()
             .filter(|e| {
@@ -165,7 +130,65 @@ impl Store {
                         .zip(p.timestamp_ms)
                         .is_some_and(|(a, b)| a <= b)
             })
-            .max_by_key(|e| (e.timestamp_ms, e.id));
+            .max_by_key(|e| (e.timestamp_ms, e.id))
+    }
+    /// Return the sanitized accepted revision, including a mirror evidence update.
+    pub fn accept_delta(&mut self, r: Record<'_>) -> Option<Event> {
+        let Some(p) = parse::record(r.host, r.bytes) else {
+            self.counts.ignored += 1;
+            return None;
+        };
+        let evidence = Evidence {
+            archive: self.history.as_ref().map(|k| k.edge(&r)),
+            source_id: r.source_id,
+            generation: r.generation,
+            offset: r.offset,
+        };
+        if p.host == Host::ClaudeDesktop
+            && let Some(stamp) = p.timestamp_ms
+        {
+            let mirror = self.events.iter().position(|e| {
+                e.host == p.host
+                    && e.server == p.server
+                    && e.level == p.level
+                    && e.aggregate != p.aggregate
+                    && e.fingerprint == p.fingerprint
+                    && e.evidence.len() == 1
+                    && e.evidence[0].source_id != r.source_id
+                    && e.timestamp_ms.is_some_and(|t| t.abs_diff(stamp) <= 50)
+            });
+            if let Some(index) = mirror {
+                // The aggregate may have arrived before its server log. A mirror
+                // can now prove the start in that file and generation.
+                let scope = if self.events[index].saved_scope.is_none()
+                    && let Some(k) = &self.history
+                    && self.events[index].saved_generation.as_ref() == Some(&k.generation)
+                    && p.server != "unknown-server"
+                {
+                    self.prior_start(&r, &p)
+                        .filter(|s| s.saved_generation.as_ref() == Some(&k.generation))
+                        .and_then(|s| s.saved_scope.clone())
+                } else {
+                    None
+                };
+                let e = &mut self.events[index];
+                if scope.is_some() {
+                    e.saved_scope = scope;
+                }
+
+                if p.aggregate {
+                    e.evidence.push(evidence);
+                } else {
+                    e.evidence.insert(0, evidence);
+                }
+                self.counts.mirrors += 1;
+                self.sequence += 1;
+                return Some(e.clone());
+            }
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let prior_start = self.prior_start(&r, &p);
         let scope_known = p.server != "unknown-server"
             && (p.scope.is_some()
                 || (p.host == Host::ClaudeDesktop
@@ -189,7 +212,27 @@ impl Store {
             Some(reason) => format!("{}: {}", p.kind.label(), reason.label()),
             None => p.kind.label().into(),
         };
+        let saved_scope = self.history.as_ref().filter(|_| scope_known).and_then(|k| {
+            if let Some(native) = p.scope.as_ref() {
+                Some(k.digest(
+                    "mcp-scope-v1",
+                    &[
+                        p.host.label().as_bytes(),
+                        p.server.as_bytes(),
+                        native.as_bytes(),
+                    ],
+                ))
+            } else if p.kind == Kind::Starting {
+                evidence.archive.as_ref().map(|e| e.key.clone())
+            } else {
+                prior_start
+                    .filter(|e| e.saved_generation.as_ref() == Some(&k.generation))
+                    .and_then(|e| e.saved_scope.clone())
+            }
+        });
         let event = Event {
+            saved_generation: self.history.as_ref().map(|k| k.generation.clone()),
+            saved_scope,
             id,
             host: p.host,
             server: p.server,
@@ -376,6 +419,7 @@ mod tests {
     use super::*;
     fn put(s: &mut Store, source: u64, host: Host, line: &str) {
         s.accept(Record {
+            file_identity: (0, 1),
             source_id: source,
             generation: 0,
             offset: 0,
@@ -507,6 +551,7 @@ mod tests {
         );
         assert!(!s.events[1].scope_known);
         s.accept(Record {
+            file_identity: (0, 1),
             source_id: 1,
             generation: 1,
             offset: 0,

@@ -241,4 +241,4 @@ alone are not evidence that these jobs have passed.
 
 Actions are pinned to upstream checkout v4.3.1 and upload-artifact v4.6.2 commits.
 Promtool 3.3.0 downloads are checked against pinned upstream SHA-256 digests.
-The package uses Rust 1.88; only fuzz tooling requires the pinned nightly.
+The package uses Rust 1.89; only fuzz tooling requires the pinned nightly.

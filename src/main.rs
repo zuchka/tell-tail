@@ -103,6 +103,60 @@ fn run(args: &Args) -> io::Result<i32> {
 fn main() {
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|arg| arg == "incident")
+    {
+        #[cfg(feature = "web")]
+        {
+            use tell_tail::web::incident::{Args, run};
+            let args = Args::parse_from(
+                std::iter::once(std::ffi::OsString::from("tell-tail incident"))
+                    .chain(std::env::args_os().skip(2)),
+            );
+            if let Err(e) = run(args) {
+                eprintln!("tell-tail: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        #[cfg(not(feature = "web"))]
+        {
+            eprintln!("tell-tail: incident open requires a build with the web feature");
+            std::process::exit(2);
+        }
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "doctor")
+    {
+        let args = tell_tail::doctor::Args::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail doctor"))
+                .chain(std::env::args_os().skip(2)),
+        );
+        std::process::exit(match tell_tail::doctor::run(args) {
+            Ok(code) => code,
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
+            Err(_) => {
+                eprintln!("tell-tail: could not write doctor report");
+                2
+            }
+        });
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "history")
+    {
+        let args = tell_tail::history::cli::Args::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail history"))
+                .chain(std::env::args_os().skip(2)),
+        );
+        if let Err(e) = tell_tail::history::cli::run(args) {
+            eprintln!("tell-tail: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|arg| arg == "tracing")
     {
         #[cfg(feature = "web")]

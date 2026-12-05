@@ -1,6 +1,30 @@
 use crate::mcp::{collection::SourceView, discovery::RootView};
 use serde::Serialize;
 
+#[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SignalReceipt {
+    pub last_accepted_ms: Option<i64>,
+    pub last_live_ms: Option<i64>,
+    pub last_unsupported_ms: Option<i64>,
+}
+impl SignalReceipt {
+    pub fn record(&mut self, now: i64, recognized: bool, historical: bool) {
+        if recognized {
+            self.last_accepted_ms = Some(now);
+            if !historical {
+                self.last_live_ms = Some(now);
+            }
+        } else {
+            self.last_unsupported_ms = Some(now);
+        }
+    }
+}
+#[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct LogSignals {
+    pub desktop: SignalReceipt,
+    pub codex_mcp: SignalReceipt,
+    pub claude_mcp: SignalReceipt,
+}
 #[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Sources {
     pub running: bool,
@@ -20,6 +44,7 @@ pub struct Sources {
     pub ignored_records: u64,
     #[serde(serialize_with = "crate::tool_trace::model::decimal")]
     pub projection_gaps: u64,
+    pub signals: LogSignals,
     pub trace: TraceSource,
 }
 #[derive(Clone, PartialEq, Eq, Serialize)]

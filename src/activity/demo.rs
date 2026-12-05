@@ -23,6 +23,7 @@ pub fn seed(traces: &Shared) {
             .store
             .accept(
                 Observation {
+                    workspace: None,
                     inspection: None,
                     schema_version: 1,
                     source: "synthetic".into(),

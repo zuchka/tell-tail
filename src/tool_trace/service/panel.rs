@@ -1,5 +1,6 @@
 //! Read-only MCP access to the managed collector. Only this projection crosses the host bridge.
-use super::{Paths, collector_json, response_json, snapshot};
+use super::{Paths, response_json, snapshot};
+use crate::loopback::collector_json;
 use crate::tool_trace::{identity::is_chat_id, model::PanelCall};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,

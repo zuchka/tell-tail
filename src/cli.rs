@@ -73,6 +73,11 @@ pub enum From {
   tell-tail ai --demo --open   Try synthetic activity and tool results
   tell-tail ai --help          Show AI Activity options
 
+Reliability investigations
+  tell-tail history preview     Show saved fields and retention limits
+  tell-tail doctor              Inspect collection health and coverage
+  tell-tail incident open FILE  Reopen a frozen investigation offline
+
 System logs
   tell-tail desktop            Follow macOS unified logs or the Linux system journal
   tell-tail desktop --open     Open system logs in the Logs dashboard
@@ -82,7 +87,7 @@ MCP diagnostics
   tell-tail mcp --demo --open  Try synthetic MCP failures and recovery
   tell-tail mcp --help         Show MCP options
 
-For a file named ai, desktop, mcp, or tracing, use a path such as ./ai or put -- before the filename."
+For a file named ai, desktop, mcp, tracing, history, doctor, or incident, use a path such as ./ai or put -- before the filename."
 )]
 pub struct Args {
     /// File to follow; omit or use - to read stdin.

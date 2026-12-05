@@ -38,7 +38,7 @@ You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io
 
 ```sh
 brew install ding-labs/tap/tell-tail
-# Or build with Cargo (requires Rust 1.88 or later):
+# Or install the published crate with Cargo:
 cargo install tell-tail --locked
 ```
 
@@ -71,7 +71,7 @@ for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node
 or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
 
 The released examples below target **0.5.0 or later**. The new `ai` and
-`desktop` commands described below require a build from this checkout. Upgrade an existing Homebrew
+`desktop` commands described below require a build from this checkout with Rust 1.89 or later. Upgrade an existing Homebrew
 installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
 Check `tell-tail --version` before trying the demo or parser profiles.
 
@@ -92,7 +92,21 @@ tell-tail ai --source claude-desktop --open
 tell-tail ai --demo --open
 ```
 
-See the [AI Activity guide](docs/DESKTOP-ACTIVITY.md) for source coverage and filters.
+In builds from this checkout, open **Tools & MCP → Reliability** to drill from a
+tool or server count to the exact calls or events behind it. Follow a percentile
+to its ranked sample or an MCP recovery to the ready event that qualified it.
+[Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability-unreleased)
+
+- Run `tell-tail doctor` for a read-only check of collection and signal receipt.
+  [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
+- Run `tell-tail history preview` to review saved fields and limits before enabling
+  local history. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
+- To add a Codex CLI run, preview the selected file with
+  `tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run`.
+  Registered workspaces are available as filters. [Workspace and CLI history](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+- Choose **Investigate → Preview incident export → Save selected incident**.
+  Reopen it with `tell-tail incident open tell-tail-incident.json`.
+  [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
 
 ### Desktop system logs
 

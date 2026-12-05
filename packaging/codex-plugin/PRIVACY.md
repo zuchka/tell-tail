@@ -21,6 +21,12 @@ When you ask ChatGPT or Codex to inspect Tell-Tail, the results it reads for you
 
 The collector keeps a limited history of observations, metrics, and previews in memory. Older entries expire as the buffers fill, and stopping the collector clears its memory. A later session can read records still present in the original logs.
 
+In collector versions with `tell-tail history`, you can opt in to a local SQLite archive of reliability metadata. The default limits are seven days and 100 MiB. It saves tool, provider and server labels, outcome evidence, times, durations, optional numeric exit codes, coverage, and keyed references to calls and source records. Inspection content stays out of the archive. Local file permissions restrict access to your OS user. Use `history preview` to see the fields, `history disable` to stop saving, and `history purge` to erase the archive and rotate its private identity. You can preview a selected diagnostic fixture, OTLP logs file or supported Codex CLI rollout before importing it into an enabled archive.
+
+Workspace attribution requires registering a recorded directory and choosing a display alias. The archive stores a keyed directory fingerprint, a local project ID, the alias and any supported checkout metadata. A CLI rollout import can retain the recorded branch or revision, a keyed turn reference, and byte offsets into the selected file revision. It discards the raw working directory, remote URL, prompt, command arguments and output bodies. Removing a registration stops future attribution from that root. Purging history also removes its workspace registrations.
+
+Saving an incident writes a separate file you can reopen offline or give to someone else. Its preview discloses the evidence included. A recipient can see the selected records, tool and server labels, outcomes, timings, source offsets and any included workspace aliases, branch names or revisions. Record, project, source and turn references are local to the bundle. A downloaded incident remains available until you delete your copy.
+
 Persistent setup installs a per-user login service, writes exporter settings to Codex, and keeps a local receiver credential and a private backup of the pre-setup Codex configuration. The managed collector also saves the names, paths, and settings of application log sources you add in `~/Library/Application Support/Tell-Tail/log-sources.json`.
 
 - To stop persistent capture and keep your setup for later, ask Tell-Tail to **disable tracing**, then restart Codex.

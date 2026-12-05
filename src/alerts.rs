@@ -44,12 +44,12 @@ impl Alerts {
             return;
         }
         let at = Duration::from_secs_f64(snapshot.elapsed_seconds);
-        if let Some(event) = self.rule.next_event(&snapshot.window.counts, at) {
-            if self.delivery.try_send(self.payload(snapshot, event)) {
-                // Both transitions commit on enqueue, not HTTP acknowledgement.
-                // A full queue leaves the event eligible on a later snapshot.
-                self.rule.commit(event, at);
-            }
+        if let Some(event) = self.rule.next_event(&snapshot.window.counts, at)
+            && self.delivery.try_send(self.payload(snapshot, event))
+        {
+            // Both transitions commit on enqueue, not HTTP acknowledgement.
+            // A full queue leaves the event eligible on a later snapshot.
+            self.rule.commit(event, at);
         }
     }
 

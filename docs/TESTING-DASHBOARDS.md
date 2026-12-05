@@ -1,8 +1,8 @@
 # Validating coverage, history, freshness, and onboarding
 
-This guide covers the dashboard, parser, and built-in demo features in 0.3.0. It complements the [broader validation commands](TESTING-0.2.md), which
+This guide covers the log dashboard, parser and built-in demo, plus AI Activity and reliability investigations in this checkout. It complements the [broader validation commands](TESTING-0.2.md), which
 cover packaging, fuzzing, performance, and extended campaigns. Run commands from
-the repository root unless specified otherwise. The repository pins Rust 1.88.0;
+the repository root unless specified otherwise. The repository pins Rust 1.89.0;
 browser development checks require Node 22+, npm, and Chromium. The installed
 Tell-Tail binary itself does not require Node or Python.
 
@@ -200,3 +200,50 @@ non-blocking background validation**. They must not delay release or publication
 require a waiver, or become required CI statuses. Retain and review their results
 and report actionable failures separately. This documentation does not add a
 new long-duration gate.
+
+## Reliability evidence at capacity
+
+The reliability browser suite starts disposable desktop collectors with a replay
+fixture or synthetic log files. The HTTP integration test independently reads
+the ordinary Activity feed, walks all member pages, and compares identity sets.
+It also walks all 881 server groups in a high-cardinality fixture. The browser
+tests cover a percentile witness on a later page, a scoped ready witness, a
+late mirror, frozen revisions, browser Back and expiry during intake.
+
+```sh
+cargo test --locked --test activity_web --test history --test doctor --test doctor_live
+cargo build --locked
+node --test browser-tests/reliability.test.mjs browser-tests/history.test.mjs browser-tests/incident.test.mjs
+node --test browser-tests/activity.test.mjs browser-tests/tool-trace.test.mjs
+cargo build --release --locked
+python3 scripts/activity_benchmark.py --binary target/release/tell-tail --output /tmp/tell-tail-activity.json --reliability
+```
+
+| Check | Evidence compared |
+| --- | --- |
+| [Saved history and workspace filters](../browser-tests/history.test.mjs) | A 125-call rollout has 18 nonzero exits. Adding a matching live result preserves all 125 IDs. The test opens paged members, percentiles and individual source offsets, then compares the reopened incident with the original selection. |
+| [CLI preview](../tests/history.rs) | Preview counts resolve to exact byte offsets, including 101 malformed records across two pages. A changed file invalidates the old cursor. |
+| [Offline incidents](../browser-tests/incident.test.mjs) | The same selectors resolve frozen and reopened membership, ranks, highlights and recovery witnesses. Expired and oversized selections return explicit errors. |
+| [Read-only doctor](../tests/doctor_live.rs) | Local collector fixtures distinguish socket health from actual result receipt. The checks compare files and receiver state before and after doctor runs. |
+
+The [sanitized rollout fixture](../tests/fixtures/codex-rollout/exec-0.171.jsonl)
+records the request, structured shell result and output shapes verified with
+`codex exec 0.171.0-alpha.13.2`. It is suitable for local previews with
+`history import --format codex-rollout`.
+
+A December 4, 2026 local release-build comparison used the same 4,800 tool
+results, 1,200 steady log records and 10,000-record burst on the baseline and
+feature builds. Both retained 1,000 tool records and the quiet MCP server, with
+zero backpressure retries or projection gaps.
+
+| Sample | 0.5.0 | Reliability build |
+| --- | ---: | ---: |
+| Post to observable Activity record, p95 | 112.65 ms | 115.83 ms |
+| Burst drain | 1.17 s | 1.26 s |
+| Maximum sampled collector RSS | 18,080 KiB | 24,496 KiB |
+
+With 1,000 distinct retained tools, the first tool-summary page took 2.07 ms
+p95. The transport summary took 0.53 ms and its first call-evidence page took
+1.02 ms. Each figure uses 40 loopback HTTP reads, including JSON decoding in the
+benchmark client. These are single-machine measurements. Peak sampled memory
+increased by about 6.3 MiB. These timings end before browser rendering.

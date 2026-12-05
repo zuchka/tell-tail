@@ -8,7 +8,7 @@ use std::{
 };
 
 const WINDOW: usize = 16 * 1024 * 1024;
-const MAX_LINE: usize = 1024 * 1024;
+use crate::tool_trace::jsonl::{self, MAX_LINE};
 
 fn find_file(root: &Path, locator: &Locator) -> Option<PathBuf> {
     let mut dirs = Vec::new();
@@ -182,7 +182,7 @@ pub fn read(
         .take(MAX_LINE as u64 + 1)
         .read_to_end(&mut head)?;
     let first = head.split(|b| *b == b'\n').next().unwrap_or_default();
-    let meta: Value = serde_json::from_slice(first).unwrap_or(Value::Null);
+    let meta: Value = jsonl::decode(first).unwrap_or(Value::Null);
     if meta["type"] != "session_meta"
         || meta
             .pointer("/payload/id")
@@ -215,7 +215,8 @@ fn project(
     }
     // Decode headers and recognized tool/event shapes only. Prompt and result bodies never enter the trace store.
     let lines = || {
-        data.split(|b| *b == b'\n')
+        jsonl::lines(data)
+            .map(|(_, line)| line)
             .skip(usize::from(cut))
             .filter(|line| line.len() <= MAX_LINE && !line.is_empty())
     };
@@ -225,7 +226,7 @@ fn project(
         {
             continue;
         }
-        let Ok(r) = serde_json::from_slice::<Value>(line) else {
+        let Some(r) = jsonl::decode::<Value>(line) else {
             continue;
         };
         let p = &r["payload"];
@@ -265,7 +266,7 @@ fn project(
     let mut tools = Vec::<(String, Tool)>::new();
     let mut failures = HashMap::new();
     for line in lines() {
-        let Ok(r) = serde_json::from_slice::<Value>(line) else {
+        let Some(r) = jsonl::decode::<Value>(line) else {
             evidence.partial = true;
             continue;
         };

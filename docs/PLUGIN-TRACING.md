@@ -46,6 +46,19 @@ unverified. No account or balance access is needed for verification.
 
 See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitations.
 
+## Investigate retained tool results
+
+In a build from this checkout, open **AI Activity → Tools & MCP → Reliability**
+to inspect per-tool or per-server outcomes. Each metric opens the records used
+to compute it, including both parts of a failure rate and the ranked timing
+sample. [Reliability metric definitions](DESKTOP-ACTIVITY.md#investigate-reliability-unreleased)
+
+Live inspection reads richer details on demand. Separately, `history enable`
+opts into a bounded SQLite archive of normalized evidence. A Codex CLI rollout
+can add a structured exit code and timing for a matching exported call. The
+original commands, chat titles and output excerpts stay outside saved history
+and incident files. [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history) · [CLI imports](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+
 ## Local call inspection
 
 On macOS, use `tell-tail tracing enable --inspect-calls` for a new installation.
@@ -208,9 +221,9 @@ The [supported onboarding mechanism](https://developers.openai.com/plugins/build
 is a skill invoked when users run setup after installation. This package has no
 silent lifecycle hooks. Setup installs the service/config described above. Before
 removing the plugin, run `tracing uninstall` to clean up the separately installed
-service. Automatic installed-plugin inventory, durable
-history, and guaranteed coverage of every Codex execution path remain outside
-this release.
+service. The published 0.5.0 tracing dashboard keeps a bounded in-memory
+history. For the opt-in reliability archive in this checkout, see
+[saved reliability history](DESKTOP-ACTIVITY.md#saved-reliability-history).
 
 ## Build a standalone plugin ZIP
 

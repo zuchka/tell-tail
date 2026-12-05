@@ -1,8 +1,8 @@
 # Static runtime notices
 
-Rust 1.88.0 bundles musl 1.2.3 for the distributed Linux musl targets. See the
-upstream [musl build script](https://github.com/rust-lang/rust/blob/1.88.0/src/ci/docker/scripts/musl.sh)
-and [musl toolchain script](https://github.com/rust-lang/rust/blob/1.88.0/src/ci/docker/scripts/musl-toolchain.sh).
+Rust 1.89.0 bundles musl 1.2.3 for the distributed Linux musl targets. See the
+upstream [musl build script](https://github.com/rust-lang/rust/blob/1.89.0/src/ci/docker/scripts/musl.sh)
+and [musl toolchain script](https://github.com/rust-lang/rust/blob/1.89.0/src/ci/docker/scripts/musl-toolchain.sh).
 
 The vendored COPYRIGHT file and source notice comments come from the official
 <https://musl.libc.org/releases/musl-1.2.3.tar.gz> archive, SHA-256

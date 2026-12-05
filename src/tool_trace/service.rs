@@ -1,5 +1,6 @@
 //! Explicit, reversible per-user macOS service installation. No login shell or hooks.
 use super::{receiver, setup_config};
+use crate::loopback::response_json;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
@@ -243,30 +245,6 @@ fn launchctl(args: &[&str]) -> io::Result<bool> {
         }
         thread::sleep(Duration::from_millis(50));
     }
-}
-fn response_json(port: u16, path: &str) -> Option<serde_json::Value> {
-    collector_json(port, path, None)
-}
-fn collector_json(port: u16, path: &str, chat: Option<&str>) -> Option<serde_json::Value> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(1)))
-        .max_redirects(0)
-        .proxy(None)
-        .max_response_header_size(8192)
-        .build()
-        .into();
-    let mut request = agent.get(format!("http://127.0.0.1:{port}{path}"));
-    if let Some(chat) = chat {
-        request = request.header("x-tell-tail-thread", chat);
-    }
-    let mut response = request.call().ok()?;
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024)
-        .read_to_string()
-        .ok()?;
-    serde_json::from_str(&body).ok()
 }
 fn snapshot(port: u16) -> Option<serde_json::Value> {
     let value = response_json(port, "/api/traces/snapshot")?;

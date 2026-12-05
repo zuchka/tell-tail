@@ -13,7 +13,7 @@ activity freshness require **0.3.0 or later**. Their guides use the installed
 
 In builds from this checkout, `tell-tail ai --open` opens AI Activity,
 `tell-tail desktop --open` monitors operating-system logs, and `tell-tail mcp --open`
-opens focused MCP diagnostics.
+opens focused MCP diagnostics. The reliability features below are available in this source checkout after 0.5.0.
 
 ## Using Tell-Tail
 
@@ -21,7 +21,11 @@ opens focused MCP diagnostics.
 | --- | --- |
 | [Application log sources](LOG-SOURCES.md) | Add and manage local files in the installed dashboard; persistence and API boundaries |
 | [Workspaces](WORKSPACES.md) | Logs and AI Activity in one Tell-Tail; navigation, input boundaries and appearance |
-| [AI Activity](DESKTOP-ACTIVITY.md) | Unified ChatGPT/Codex observations, tools and MCP; time navigator, inspector, source coverage and migration |
+| [AI Activity](DESKTOP-ACTIVITY.md) | Inspect desktop observations, tool results, MCP failures and source coverage |
+| [Reliability analytics](DESKTOP-ACTIVITY.md#investigate-reliability-unreleased) | Open the calls behind a rate, the sample behind p95, or the ready event behind an MCP recovery |
+| [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history) and [workspace and CLI history](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history) | Keep bounded metadata across restarts, import a selected rollout and reconcile overlapping sources |
+| [Collection doctor](DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor) | Diagnose missing signals and check individual capabilities from a script |
+| [Offline incidents](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident) | Export one frozen investigation and reopen its records, ranks and witnesses offline |
 | [MCP diagnostics](MCP.md) | Existing desktop MCP logs, grouped failures, live timeline, safe evidence, source coverage, demo, and API |
 | [Log format recognition](LOG-FORMATS.md) | Automatic styles, one-flag profiles, nested keys, container wrappers, parser hints, and precise limits |
 | [Understanding a live log stream](MONITORING.md) | What coverage, histories, ratios, and activity ages mean; worked examples, parser conventions, time scopes, and controls |
@@ -32,9 +36,9 @@ opens focused MCP diagnostics.
 | [Webhook alerts](../README.md#webhook-alerts) | Thresholds, minimum samples, recovery, cooldown, formats, delivery bounds, and examples |
 
 Coverage measures recognized severity. Activity measures received records.
-Neither establishes application health. Histories and bounded error previews
-remain in memory; these features do not add persistent log retention, forwarding,
-or an inference service.
+The live log counters, error previews and Activity timeline use bounded memory.
+Saved reliability history is a separate, opt-in local archive of normalized
+tool and MCP evidence. Its retention limits apply across collector restarts.
 
 ## Integrating and developing
 
@@ -50,6 +54,9 @@ or an inference service.
 | [Design](DESIGN.md) / [Dependencies](DEPENDENCIES.md) | Visual conventions and dependency choices |
 
 ## Plans and historical evidence
+
+The [agento11y release comparison](AGENTO11Y-COMPARISON-2026-12-04.md) records the
+tested versions and findings that informed the [five reliability milestones](PLAN-RELIABILITY-ANALYTICS.md).
 
 The [passive MCP watcher plan](PLAN-MCP.md) records the implemented
 `tell-tail mcp --open` workflow, supported-source boundaries, implementation

@@ -2,7 +2,7 @@
 name = "tell-tail"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Bounded-memory log throughput and severity monitor"
 license = "MIT"
 repository = "https://github.com/zuchka/tell-tail"
@@ -41,6 +41,8 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["std
 hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"], optional = true }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "service"], optional = true }
 toml_edit = { version = "=0.22.27", default-features = false, features = ["parse", "display"], optional = true }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "hooks", "fallible_uint"] }
+ring = "0.17"
 
 [profile.release]
 lto = "thin"
@@ -48,7 +50,7 @@ codegen-units = 1
 strip = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["event", "fs", "net"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
 signal-hook = "0.3"
 
 [dev-dependencies]

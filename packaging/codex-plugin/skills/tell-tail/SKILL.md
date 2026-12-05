@@ -67,8 +67,12 @@ call inspection, use `tracing enable --inspect-calls` on first install or
 `tracing upgrade --inspect-calls` on an existing install of a supporting build.
 This mode reads the local chat-name index and can display bounded command/script
 inputs containing private values. Opening a call can read the matching request and
-a failure excerpt from local Codex history. Copied diagnostics omit these details. History is
-bounded and in memory and resets when the collector restarts.
+a failure excerpt from local Codex history. Copied diagnostics omit these details. The live panel and inspection
+buffers reset when the collector restarts. On builds that expose `history`,
+`history preview` shows the opt-in reliability archive's fields and limits.
+For a collection diagnosis, use `doctor` when the installed executable offers
+it. Saved history and exported incidents contain normalized evidence, including
+registered workspace aliases and recorded checkout fields when available.
 
 When the user requests an update, run this packaged executable's `tracing upgrade`.
 It replaces the independent collector, preserves credentials and ports, and checks

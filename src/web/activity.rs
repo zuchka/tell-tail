@@ -1,4 +1,5 @@
 //! A single watermark binds activity rows, bins, source state and inspection.
+mod reliability;
 use crate::activity::{
     model::Category,
     runtime::Shared,
@@ -16,6 +17,7 @@ use axum::{
     routing::get,
 };
 use futures_util::stream;
+pub(super) use reliability::offline;
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
@@ -23,6 +25,7 @@ use tokio::sync::Semaphore;
 struct App {
     shared: Shared,
     streams: Arc<Semaphore>,
+    archive_readers: Arc<Semaphore>,
 }
 const QUERY: &[&str] = &[
     "epoch",
@@ -213,7 +216,7 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         },
         Query::Sources => match s.sources_at(at) {
             Ok(sources) => json(
-                &serde_json::json!({"as_of":at.to_string(),"sources":sources}),
+                &serde_json::json!({"as_of":at.to_string(),"sources":sources,"host_capabilities":crate::history::capabilities::HOSTS}),
                 64 * 1024,
             ),
             Err(e) => failure(e),
@@ -232,21 +235,77 @@ async fn problems(State(app): State<App>, req: Request) -> Response {
 async fn sources(State(app): State<App>, req: Request) -> Response {
     read(&app, &req, Query::Sources)
 }
+fn record_detail(item: &crate::activity::model::Item, limit: usize) -> Response {
+    #[derive(serde::Serialize)]
+    struct Detail<'a> {
+        #[serde(flatten)]
+        item: &'a crate::activity::model::Item,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reliability_verdict: Option<crate::activity::reliability::ToolVerdict>,
+    }
+    json(
+        &Detail {
+            item,
+            reliability_verdict: crate::activity::reliability::tool_verdict(item),
+        },
+        limit,
+    )
+}
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
-    let p = match super::trace::query(&req, &["epoch", "as_of", "input"]) {
+    let p = match super::trace::query(&req, &["epoch", "as_of", "input", "floor", "dataset"]) {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let s = match app.shared.lock() {
-        Ok(s) => s,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let item = if p.contains_key("dataset") {
+        let Ok(slot) = app.archive_readers.try_acquire_owned() else {
+            return reliability::error_response("History reader busy");
+        };
+        let params = p.clone();
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            reliability::saved_item(&params, id)
+        })
+        .await
+        .unwrap_or(Err("History storage error"))
+    } else {
+        if p.contains_key("floor") {
+            return failure("Unexpected retention floor");
+        }
+        match app.shared.lock() {
+            Ok(s) => watermark(&s, &p).and_then(|at| s.detail(id, at)),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
     };
-    match watermark(&s, &p).and_then(|at| s.detail(id, at)) {
+    match item {
         Ok(item) if p.contains_key("input") => {
             super::trace::private_input(&req, item.inspection.as_deref())
         }
-        Ok(item) => json(&item, 16 * 1024),
-        Err(e) => failure(e),
+        Ok(item) => record_detail(&item, 16 * 1024),
+        Err(e) => reliability::error_response(e),
+    }
+}
+async fn history_status(State(app): State<App>, req: Request) -> Response {
+    if let Err(e) = super::trace::query(&req, &[]) {
+        return e.into_response();
+    }
+    let Ok(slot) = app.archive_readers.try_acquire_owned() else {
+        return reliability::error_response("History reader busy");
+    };
+    let answer=tokio::task::spawn_blocking(move||{
+        let _slot=slot;
+        let mut db=crate::history::Db::open(&crate::history::directory()?,false)?;
+        db.maintain(crate::mcp::time::now_ms())?;
+        let s=db.status()?;
+        Ok::<_,crate::history::Error>(serde_json::json!({"enabled":s.enabled,"generation":s.generation,"watermark":s.watermark.to_string(),"floor":s.floor.to_string(),"days":s.days,"mib":s.mib}))
+    }).await;
+    match answer {
+        Ok(Ok(v)) => json(&v, 4096),
+        Ok(Err(crate::history::Error::Disabled)) => json(
+            &serde_json::json!({"enabled":false,"generation":null}),
+            4096,
+        ),
+        Ok(Err(crate::history::Error::Busy)) => reliability::error_response("History reader busy"),
+        _ => reliability::error_response("History storage error"),
     }
 }
 async fn events(State(app): State<App>, req: Request) -> Response {
@@ -295,6 +354,37 @@ async fn events(State(app): State<App>, req: Request) -> Response {
 }
 pub(super) fn router(shared: Shared) -> Router {
     Router::new()
+        .route(
+            "/activity/reliability",
+            get(|| async { axum::response::Html(include_str!("../../web/reliability.html")) }),
+        )
+        .route(
+            "/reliability.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/reliability.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/reliability-render.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/reliability-render.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/reliability.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../../web/reliability.css"),
+                )
+            }),
+        )
         .route(
             "/activity.css",
             get(|| async {
@@ -350,14 +440,33 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route("/api/activity/snapshot", get(snapshot))
+        .route(
+            "/api/activity/reliability/preview",
+            get(reliability::preview),
+        )
+        .route(
+            "/api/activity/reliability/download",
+            get(reliability::download),
+        )
+        .route("/api/activity/reliability", get(reliability::summary))
+        .route(
+            "/api/activity/reliability/evidence",
+            get(reliability::members),
+        )
+        .route(
+            "/api/activity/reliability/projects",
+            get(reliability::projects),
+        )
         .route("/api/activity/items", get(items))
         .route("/api/activity/bins", get(bins))
         .route("/api/activity/problems", get(problems))
         .route("/api/activity/sources", get(sources))
         .route("/api/activity/item/{id}", get(detail))
+        .route("/api/activity/history", get(history_status))
         .route("/api/activity/events", get(events))
         .with_state(App {
             shared,
+            archive_readers: Arc::new(Semaphore::new(2)),
             streams: Arc::new(Semaphore::new(super::STREAMS)),
         })
 }

@@ -27,7 +27,7 @@ jobs:
         with:
           ref: ${{ inputs.source_commit || github.sha }}
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - run: cargo build --release --locked
       - run: mkdir -p work
       - if: matrix.input == 'stdin'

@@ -84,7 +84,7 @@ jobs:
         with:
           ref: ${{ needs.candidate.outputs.commit }}
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal --target "${{ matrix.target }}"
+      - run: rustup toolchain install 1.89.0 --profile minimal --target "${{ matrix.target }}"
       - name: Prepare static Linux linking
         if: runner.os == 'Linux'
         run: |
@@ -199,7 +199,7 @@ jobs:
           ref: ${{ needs.candidate.outputs.commit }}
           path: source
           persist-credentials: false
-      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: rustup toolchain install 1.89.0 --profile minimal
       - name: Verify the candidate source package and clean installation
         run: python3 scripts/check_package.py
         working-directory: source
@@ -225,7 +225,7 @@ jobs:
       - name: Install and smoke-test the registry version
         id: registry-install
         run: |
-          cargo +1.88.0 install tell-tail --version "$VERSION" --locked --registry crates-io \
+          cargo +1.89.0 install tell-tail --version "$VERSION" --locked --registry crates-io \
             --root "$RUNNER_TEMP/registry-install" --target-dir "$RUNNER_TEMP/registry-build"
           python3 - <<'PYTHON'
           import json, os, pathlib, subprocess, sys

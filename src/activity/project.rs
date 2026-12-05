@@ -1,5 +1,5 @@
 //! Domain projections preserve qualified outcomes and opaque domain-local scope.
-use super::model::{Category, Evidence, Item, Severity};
+use super::model::{Category, Evidence, Facts, Item, Severity};
 use crate::{
     mcp::model::{Event, Host, Kind},
     tool_trace::model::{Call, DurationBasis, Status},
@@ -7,6 +7,12 @@ use crate::{
 
 pub fn mcp(event: &Event) -> Item {
     let mut item = Item::observation(Category::Mcp, "mcp_observation", "MCP observation");
+    item.facts = Some(Facts::Mcp {
+        event_id: event.id,
+        kind: event.kind,
+        phase: event.kind.phase(),
+        reason: event.reason,
+    });
     item.summary = event.summary.clone();
     item.subject = event.server.clone();
     item.server = Some(event.server.clone());
@@ -70,13 +76,28 @@ pub fn mcp(event: &Event) -> Item {
     item
 }
 
-pub fn call(call: &Call) -> Item {
+pub fn call(call: &Call, replay: bool) -> Item {
     let mut item = Item::observation(Category::Tools, "tool_call", "Tool call");
+    item.facts = Some(Facts::Tool {
+        call_id: call.id,
+        correlated: call.correlated,
+        status: call.status,
+        terminal_phase: call.terminal_phase,
+    });
+    item.workspace = call.workspace.clone();
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
-    item.client = "codex_exporter";
+    item.client = if replay {
+        "synthetic_replay"
+    } else {
+        "codex_exporter"
+    };
     item.source = "tool_telemetry";
-    item.adapter = "codex-otlp-tool-result-v1";
+    item.adapter = if replay {
+        "normalized_fixture_v1"
+    } else {
+        "codex-otlp-tool-result-v1"
+    };
     item.plugin = call.plugin.clone();
     item.server = call.server.clone();
     item.source_ref = format!("trace-{}", call.source);
@@ -104,9 +125,12 @@ pub fn call(call: &Call) -> Item {
     });
     item.start_observed = call.start_observed;
     item.completion_observed = call.completion_observed;
+    item.completed_ms = call.completed_ms;
+    item.terminal_received_ms = call.terminal_received_ms;
     item.execution_success = call.execution_success;
     item.tool_error = call.tool_error;
     item.gap_observed = call.gap_observed;
+    item.gap_observed_ms = call.gap_observed_ms;
     let exit_code = call.inspection.as_ref().and_then(|c| c.exit_code);
     item.outcome = match call.status {
         Status::Running => "start_observed",
@@ -144,14 +168,26 @@ mod tests {
             .accept(observation, 101, false)
             .unwrap()
             .unwrap();
-        let item = super::call(&call);
+        let replay = super::call(&call, true);
+        assert_eq!(replay.adapter, "normalized_fixture_v1");
+        assert_eq!(replay.client, "synthetic_replay");
+        let item = super::call(&call, false);
         assert_eq!(item.outcome, "completed");
+        assert!(matches!(
+            item.facts,
+            Some(super::Facts::Tool {
+                correlated: true,
+                terminal_phase: Some(crate::tool_trace::model::Phase::Completed),
+                ..
+            })
+        ));
+        assert!(item.trace_call_id.is_none());
         assert!(!item.start_observed);
         assert_eq!(item.scope, "unlinked_execution");
         assert!(!serde_json::to_string(&item).unwrap().contains("PRIVATE"));
         let mut failed = call;
         failed.execution_success = Some(true);
         failed.tool_error = Some(true);
-        assert_eq!(super::call(&failed).outcome, "tool_error");
+        assert_eq!(super::call(&failed, false).outcome, "tool_error");
     }
 }

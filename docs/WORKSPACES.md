@@ -48,6 +48,14 @@ that workspace; use AI Activity → Sources for follower coverage. General
 file/stdin Logs continues to offer its existing raw error previews and physical
 input-byte diagnostics. Tracing configuration is unchanged.
 
+## Investigate a project in AI Activity
+
+Open **Tools & MCP → Reliability** for per-tool and per-server counts. The
+**Workspace** filter here identifies a registered project directory. Select a
+project to follow its calls, timings and recovery evidence through the same
+frozen investigation. Use **Unknown workspace** for records without a registered
+root. [Workspace registration and CLI history](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+
 ## Application log sources
 
 Use **Manage sources** in Logs or **Application logs** in AI Activity → Sources to

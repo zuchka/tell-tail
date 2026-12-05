@@ -31,7 +31,14 @@ supported rotation/reappearance behavior. Closing a browser or SSE connection do
 not stop ingestion. `--once --output web` is rejected because finite scans promise
 exit at EOF. Alerts continue observing native snapshots in web mode.
 
+AI Activity collectors also serve `/activity/reliability`. Its summary,
+member pages, record details and export links carry a snapshot pin. The
+`incident open` command starts a separate read-only loopback viewer from a
+validated file. [Reliability HTTP reads](DESKTOP-ACTIVITY.md#reliability-http-reads)
+
 ## Routes and events
+
+The following routes describe the log metrics dashboard.
 
 | Request | Result |
 | --- | --- |

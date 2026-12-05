@@ -14,11 +14,14 @@ export async function monitor(args = []) {
 export async function monitorMcp(args = []) {
   return start(['mcp', '--output', 'web', ...args]);
 }
-export async function monitorDesktop(args = []) {
-  return start(['ai', '--output', 'web', ...args]);
+export async function monitorDesktop(args = [], env = process.env) {
+  return start(['ai', '--output', 'web', ...args],env);
 }
-async function start(args) {
-  const child = spawn(resolve(root, process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'), args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+export async function openIncident(file,env=process.env) {
+  return start(['incident','open','--no-open',file],env);
+}
+async function start(args,env=process.env) {
+  const child = spawn(resolve(root, process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'), args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let diagnostic = '';
   let stdout = '';
   child.stdout.on('data', data => { stdout = (stdout + data).slice(-16384); });

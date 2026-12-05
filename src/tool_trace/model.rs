@@ -20,6 +20,7 @@ pub enum Phase {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
+    pub workspace: Option<crate::history::workspace::ReportedWorkspace>,
     #[serde(skip)]
     pub inspection: Option<Arc<Inspection>>,
     pub schema_version: u32,
@@ -110,7 +111,7 @@ pub enum Status {
     Conflict,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum DurationBasis {
     SourceReported,
@@ -119,6 +120,10 @@ pub enum DurationBasis {
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Call {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::history::workspace::Workspace>,
+    #[serde(skip)]
+    pub history_key: Option<crate::history::fact::CallKey>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<Arc<Inspection>>,
     #[serde(serialize_with = "decimal")]
@@ -134,8 +139,12 @@ pub struct Call {
     pub server: Option<String>,
     pub plugin: Option<String>,
     pub status: Status,
+    #[serde(skip)]
+    pub terminal_phase: Option<Phase>,
     pub started_ms: Option<i64>,
     pub completed_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_received_ms: Option<i64>,
     pub received_ms: i64,
     pub duration_ms: Option<u64>,
     pub duration_basis: Option<DurationBasis>,
@@ -144,6 +153,8 @@ pub struct Call {
     pub start_observed: bool,
     pub completion_observed: bool,
     pub gap_observed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_observed_ms: Option<i64>,
     pub historical: bool,
 }
 

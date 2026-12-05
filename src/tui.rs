@@ -107,41 +107,41 @@ pub fn run(
             running.join()?;
             continue;
         }
-        if event::poll(Duration::from_millis(200))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Release {
-                    continue;
+        if event::poll(Duration::from_millis(200))?
+            && let Event::Key(key) = event::read()?
+        {
+            if key.kind == KeyEventKind::Release {
+                continue;
+            }
+            match key.code {
+                KeyCode::Char('q') => running.stop(),
+                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    stop.store(signal_hook::consts::SIGINT as usize, Ordering::Relaxed)
                 }
-                match key.code {
-                    KeyCode::Char('q') => running.stop(),
-                    KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        stop.store(signal_hook::consts::SIGINT as usize, Ordering::Relaxed)
+                KeyCode::Char(' ') => {
+                    review.offset = 0;
+                    frozen = if frozen.is_some() {
+                        None
+                    } else {
+                        Some(current)
                     }
-                    KeyCode::Char(' ') => {
-                        review.offset = 0;
-                        frozen = if frozen.is_some() {
-                            None
-                        } else {
-                            Some(current)
-                        }
-                    }
-                    KeyCode::Char('?') => help = !help,
-                    KeyCode::Esc => help = false,
-                    KeyCode::Char('f') => {
-                        review.fatal_only = !review.fatal_only;
-                        review.offset = 0;
-                    }
-                    KeyCode::Up
-                    | KeyCode::Down
-                    | KeyCode::PageUp
-                    | KeyCode::PageDown
-                    | KeyCode::Home
-                    | KeyCode::End => {
-                        let snapshot = frozen.get_or_insert(current);
-                        review.scroll(key.code, snapshot);
-                    }
-                    _ => (),
                 }
+                KeyCode::Char('?') => help = !help,
+                KeyCode::Esc => help = false,
+                KeyCode::Char('f') => {
+                    review.fatal_only = !review.fatal_only;
+                    review.offset = 0;
+                }
+                KeyCode::Up
+                | KeyCode::Down
+                | KeyCode::PageUp
+                | KeyCode::PageDown
+                | KeyCode::Home
+                | KeyCode::End => {
+                    let snapshot = frozen.get_or_insert(current);
+                    review.scroll(key.code, snapshot);
+                }
+                _ => (),
             }
         }
     }

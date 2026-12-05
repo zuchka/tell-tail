@@ -1,4 +1,5 @@
 //! Synthetic records replayed through the same filesystem collector as real logs.
+use super::time::utc;
 use super::{discovery::Root, model::Host, time::now_ms};
 use std::{
     fs::{self, OpenOptions},
@@ -124,27 +125,6 @@ impl Demo {
         self.next = Instant::now() + Duration::from_secs(2);
         Ok(())
     }
-}
-// Gregorian civil date conversion, inverse of time::timestamp_ms.
-fn utc(ms: i64) -> String {
-    let seconds = ms / 1000;
-    let z = seconds / 86400 + 719468;
-    let era = z / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = year + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        seconds / 3600 % 24,
-        seconds / 60 % 60,
-        seconds % 60,
-        ms % 1000
-    )
 }
 #[cfg(test)]
 mod tests {

@@ -9,7 +9,7 @@ pub const MAX_ISSUES: usize = 1024;
 pub const HISTORY_PER_SOURCE: u64 = 2 * 1024 * 1024;
 pub const HISTORY_TOTAL: u64 = 16 * 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Deserialize, Serialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum Host {
     CodexDesktop,
@@ -24,7 +24,7 @@ impl Host {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Starting,
@@ -76,7 +76,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     Reauthentication,
@@ -129,6 +129,8 @@ pub struct Parsed {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Evidence {
+    #[serde(skip)]
+    pub archive: Option<crate::history::fact::Edge>,
     pub source_id: u64,
     pub generation: u64,
     pub offset: u64,
@@ -136,6 +138,10 @@ pub struct Evidence {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
+    #[serde(skip)]
+    pub saved_generation: Option<String>,
+    #[serde(skip)]
+    pub saved_scope: Option<String>,
     pub id: u64,
     pub host: Host,
     pub server: String,

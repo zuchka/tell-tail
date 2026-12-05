@@ -2,6 +2,7 @@
 mod activity;
 mod assets;
 mod browser;
+pub mod incident;
 mod log_sources;
 pub mod mcp;
 mod socket;
@@ -188,6 +189,29 @@ async fn events(State(app): State<App>) -> Response {
         Body::from_stream(body),
     )
         .into_response()
+}
+
+async fn connection(
+    socket: tokio::net::TcpStream,
+    app: Router,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+) {
+    if socket.set_nodelay(true).is_err()
+        || rustix::net::sockopt::set_socket_send_buffer_size(&socket, 64 * 1024).is_err()
+    {
+        return;
+    }
+    let io = TokioIo::new(socket::ProgressIo::new(socket, IO_TIMEOUT));
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .keep_alive(false)
+        .half_close(false)
+        .max_headers(64)
+        .header_read_timeout(IO_TIMEOUT)
+        .max_buf_size(HEADER_BYTES)
+        .writev(false)
+        .serve_connection(io, TowerToHyperService::new(app))
+        .await;
 }
 
 fn request_status(request: &Request, host: &str) -> Option<StatusCode> {

@@ -417,10 +417,10 @@ impl<'de> Visitor<'de> for LevelSeed<'_> {
                 }
                 clef_seen |= bit;
                 let raw: &RawValue = map.next_value()?;
-                if let Ok(value) = serde_json::from_str::<String>(raw.get()) {
-                    if bit != 1 || text::iso_timestamp(value.as_bytes()) {
-                        clef_valid |= bit;
-                    }
+                if let Ok(value) = serde_json::from_str::<String>(raw.get())
+                    && (bit != 1 || text::iso_timestamp(value.as_bytes()))
+                {
+                    clef_valid |= bit;
                 }
             } else {
                 map.next_value::<IgnoredAny>()?;

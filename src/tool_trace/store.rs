@@ -98,6 +98,8 @@ pub struct Snapshot {
 }
 
 pub struct Store {
+    pub history: Option<(crate::history::capture::Sink, bool)>,
+    pub(crate) import_keys: Option<(crate::history::Keys, bool)>,
     identity: Identity,
     epoch: String,
     calls: BTreeMap<u64, Tracked>,
@@ -119,6 +121,8 @@ impl Default for Store {
         let identity = Identity::default();
         let epoch = identity.label("collector", 0);
         Self {
+            history: None,
+            import_keys: None,
             identity,
             epoch,
             calls: BTreeMap::new(),
@@ -280,16 +284,41 @@ impl Store {
         if let Some(key) = delivery {
             self.delivery_order.push_back(key.clone());
             self.deliveries.insert(key, signature);
-            if self.delivery_order.len() > MAX_DEDUP {
-                if let Some(old) = self.delivery_order.pop_front() {
-                    self.deliveries.remove(&old);
-                }
+            if self.delivery_order.len() > MAX_DEDUP
+                && let Some(old) = self.delivery_order.pop_front()
+            {
+                self.deliveries.remove(&old);
             }
         }
         let tracked = self.calls.get_mut(&id).expect("inserted or retained call");
+        let active = self
+            .history
+            .as_ref()
+            .and_then(|(sink, replay)| Some((sink, sink.keys()?, *replay)));
         let before = tracked.call.clone();
+        if tracked.call.workspace.is_none()
+            && let Some(w) = &o.workspace
+        {
+            let keys = active
+                .as_ref()
+                .map(|(_, k, _)| k)
+                .or_else(|| self.import_keys.as_ref().map(|(k, _)| k));
+            tracked.call.workspace = keys.and_then(|k| {
+                k.workspace(
+                    std::path::Path::new(&w.cwd),
+                    w.branch.as_deref(),
+                    w.revision.as_deref(),
+                )
+            });
+        }
+        if let Some((_, keys, replay)) = &active {
+            tracked.call.history_key = keys.call_key(&o, *replay);
+        } else if let Some((keys, replay)) = &self.import_keys {
+            tracked.call.history_key = keys.call_key(&o, *replay);
+        }
+
         self.counts.accepted_observations += 1;
-        if !tracked.observe(&o) {
+        if !tracked.observe(&o, received_ms) && tracked.call.workspace == before.workspace {
             self.counts.duplicate_observations += 1;
             self.enforce_limits();
             return Ok(None);
@@ -297,6 +326,9 @@ impl Store {
         self.sequence += 1;
         tracked.call.revision = self.sequence;
         let updated = tracked.call.clone();
+        if let Some((sink, keys, replay)) = active {
+            sink.call(&keys, &self.epoch, &updated, replay);
+        }
         if existing.is_some() {
             self.revisions.push_back(before);
         }
@@ -329,6 +361,11 @@ impl Store {
         if tracked.gap() {
             self.sequence = next;
             tracked.call.revision = next;
+            if let Some((sink, replay)) = &self.history
+                && let Some(keys) = sink.keys()
+            {
+                sink.call(&keys, &self.epoch, &tracked.call, *replay);
+            }
             self.revisions.push_back(before);
             self.revisions.push_back(tracked.call.clone());
             self.counts.incomplete_calls += 1;
@@ -502,6 +539,7 @@ mod tests {
     use super::*;
     fn observation(id: &str, phase: Phase) -> Observation {
         Observation {
+            workspace: None,
             inspection: None,
             schema_version: 1,
             source: "PRIVATE_SOURCE".into(),

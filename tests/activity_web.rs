@@ -1,8 +1,8 @@
 #![cfg(feature = "web")]
 use std::{
     fs,
-    io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpStream},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -12,24 +12,24 @@ struct Monitor {
 }
 impl Monitor {
     fn start(dir: &std::path::Path) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
             .args(["ai", "--source", "codex-desktop", "--log-dir"])
             .arg(dir)
-            .args(["--output", "web", "--web-port", &address.port().to_string()])
+            .args(["--output", "web"])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let m = Self { child, address };
-        let began = Instant::now();
-        while m.request("/api/activity/snapshot", "").is_err() {
-            assert!(began.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        m
+        let address = BufReader::new(child.stderr.take().unwrap())
+            .lines()
+            .map(Result::unwrap)
+            .find_map(|line| {
+                line.split_once("AI Activity web http://")
+                    .and_then(|(_, rest)| rest.split_once('/'))
+                    .and_then(|(host, _)| host.parse().ok())
+            })
+            .expect("collector announced its bound ephemeral port");
+        Self { child, address }
     }
     fn request(&self, path: &str, extra: &str) -> std::io::Result<String> {
         let mut socket = TcpStream::connect(self.address)?;
@@ -185,4 +185,155 @@ fn desktop_logs_reuse_real_metrics_and_keep_raw_bodies_private() {
         assert!(began.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn reliability_pages_resolve_exact_mcp_members_through_arrival_and_expiry() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop.log");
+    let line = |server: &str, status: &str| {
+        format!(
+            "2026-11-19T12:00:10Z info [AppServerConnection] mcp_server_startup_status_updated server={server} status={status} threadId=PRIVATE_A hostId=local\n"
+        )
+    };
+    fs::write(
+        &path,
+        line("docs", "failed") + &line("docs", "ready").repeat(115),
+    )
+    .unwrap();
+    let m = Monitor::start(dir.path());
+    m.until(116);
+    let base = "/api/activity/reliability?by=mcp&range=all";
+    let summary = m.json(base);
+    let row = &summary["rows"][0];
+    let pin = format!(
+        "epoch={}&as_of={}",
+        summary["epoch"].as_str().unwrap(),
+        summary["as_of"].as_str().unwrap()
+    );
+    // Independent list of canonical revisions and IDs from the ordinary Activity feed.
+    let mut page = m.json(&format!("/api/activity/items?category=mcp&{pin}"));
+    let mut ready = BTreeSet::new();
+    let mut failed = BTreeSet::new();
+    loop {
+        for item in page["items"].as_array().unwrap() {
+            let id = item["id"].as_str().unwrap().to_owned();
+            if item["outcome"] == "ready_observed" {
+                ready.insert(id);
+            } else {
+                failed.insert(id);
+            }
+        }
+        let Some(c) = page["next_cursor"].as_str() else {
+            break;
+        };
+        page = m.json(&format!(
+            "/api/activity/items?category=mcp&{pin}&cursor={c}"
+        ));
+    }
+    assert_eq!((ready.len(), failed.len()), (115, 1));
+    let all: BTreeSet<_> = ready.union(&failed).cloned().collect();
+    let empty = BTreeSet::new();
+    let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writer.write_all(line("docs", "failed").as_bytes()).unwrap();
+    m.until(117);
+    assert_eq!(m.json(summary["href"].as_str().unwrap()), summary);
+    let mut cursor_test = None;
+    for (metric, cell) in row["metrics"].as_object().unwrap() {
+        let expected = match metric.as_str() {
+            "observations" => &all,
+            "ready" => &ready,
+            "failures" | "startup_failed" | "groups" | "recovered" => &failed,
+            "undated" | "indeterminate" | "unexpected_close" | "diagnostic_failed"
+            | "discovery_failed" | "no_ready" => &empty,
+            name => panic!("untested metric {name}"),
+        };
+        let mut actual = BTreeSet::new();
+        let mut href = cell["href"].as_str().unwrap().to_owned();
+        loop {
+            let drill = m.json(&href);
+            assert_eq!(drill["total"], expected.len());
+            assert!(serde_json::to_vec(&drill["rows"]).unwrap().len() <= 48 * 1024);
+            for r in drill["rows"].as_array().unwrap() {
+                assert!(actual.insert(r["id"].as_str().unwrap().to_owned()));
+                if metric == "groups" || metric == "recovered" {
+                    let failures = m.json(r["href"].as_str().unwrap());
+                    assert_eq!(failures["total"], r["count"]);
+                    assert_eq!(failures["rows"][0]["id"], r["id"]);
+                    let witness = m.json(r["witness"]["href"].as_str().unwrap());
+                    assert_eq!(witness["kind"], "mcp_ready");
+                    assert_eq!(witness["id"], r["witness"]["id"]);
+                } else {
+                    let detail = m.json(r["href"].as_str().unwrap());
+                    assert_eq!(detail["id"], r["id"]);
+                    assert_eq!(detail["revision"], r["revision"]);
+                    assert!(!detail.to_string().contains("PRIVATE"));
+                }
+            }
+            let Some(next) = drill["next_href"].as_str() else {
+                break;
+            };
+            if metric == "ready" {
+                cursor_test = Some(next.to_owned());
+            }
+            href = next.to_owned();
+        }
+        assert_eq!(actual, *expected, "{metric}");
+        assert_eq!(cell["value"], actual.len());
+    }
+    let cursor = cursor_test.unwrap();
+    for invalid in [
+        cursor.replace("metric=ready", "metric=observations"),
+        cursor.replace("clock=source", "clock=receipt"),
+        format!("{cursor}&by=mcp"),
+        format!("{base}&cursor=1.bad"),
+        "/api/activity/reliability/evidence?metric=calls&group=1".to_owned(),
+    ] {
+        assert!(
+            m.request(&invalid, "").unwrap().starts_with("HTTP/1.1 400"),
+            "{invalid}"
+        );
+    }
+    let mut more = String::new();
+    for n in 0..880 {
+        more.push_str(&line(&format!("srv-{n}"), "ready"))
+    }
+    writer.write_all(more.as_bytes()).unwrap();
+    m.until(997);
+    let many = m.json(base);
+    assert_eq!(many["total"], 881);
+    assert!(many["rows"].as_array().unwrap().len() < 100);
+    assert!(many["next_href"].is_string());
+    let expected: BTreeSet<_> = std::iter::once("docs".to_owned())
+        .chain((0..880).map(|n| format!("srv-{n}")))
+        .collect();
+    let mut actual = BTreeSet::new();
+    let mut group_page = many;
+    loop {
+        assert_eq!(group_page["offset"], actual.len());
+        for group in group_page["rows"].as_array().unwrap() {
+            assert!(actual.insert(group["dimensions"]["server"].as_str().unwrap().to_owned()));
+        }
+        let Some(next) = group_page["next_href"].as_str() else {
+            break;
+        };
+        group_page = m.json(next);
+    }
+    assert_eq!(actual, expected);
+    writer
+        .write_all(line("docs", "ready").repeat(10).as_bytes())
+        .unwrap();
+    m.until(1000);
+    for expired in [
+        cursor.as_str(),
+        summary["href"].as_str().unwrap(),
+        &format!("/api/activity/item/1?{pin}"),
+    ] {
+        assert!(
+            m.request(expired, "").unwrap().starts_with("HTTP/1.1 410"),
+            "{expired}"
+        );
+    }
+    assert_eq!(m.json(base)["coverage"]["evicted"], true);
 }

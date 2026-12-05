@@ -91,6 +91,11 @@ impl Store {
     pub fn filter_key(&self, filter: impl std::hash::Hash) -> String {
         self.identity.label("activity-filter", filter)
     }
+    /// Evicting an item moves the floor to that revision, so all readable pins
+    /// after the first eviction have a truncated collection history.
+    pub fn has_evicted_items(&self) -> bool {
+        self.evicted_items != 0
+    }
     fn next(&mut self) -> Result<u64, &'static str> {
         self.sequence = self
             .sequence
@@ -116,6 +121,7 @@ impl Store {
             item.id = prior.item.id;
             item.ordinal = prior.item.ordinal;
             item.occurred_ms = prior.item.occurred_ms;
+            item.received_ms = prior.item.received_ms;
             item.revision = prior.item.revision;
             if item == prior.item {
                 return Ok(item.id);
@@ -321,11 +327,13 @@ mod tests {
         let mut completed = item(Category::Tools);
         completed.outcome = "completed";
         completed.occurred_ms = Some(90);
+        completed.received_ms = 100;
         s.accept("call-1".into(), completed).unwrap();
         s.update_sources(Sources::default()).unwrap();
         assert_eq!(s.detail(id, frozen).unwrap().outcome, "observed");
         assert_eq!(s.detail(id, s.sequence).unwrap().outcome, "completed");
         assert_eq!(s.detail(id, s.sequence).unwrap().occurred_ms, None);
+        assert_eq!(s.detail(id, s.sequence).unwrap().received_ms, 0);
         assert_eq!(s.view(s.sequence).unwrap().len(), 1);
         assert!(s.sources_at(frozen).unwrap().running);
         assert!(!s.sources_at(s.sequence).unwrap().running);
@@ -360,6 +368,7 @@ mod tests {
         assert!(s.detail(tool, s.sequence).is_ok());
         assert_eq!(s.current.len(), 5);
         assert!(s.view(1).unwrap_err().contains("expired"));
+        assert!(s.has_evicted_items());
         assert!(s.revisions.len() <= 10);
         assert!(s.charged < MAX_BYTES);
         let mut large = item(Category::Desktop);

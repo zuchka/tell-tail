@@ -1,8 +1,5 @@
 //! MCP mode shares the existing loopback security and bounded socket transport.
-use super::{
-    CONNECTIONS, HEADER_BYTES, IO_TIMEOUT, STREAMS, browser, request_status, secure_response,
-    socket,
-};
+use super::{CONNECTIONS, STREAMS, browser, request_status, secure_response};
 use crate::mcp::{
     cli::Args,
     model::Event,
@@ -18,11 +15,6 @@ use axum::{
     routing::get,
 };
 use futures_util::stream;
-use hyper::server::conn::http1;
-use hyper_util::{
-    rt::{TokioIo, TokioTimer},
-    service::TowerToHyperService,
-};
 use std::{
     convert::Infallible,
     io,
@@ -176,13 +168,7 @@ async fn serve(
             accepted=listener.accept()=>{
                 let (socket,_)=match accepted{Ok(pair)=>pair,Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,Err(e)=>break Err(e)};
                 let Ok(permit)=slots.clone().try_acquire_owned() else{continue;};
-                if socket.set_nodelay(true).is_err() || rustix::net::sockopt::set_socket_send_buffer_size(&socket,64*1024).is_err(){continue;}
-                let service=TowerToHyperService::new(app.clone());
-                tasks.spawn(async move{
-                    let _permit=permit;
-                    let io=TokioIo::new(socket::ProgressIo::new(socket,IO_TIMEOUT));
-                    let _=http1::Builder::new().timer(TokioTimer::new()).keep_alive(false).half_close(false).max_headers(64).header_read_timeout(IO_TIMEOUT).max_buf_size(HEADER_BYTES).writev(false).serve_connection(io,service).await;
-                });
+                tasks.spawn(super::connection(socket,app.clone(),permit));
             }
         }
     };

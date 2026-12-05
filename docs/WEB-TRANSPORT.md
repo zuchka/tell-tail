@@ -27,7 +27,7 @@ and real-input results. Full per-message reports remain locally under
 
 Host: Apple M3, eight logical CPUs, macOS 27.0 / Darwin 27.0.0. Browser:
 Chromium 151.0.7922.34, Playwright 1.62.1, Node 24.15.0. Both the experiment and
-the reused Tell-Tail library build on the pinned Rust 1.88.0 toolchain.
+the reused Tell-Tail library were measured with the then-pinned Rust 1.88.0 toolchain.
 
 - Product workload: 60 runs at 10 Hz, with zero/one/four clients, representative
   and large-counter payloads, and five alternating SSE/WebSocket pairs per case.

@@ -46,3 +46,12 @@ pub mod activity;
 
 #[cfg(feature = "web")]
 pub mod log_sources;
+
+pub mod history;
+
+pub mod doctor;
+
+mod loopback;
+
+#[cfg(feature = "web")]
+pub mod incident;

@@ -2,7 +2,7 @@ import {age,el} from './activity-format.mjs';
 const traceNames={disabled:'Disabled',waiting_for_exporter:'Waiting for exporter',receiving:'Receiving telemetry',quiet:'No recent telemetry',stopped:'Receiver stopped',unavailable:'Receiver unavailable',synthetic_replay:'Synthetic replay'};
 function section(title,status,text){const root=el('section','source-section'),header=el('div','source-section-header');header.append(el('h3','',title),el('span','source-state',status));root.append(header,el('p','',text));return root;}
 function counters(root,values){const dl=el('dl');for(const [label,value] of values){const entry=el('div');entry.append(el('dt','',label),el('dd','',value));dl.append(entry);}root.append(dl);}
-export function renderSources(container,sources,now,snapshot) {
+export function renderSources(container,sources,now,snapshot,hosts=[]) {
   container.replaceChildren();
   const intro=el('div','source-intro');intro.append(el('h2','','Know what is being observed'),el('p','','Sources report observations, not continuous app health. Tool telemetry is opt-in. Prompt content, tool outputs and native chat identifiers are omitted.'));container.append(intro);
   const files=sources.files||[],roots=sources.roots||[];
@@ -23,5 +23,13 @@ export function renderSources(container,sources,now,snapshot) {
   retention.append(el('p','',trace.inspecting?'Select a tool call to inspect its chat turn, command and failures.':'Local call inspection is off. Enable with tracing upgrade --inspect-calls to inspect chat turns and command inputs.'));
   if(trace.inspecting)retention.append(el('p','',trace.capabilities?.retained_turn_link_records > 0 ? 'Codex has exported nested call evidence.' : 'Waiting for nested call evidence. Restart Codex after enabling the local trace exporter.'));
   container.append(retention);
+  if(hosts.length){
+    const panel=el('section','source-section');panel.append(el('h3','','Host capabilities'));
+    const table=el('table'),head=table.createTHead().insertRow();
+    for(const name of ['Host and adapter','Collection','Available evidence']){const th=el('th','',name);th.scope='col';head.append(th);}
+    const body=table.createTBody();
+    for(const h of hosts){const row=body.insertRow();row.insertCell().append(h.host,el('div','context',h.adapter));row.insertCell().textContent=h.mode;row.insertCell().append(h.evidence,el('p','context',h.limitations));}
+    panel.append(table);container.append(panel);
+  }
 }
 export function sourceSummary(sources,now){const trace=sources.trace||{};return {logs:sources.running?`${sources.files?.length||0} log source${sources.files?.length===1?'':'s'} followed`:'Collector stopped',trace:`Tools: ${traceNames[trace.status]||'status unknown'}`,freshness:trace.last_received_ms?`Last telemetry ${age(trace.last_received_ms,now)}`:''};}
