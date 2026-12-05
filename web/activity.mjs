@@ -7,7 +7,8 @@ import {renderDetail} from './activity-detail.mjs';
 const $=id=>document.getElementById(id);
 const defaults=()=>({q:'',scope:'',scopeLabel:'',category:'',range:'all',interval:null,client:'',source:'',plugin:'',server:'',outcome:'',historical:'',diagnostics:false});
 const preferences=safePreferences();
-const state={view:'activity',filters:{activity:defaults(),tools:defaults(),problems:defaults()},snapshot:null,sources:null,page:null,bins:null,groups:new Map(),epoch:null,at:null,latest:null,latestEpoch:null,paused:false,held:false,cursor:null,next:null,selected:null,item:null,group:null,loading:false,connected:false,error:'',generation:0,request:null,detailRequest:null,detailGeneration:0,returnFocus:null,now:Date.now()};
+const initialView=new URLSearchParams(location.search).get('view')==='tools'?'tools':'activity';
+const state={view:initialView,filters:{activity:defaults(),tools:defaults(),problems:defaults()},snapshot:null,sources:null,page:null,bins:null,groups:new Map(),epoch:null,at:null,latest:null,latestEpoch:null,paused:false,held:false,cursor:null,next:null,selected:null,item:null,group:null,loading:false,connected:false,error:'',generation:0,request:null,detailRequest:null,detailGeneration:0,returnFocus:null,now:Date.now()};
 const labels={activity:'Activity',tools:'Tools & MCP',problems:'Problems',sources:'Sources'};
 const narrow=matchMedia('(max-width:1099px)');
 let refreshTimer, searchTimer, stream;
@@ -66,6 +67,7 @@ function facetOptions(id,values,caption){
   node.replaceChildren(new Option(caption,''),...wanted.map(v=>new Option(v,v)));node.value=value;
 }
 function syncControls(){
+  $('reliability-link').hidden=state.view!=='tools';
   const f=filter();$('scope-filter').hidden=!f.scope;$('scope-filter').textContent=f.scope ? `×  ${f.scopeLabel}` : '';
   $('view-title').textContent=labels[state.view];
   document.querySelectorAll('[data-view]').forEach(n=>{if(n.dataset.view===state.view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});

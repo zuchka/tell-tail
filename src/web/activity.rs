@@ -297,6 +297,37 @@ async fn events(State(app): State<App>, req: Request) -> Response {
 pub(super) fn router(shared: Shared) -> Router {
     Router::new()
         .route(
+            "/activity/reliability",
+            get(|| async { axum::response::Html(include_str!("../../web/reliability.html")) }),
+        )
+        .route(
+            "/reliability.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/reliability.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/reliability-render.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/reliability-render.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/reliability.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../../web/reliability.css"),
+                )
+            }),
+        )
+        .route(
             "/activity.css",
             get(|| async {
                 (

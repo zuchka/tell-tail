@@ -1,0 +1,148 @@
+import {el, outcomes} from './activity-format.mjs';
+
+const labels = {
+  calls:'Identified calls', uncorrelated:'Uncorrelated observations', reported_failure:'Calls with a reported failure',
+  execution_failed:'Execution failed', execution_known:'Known execution verdict', execution_unknown:'Execution verdict unavailable',
+  tool_error:'Reported tool error', tool_known:'Known tool outcome', tool_unknown:'Tool outcome unavailable',
+  exit_failed:'Nonzero process exit', timing_eligible:'Eligible for timing', timed:'Timed calls', running:'Running',
+  denied:'Denied', cancelled:'Cancelled', incomplete:'Incomplete', conflict:'Conflicting evidence',
+  observations:'MCP observations', ready:'Ready observations', failures:'Failure observations', startup_failed:'Startup failures',
+  discovery_failed:'Discovery failures', diagnostic_failed:'Diagnostic failures', unexpected_close:'Unexpected closes',
+  groups:'Failure groups', recovered:'Groups with evidenced recovery', no_ready:'Groups without a matching ready',
+  indeterminate:'Groups with indeterminate recovery', undated:'Missing source time', group_members:'Failure observations in group',
+  p50:'Median duration', p95:'95th percentile duration',
+};
+const name = k => labels[k] || k;
+const statusLabel = {recovered:'Ready observed',no_ready:'No matching ready observed',indeterminate:'Recovery indeterminate'};
+export const stamp = ms => ms == null ? 'Unavailable' : new Date(ms).toISOString();
+function dimensions(d) {
+  return [d.client,d.adapter,'Server '+(d.server ?? 'unknown'), ...(d.tool ? ['Provider '+(d.provider ?? 'unknown')] : [])].join(' · ');
+}
+function field(dl, label, value) {
+  const dd=el('dd');
+  dd.append(value instanceof Node ? value : String(value ?? 'Unavailable'));
+  dl.append(el('dt','',label),dd);
+}
+function table(target, headings) {
+  const wrap=el('div','table-wrap'), t=el('table'), head=t.createTHead().insertRow();
+  for (const label of headings) { const th=el('th','',label); th.scope='col'; head.append(th); }
+  const body=t.createTBody();
+  wrap.append(t); target.append(wrap);
+  return body;
+}
+function metricLink(row,key,link) {
+  const cell=row.metrics[key];
+  const a=link(cell.value,cell.href);
+  a.setAttribute('aria-label',name(key)+', '+cell.value+' '+cell.unit);
+  a.dataset.metric=key;
+  return a;
+}
+function rate(td,row,key,link) {
+  const {numerator, denominator}=row.rates[key];
+  td.append(metricLink(row,numerator,link),' / ',metricLink(row,denominator,link));
+  const n=row.metrics[numerator].value, d=row.metrics[denominator].value;
+  td.append(el('div','context',d ? new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(n/d) : 'No denominator'));
+}
+export function summary(target,data,by,link) {
+  const noun={tool:'Tool groups',transport:'Transport server groups',mcp:'MCP server groups'}[by];
+  const heading=el('h2'); heading.append(noun+' · ',link(data.total,data.summary_href)); target.append(heading);
+  if (!data.rows.length) {
+    target.append(el('p','','No retained observations match this selection. Try all retained evidence or a different source.'));
+    return;
+  }
+  const mcp=by==='mcp';
+  const headings=mcp ? ['Server','Observations','Failures','Ready','Failure groups','Recovered groups']
+    : [by==='tool'?'Qualified tool':'Transport server','Calls','Reported failure','Execution failed / known','Tool errors / known','Timed / eligible','p50','p95'];
+  const body=table(target,headings);
+  for (const row of data.rows) {
+    const tr=body.insertRow(), first=tr.insertCell();
+    const d=row.dimensions;
+    first.append(el('strong','',d.tool ?? d.server ?? 'Unknown server'),el('p','context',dimensions(d)));
+    const more=el('details'), defs=el('dl');
+    more.append(el('summary','','All metrics'),defs);
+    for (const key of Object.keys(labels).filter(k=>row.metrics[k])) field(defs,name(key),metricLink(row,key,link));
+    first.append(more);
+    for (const key of mcp ? ['observations','failures','ready','groups','recovered'] : ['calls','reported_failure']) {
+      tr.insertCell().append(metricLink(row,key,link));
+    }
+    if (!mcp) {
+      for (const key of ['execution','tool_result','timing']) rate(tr.insertCell(),row,key,link);
+      for (const key of ['p50','p95']) {
+        const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
+        const a=link(text,p.href); a.dataset.metric=key;
+        a.setAttribute('aria-label',name(key)+', '+text);
+        tr.insertCell().append(a);
+      }
+    }
+  }
+}
+export function evidence(target,data,link) {
+  const s=data.selection, heading=el('h2');
+  const first=new URL(data.href,location.origin); first.searchParams.delete('cursor');
+  heading.append(name(s.metric)+' · ',link(data.total,first.pathname+first.search)); target.append(heading);
+  target.append(el('p','context',(s.dimensions.tool ?? s.dimensions.server ?? 'Unknown server')+' · '+dimensions(s.dimensions)));
+  if (s.metric==='undated') target.append(el('p','','These observations have no recorded source time.'));
+  if (Object.hasOwn(s,'witness')) {
+    const p=el('p');
+    if (s.witness) p.append('Nearest rank '+s.witness.rank+' of '+data.total+' timed calls · ',link(s.witness.ms+' ms · Record '+s.witness.id,s.witness.href));
+    else p.textContent='Percentile unavailable. No eligible duration was recorded.';
+    target.append(p);
+  }
+  if (!data.rows.length) {target.append(el('p','','No members at this snapshot.'));return;}
+  const groups=['groups','recovered','no_ready','indeterminate'].includes(s.metric);
+  const ranked=['timed','p50','p95'].includes(s.metric);
+  const body=table(target,groups ? ['Failure group','Failures','Recovery','Ready evidence'] :
+    [ranked?'Rank · record':'Record','Recorded evidence','Duration','Source time']);
+  for (const [index,r] of data.rows.entries()) {
+    const tr=body.insertRow();
+    if (groups) {
+      const a=link('Group '+r.id,r.href);
+      tr.insertCell().append(a,el('div','context',[r.facts.phase,r.facts.reason,r.scope ?? 'Unknown scope'].filter(Boolean).join(' · ')));
+      tr.insertCell().append(link(r.count,r.href)); tr.insertCell().append(statusLabel[r.status]);
+      tr.insertCell().append(r.witness ? link('Ready record '+r.witness.id,r.witness.href) : 'Unavailable');
+    } else {
+      if (r.id===s.witness?.id) tr.dataset.witness='true';
+      const a=link('Record '+r.id,r.href);
+      tr.insertCell().append(...(ranked?[String(data.offset+index+1)+' · ']:[]),a,el('div','context',r.subject));
+      const desc=tr.insertCell();desc.append(outcomes[r.outcome] ?? r.outcome);
+      const facts=[];
+      if (r.execution_success!=null) facts.push('Host '+(r.execution_success?'success':'failure'));
+      if (r.tool_error!=null) facts.push('Tool error '+r.tool_error);
+      if (r.exit_code!=null) facts.push('Exit '+r.exit_code);
+      if (r.facts.terminal_phase) facts.push('Terminal phase '+r.facts.terminal_phase);
+      if (r.facts.reason) facts.push(r.facts.reason);
+      if (facts.length) desc.append(el('div','context',facts.join(' · ')));
+      tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis ?? ''));
+      tr.insertCell().append(stamp(r.occurred_ms));
+    }
+  }
+}
+export function record(target,r) {
+  target.append(el('h2','','Record '+r.id+' · '+r.subject));
+  const dl=el('dl');
+  const fields={
+    'Activity revision':r.revision,'Outcome':outcomes[r.outcome] ?? r.outcome,'Source':r.source,'Client':r.client,
+    'Adapter':r.adapter,'Source reference':r.source_ref,'Server':r.server,'Provider':r.plugin,
+    'Scope':r.scope_ref ?? r.scope,'Source time':stamp(r.occurred_ms),'First receipt':stamp(r.received_ms),
+    'Origin':r.historical?'Imported history':'Live intake'
+  };
+  if (r.facts?.domain==='tool') Object.assign(fields,{
+    'Local call ID':r.facts.call_id,'Correlated':r.facts.correlated,'Status':r.facts.status,'Terminal phase':r.facts.terminal_phase,
+    'Start observed':r.start_observed,'Completion observed':r.completion_observed,'Host success':r.execution_success,
+    'Tool error':r.tool_error,'Captured process exit':r.inspection?.exit_code,'Duration':r.duration_ms==null?null:r.duration_ms+' ms',
+    'Duration basis':r.duration_basis
+  });
+  if (r.facts?.domain==='mcp') Object.assign(fields,{
+    'Local event ID':r.facts.event_id,'Event kind':r.facts.kind,'Phase':r.facts.phase,'Reason':r.facts.reason
+  });
+  for (const [k,v] of Object.entries(fields)) field(dl,k,v);
+  target.append(dl);
+  if (r.evidence.length) {
+    target.append(el('h3','','Source references'));
+    const body=table(target,['Source','Generation','Offset']);
+    for (const ref of r.evidence) {
+      const tr=body.insertRow();
+      for(const value of [ref.source,ref.generation,ref.offset]) tr.insertCell().append(value);
+    }
+  }
+}
