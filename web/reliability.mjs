@@ -80,14 +80,15 @@ function coverage(c) {
 document.addEventListener('click',e=>{
   const a=e.target.closest('a');
   if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-    // A metric can appear in both the overview and its expandable list.
-    history.replaceState({focus:a.href,inside:!!a.closest('details')},'');
+    // The same drill may be linked from a count, a percentage and an expanded list.
+    const same=[...document.links].filter(n=>n.href===a.href);
+    history.replaceState({focus:a.href,occurrence:same.indexOf(a)},'');
   }
 });
 function restoreFocus() {
   const saved=history.state;
   if (!saved?.focus) return;
-  const a=[...document.links].find(n=>n.href===saved.focus && !!n.closest('details')===saved.inside);
+  const a=[...document.links].filter(n=>n.href===saved.focus)[saved.occurrence];
   if (a) {const details=a.closest('details');if(details) details.open=true;a.focus();}
 }
 async function load() {

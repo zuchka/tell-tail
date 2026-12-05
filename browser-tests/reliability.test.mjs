@@ -29,8 +29,7 @@ test('tools and transport totals drill to the worked calls, missing verdicts and
   await page.getByRole('link',{name:'Reliability',exact:true}).click();
   await page.locator('#results h2').waitFor();
   // One undated result is visible even when all dated calls lie outside the last hour.
-  await page.locator('#results summary').click();
-  await page.locator('details [data-metric=undated]').click();
+  await page.locator('p [data-metric=undated]').click();
   await page.getByText('No members at this snapshot.').waitFor({state:'hidden'});
   await page.getByRole('link',{name:/^Record /}).first().waitFor();
   assert.equal(await page.locator('tbody tr').count(),1);

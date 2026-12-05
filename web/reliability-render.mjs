@@ -41,7 +41,14 @@ function rate(td,row,key,link) {
   const {numerator, denominator}=row.rates[key];
   td.append(metricLink(row,numerator,link),' / ',metricLink(row,denominator,link));
   const n=row.metrics[numerator].value, d=row.metrics[denominator].value;
-  td.append(el('div','context',d ? new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(n/d) : 'No denominator'));
+  const note=el('div','context');
+  if (d) {
+    const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(n/d);
+    const a=link(percent,row.metrics[numerator].href);
+    a.setAttribute('aria-label',percent+' · '+name(numerator)+' · '+n+' of '+d);
+    note.append(a);
+  } else note.textContent={execution:'No host verdicts',tool_result:'No tool verdicts',timing:'No eligible calls'}[key];
+  td.append(note);
 }
 export function summary(target,data,by,link) {
   const noun={tool:'Tool groups',transport:'Transport server groups',mcp:'MCP server groups'}[by];
@@ -58,6 +65,10 @@ export function summary(target,data,by,link) {
     const tr=body.insertRow(), first=tr.insertCell();
     const d=row.dimensions;
     first.append(el('strong','',d.tool ?? d.server ?? 'Unknown server'),el('p','context',dimensions(d)));
+    if (row.metrics.undated.value) {
+      const missing=el('p','context');
+      missing.append('Missing source time · ',metricLink(row,'undated',link));first.append(missing);
+    }
     const more=el('details'), defs=el('dl');
     more.append(el('summary','','All metrics'),defs);
     for (const key of Object.keys(labels).filter(k=>row.metrics[k])) field(defs,name(key),metricLink(row,key,link));
