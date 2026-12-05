@@ -113,6 +113,7 @@ pub(crate) struct Fact {
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Domain {
+    #[serde(rename = "tool-result-v1", alias = "Tool")]
     Tool {
         replay: bool,
         tool: String,
@@ -132,6 +133,7 @@ pub(crate) enum Domain {
         exit: Option<i32>,
         gap: bool,
     },
+    #[serde(rename = "mcp-log-v1", alias = "Mcp")]
     Mcp {
         host: Host,
         server: String,
@@ -323,6 +325,12 @@ impl Fact {
                 i
             }
         };
+        // Preserve the stored adapter revision even if the live projection advances.
+        i.adapter = match self.domain {
+            Domain::Tool { replay: true, .. } => "normalized_fixture_v1",
+            Domain::Tool { replay: false, .. } => "codex-otlp-tool-result-v1",
+            Domain::Mcp { .. } => "mcp-log-v1",
+        };
         i.occurred_ms = self.occurred;
         i.id = id;
         i.ordinal = id;
@@ -353,6 +361,9 @@ mod tests {
         let fact = Fact::call(&call, true, call.history_key.as_ref(), &keys);
         let bytes = serde_json::to_string(&fact).unwrap();
         assert!(!bytes.contains("PRIVATE"));
+        assert!(bytes.contains("tool-result-v1"));
+        let legacy: Fact = serde_json::from_str(&bytes.replace("tool-result-v1", "Tool")).unwrap();
+        assert_eq!(legacy.item(7, 22).adapter, "normalized_fixture_v1");
         let restored: Fact = serde_json::from_str(&bytes).unwrap();
         let item = restored.item(7, 22);
         assert_eq!(item.id, 7);
