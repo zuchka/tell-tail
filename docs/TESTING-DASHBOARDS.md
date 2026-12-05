@@ -200,3 +200,37 @@ non-blocking background validation**. They must not delay release or publication
 require a waiver, or become required CI statuses. Retain and review their results
 and report actionable failures separately. This documentation does not add a
 new long-duration gate.
+
+## Reliability evidence at capacity
+
+The reliability browser suite starts disposable desktop collectors with a replay
+fixture or synthetic log files. The HTTP integration test independently reads
+the ordinary Activity feed, walks all member pages, and compares identity sets.
+It also walks all 881 server groups in a high-cardinality fixture. The browser
+tests cover a percentile witness on a later page, a scoped ready witness, a
+late mirror, frozen revisions, browser Back and expiry during intake.
+
+```sh
+cargo test --locked --test activity_web
+cargo build --locked
+node --test browser-tests/reliability.test.mjs browser-tests/activity.test.mjs browser-tests/tool-trace.test.mjs
+cargo build --release --locked
+python3 scripts/activity_benchmark.py --binary target/release/tell-tail --output /tmp/tell-tail-activity.json --reliability
+```
+
+A December 4, 2026 local release-build comparison used the same 4,800 tool
+results, 1,200 steady log records and 10,000-record burst on the baseline and
+feature builds. Both retained 1,000 tool records and the quiet MCP server, with
+zero backpressure retries or projection gaps.
+
+| Sample | 0.5.0 | Reliability build |
+| --- | ---: | ---: |
+| Post to observable Activity record, p95 | 112.65 ms | 111.39 ms |
+| Burst drain | 1.17 s | 1.16 s |
+| Maximum sampled collector RSS | 18,080 KiB | 22,048 KiB |
+
+With 1,000 distinct retained tools, the first tool-summary page took 1.64 ms
+p95. The transport summary took 0.54 ms and its first call-evidence page took
+1.33 ms. Each figure uses 40 loopback HTTP reads, including JSON decoding in the
+benchmark client. These are single-machine measurements. Peak sampled memory
+increased by about 3.9 MiB. These timings end before browser rendering.

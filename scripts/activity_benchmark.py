@@ -13,10 +13,30 @@ from urllib.parse import urlparse
 from test_trace_probe_decode import attr, batch
 
 
+def reliability_timings(get):
+    """Measure loopback reads over the 1,000 retained tool calls after intake."""
+    def sample(path, expected_total):
+        elapsed = []
+        for _ in range(40):
+            start = time.monotonic()
+            page = get(path)
+            elapsed.append((time.monotonic() - start) * 1000)
+            assert page['total'] == expected_total
+        return page, round(statistics.quantiles(elapsed, n=100)[94], 3)
+
+    _, tools_ms = sample('/api/activity/reliability?range=all&by=tool', 1000)
+    transport, server_ms = sample('/api/activity/reliability?range=all&by=transport', 1)
+    members = transport['rows'][0]['metrics']['calls']['href']
+    _, drill_ms = sample(members, 1000)
+    return {'tool_summary': tools_ms, 'transport_summary': server_ms, 'call_evidence': drill_ms}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--reliability', action='store_true',
+                        help='also time reliability summary and evidence pages at retained capacity')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='tell-tail-trace-bench-') as folder:
         d = Path(folder)
@@ -124,6 +144,8 @@ def main():
                 assert int(final['sources']['projection_gaps']) == 0
                 trace = get('/api/traces/snapshot')
                 assert int(trace['snapshot']['counts']['distinct_calls']) == 4800
+                timing = reliability_timings(get) if args.reliability else None
+                rss.append(resource()[0])
                 shutdown=time.monotonic();proc.terminate();proc.wait(timeout=3)
                 report={'schema_version':1,'mode':'synthetic_desktop_activity','steady_observations':6000,'steady_tool_results':4800,'steady_log_records':1200,
                         'steady_seconds':round(steady_seconds,3),'target_observations_per_second':100,'bootstrap_files':33,'bootstrap_bytes':16*1024*1024,'bootstrap_drain_ms':round(bootstrap_ms,3),'quiet_mcp_retained':True,
@@ -132,6 +154,8 @@ def main():
                         'render_latency_measured':False,'backpressure_retries':retries,'max_rss_kib':max(rss),'idle_cpu_percent':round(idle_cpu,3),
                         'shutdown_ms':round((time.monotonic()-shutdown)*1000,3),'final':final,'trace_retained_calls':trace['snapshot']['retained_calls'],
                         'extended_soaks':'not_run_optional_nonblocking'}
+                if timing is not None:
+                    report['reliability_http_p95_ms'] = timing
                 args.output.write_text(json.dumps(report,indent=2)+'\n')
                 print(json.dumps({k:v for k,v in report.items() if k!='final'}))
             finally:
