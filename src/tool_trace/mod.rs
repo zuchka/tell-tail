@@ -5,6 +5,7 @@ mod chat_names;
 mod correlate;
 pub(crate) mod identity;
 pub mod inspection;
+pub(crate) mod jsonl;
 pub mod model;
 pub mod replay;
 pub mod store;
