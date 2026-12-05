@@ -120,6 +120,9 @@ pub struct Evidence {
 }
 
 impl Item {
+    pub fn matches_client(&self, client: &str) -> bool {
+        self.client == client || (client == "codex_cli" && self.rollout.is_some())
+    }
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {
             workspace: None,

@@ -157,7 +157,7 @@ export function record(target,r) {
     'Activity revision':r.revision,'Recorded outcome':r.facts?.domain==='tool'?r.facts.status:(outcomes[r.outcome] ?? r.outcome),'Source':r.source,'Client':r.client,
     'Adapter':r.adapter,'Source reference':r.source_ref,'Server':r.server,'Provider':r.plugin,
     'Scope':r.scope_ref ?? r.scope,'Source time':stamp(r.occurred_ms),'First receipt':stamp(r.received_ms),
-    'Workspace':r.workspace?.alias??'Unknown','Branch':r.workspace?.branch,'Recorded revision':r.workspace?.revision,
+    'Workspace':r.workspace?.alias??'Unknown','Branch':r.workspace?.branch,'Recorded revision':r.workspace?.revision,'Checkout observed at':stamp(r.workspace?.checkout_ms),
     'Origin':r.historical?'Imported history':'Live intake'
   };
   if (r.facts?.domain==='tool') Object.assign(fields,{
@@ -175,6 +175,18 @@ export function record(target,r) {
   });
   for (const [k,v] of Object.entries(fields)) field(dl,k,v);
   target.append(dl);
+  if(r.rollout){
+    const native=r.rollout, f=native.fields;
+    target.append(el('h3','','Codex CLI rollout evidence'));
+    const facts=el('dl');target.append(facts);
+    for(const [k,v] of Object.entries({'Adapter':'codex-rollout-v1','Sources':native.exporter?'CLI rollout and Codex exporter':'CLI rollout',
+      'Recorded tool':native.tool,'Turn reference':native.turn,'Request time':stamp(f.request_ms),'Output time':stamp(f.output_ms),
+      'Native start':stamp(f.started_ms),'Native completion':stamp(f.ended_ms),'Native status':f.status,
+      'Reported duration (ms)':f.duration_ms,'Native process exit':f.exit_code}))field(facts,k,v);
+    const body=table(target,['Record shape','Source reference','Byte offset']);
+    for(const w of native.witnesses){const tr=body.insertRow();for(const v of [w.shape,w.file,w.offset])tr.insertCell().textContent=v;}
+    if(native.limited)target.append(el('p','','Additional source references exceeded the retained witness limit.'));
+  }
   if (r.evidence.length) {
     target.append(el('h3','','Source references'));
     const body=table(target,['Source','Generation','Offset']);

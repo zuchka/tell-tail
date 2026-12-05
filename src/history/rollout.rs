@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod evidence;
-pub use evidence::{Evidence, Witness};
+pub use evidence::{Evidence, MAX_WITNESSES, Witness};
 #[derive(Default, Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Host {

@@ -24,6 +24,7 @@ impl<'a> Filter<'a> {
                 client,
                 None | Some(
                     "codex_exporter"
+                        | "codex_cli"
                         | "synthetic_replay"
                         | "chatgpt_codex_desktop"
                         | "claude_desktop"
@@ -109,7 +110,7 @@ impl<'a> Filter<'a> {
         i.category == category
             && i.facts.is_some()
             && self.historical.is_none_or(|v| v == i.historical)
-            && self.client.is_none_or(|v| v == i.client)
+            && self.client.is_none_or(|v| i.matches_client(v))
     }
     pub(super) fn in_range(&self, i: &Item) -> bool {
         let t = if self.clock == "receipt" {

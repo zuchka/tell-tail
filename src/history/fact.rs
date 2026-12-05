@@ -374,6 +374,9 @@ impl Fact {
                 i.client = "codex_cli";
                 i.adapter = "codex-rollout-v1";
                 i.source = "codex_rollout";
+                if let Some(w) = r.witnesses.first() {
+                    i.source_ref.clone_from(&w.file);
+                }
             }
         }
         i.occurred_ms = self.occurred;

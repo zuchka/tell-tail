@@ -40,6 +40,7 @@ impl Selection {
                     s,
                     "codex_exporter"
                         | "synthetic_replay"
+                        | "codex_cli"
                         | "chatgpt_codex_desktop"
                         | "claude_desktop"
                 )
@@ -146,7 +147,7 @@ impl Relationships {
         for &i in rows {
             if Dimensions::for_item(&s.by, i) != group
                 || (i.category == crate::activity::model::Category::Mcp) != is_mcp(&s.by)
-                || s.client.as_deref().is_some_and(|c| c != i.client)
+                || s.client.as_deref().is_some_and(|c| !i.matches_client(c))
                 || !crate::history::workspace::matches(s.project.as_deref(), i.workspace.as_ref())
                 || s.historical.is_some_and(|v| v != i.historical)
             {
@@ -251,7 +252,10 @@ impl Bundle {
         if selection.project.as_ref().is_some_and(|p| p != "unknown") {
             selection.project = Some("project-1".into());
         }
-        let extended = selection.project.is_some() || rows.iter().any(|i| i.workspace.is_some());
+        let extended = selection.project.is_some()
+            || rows
+                .iter()
+                .any(|i| i.workspace.is_some() || i.rollout.is_some());
         let b = Self {
             schema_version: if extended { 2 } else { 1 },
             metric_version: 1,

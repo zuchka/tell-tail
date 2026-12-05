@@ -26,6 +26,7 @@ fn alias<K: Ord>(map: &mut BTreeMap<K, u64>, key: K) -> u64 {
 #[derive(Default)]
 struct Names {
     scopes: BTreeMap<String, u64>,
+    turns: BTreeMap<String, u64>,
     projects: BTreeMap<String, u64>,
     sources: BTreeMap<String, u64>,
     generations: BTreeMap<(u64, u64), u64>,
@@ -119,7 +120,23 @@ impl Names {
             revision,
             source,
             fact: Fact {
-                rollout: None,
+                rollout: i.rollout.as_ref().map(|r| {
+                    let mut r = r.clone();
+                    r.tool = self.label(&r.tool);
+                    r.server = r.server.as_deref().map(|s| self.label(s));
+                    r.turn = r
+                        .turn
+                        .map(|t| format!("turn-{}", alias(&mut self.turns, t)));
+                    r.witnesses = r
+                        .witnesses
+                        .into_iter()
+                        .map(|mut w| {
+                            w.file = format!("source-{}", alias(&mut self.sources, w.file));
+                            w
+                        })
+                        .collect();
+                    r
+                }),
                 workspace: i.workspace.as_ref().map(|w| {
                     let mut w = w.clone();
                     w.id = format!("project-{}", alias(&mut self.projects, w.id));
@@ -160,13 +177,35 @@ pub(super) fn alias_ok(s: &str, prefix: &str) -> bool {
 }
 impl Record {
     pub(super) fn extended(&self) -> bool {
-        self.fact.workspace.is_some()
+        self.fact.workspace.is_some() || self.fact.rollout.is_some()
     }
     pub fn item(&self) -> Result<Item> {
         let f = &self.fact;
         let time = |t: i64| (0..=MAX_TIME).contains(&t);
         let label = |s: &str| displayable(s) || alias_ok(s, "~label-");
         let valid = f.occurred.is_none_or(time)
+            && f.rollout.as_ref().is_none_or(|r| {
+                matches!(f.domain, Domain::Tool { replay: false, .. })
+                    && label(&r.tool)
+                    && r.server.as_deref().is_none_or(label)
+                    && r.turn.as_deref().is_none_or(|t| alias_ok(t, "turn-"))
+                    && !r.witnesses.is_empty()
+                    && r.witnesses.len() <= crate::history::rollout::MAX_WITNESSES
+                    && r.witnesses
+                        .iter()
+                        .all(|w| alias_ok(&w.file, "source-") && w.offset < 16 * 1024 * 1024)
+                    && [
+                        r.fields.started_ms,
+                        r.fields.ended_ms,
+                        r.fields.request_ms,
+                        r.fields.output_ms,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .all(time)
+                    && r.fields.duration_ms.is_none_or(|ms| ms <= 86_400_000)
+                    && r.fields.status != Some(crate::tool_trace::model::Phase::Started)
+            })
             && f.workspace.as_ref().is_none_or(|w| {
                 use crate::history::workspace::{valid_alias, valid_branch, valid_revision};
                 alias_ok(&w.id, "project-")
