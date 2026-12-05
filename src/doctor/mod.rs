@@ -1,5 +1,6 @@
 //! Read-only, allowlisted collection diagnostics suitable for support output.
 pub(crate) mod collector;
+mod logs;
 use crate::{history, mcp::time::now_ms};
 use clap::{Parser, ValueEnum};
 use serde::Serialize;
@@ -26,6 +27,9 @@ pub struct Args {
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Capability {
+    Desktop,
+    CodexMcp,
+    ClaudeMcp,
     Service,
     Exporter,
     Collector,
@@ -36,6 +40,9 @@ enum Capability {
 impl Capability {
     fn code(self) -> &'static str {
         match self {
+            Self::Desktop => "desktop.records",
+            Self::CodexMcp => "codex_mcp.records",
+            Self::ClaudeMcp => "claude_mcp.records",
             Self::Service => "managed.service",
             Self::Exporter => "exporter.config",
             Self::Collector => "collector.local",
@@ -250,7 +257,8 @@ pub fn run(args: Args) -> io::Result<i32> {
             trace: args.trace_port,
         })
         .or(managed);
-    collector::inspect(&mut report, target);
+    let web = collector::inspect(&mut report, target);
+    logs::inspect(&mut report, web);
     report.history();
     report.render(&mut io::stdout().lock(), args.json)?;
     Ok(i32::from(

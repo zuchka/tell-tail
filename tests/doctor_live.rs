@@ -24,7 +24,7 @@ impl Drop for Collector {
 impl Collector {
     fn start(home: &Path) -> Self {
         let logs = home.join("PRIVATE_LOGS");
-        fs::create_dir(&logs).unwrap();
+        fs::create_dir_all(&logs).unwrap();
         let key = home.join("PRIVATE_KEY");
         let config = home.join("PRIVATE_FRAGMENT");
         let mut child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
@@ -156,4 +156,48 @@ fn a_listening_receiver_and_an_empty_batch_do_not_verify_a_tool_result() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn stale_files_unsupported_formats_and_live_receipts_remain_distinct() {
+    use std::{io::Write, time::UNIX_EPOCH};
+    let tmp = tempfile::tempdir().unwrap();
+    let logs = tmp.path().join("PRIVATE_LOGS");
+    fs::create_dir(&logs).unwrap();
+    let path = logs.join("PRIVATE_FILE.log");
+    fs::write(
+        &path,
+        "2026-11-19T12:00:00Z info [AppServerConnection] future_event PRIVATE_BODY\n",
+    )
+    .unwrap();
+    fs::File::open(&path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(86400))
+        .unwrap();
+    let server = Collector::start(tmp.path());
+    let until = |expected: &str| {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let (rc, r) = server.doctor("desktop");
+            if check(&r, "desktop.records")["status"] == expected {
+                return (rc, r);
+            }
+            assert!(Instant::now() < deadline, "{r}");
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    };
+    let (rc, stale) = until("degraded");
+    assert_eq!(rc, 1);
+    assert_eq!(check(&stale, "codex.readable")["status"], "quiet");
+    assert_eq!(check(&stale, "claude_mcp.records")["status"], "disabled");
+    assert!(check(&stale, "desktop.records")["observed_at_ms"].is_null());
+    writeln!(
+        fs::OpenOptions::new().append(true).open(&path).unwrap(),
+        "2026-11-19T12:02:00Z info [electron-message-handler] chatgpt_pubsub_transport_opened"
+    )
+    .unwrap();
+    let (rc, live) = until("ok");
+    assert_eq!(rc, 0);
+    assert!(check(&live, "desktop.records")["observed_at_ms"].is_i64());
+    assert_eq!(check(&live, "codex_mcp.records")["status"], "waiting");
 }

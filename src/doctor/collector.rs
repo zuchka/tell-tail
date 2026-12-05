@@ -38,7 +38,7 @@ impl Trace {
     }
 }
 
-pub(super) fn inspect(r: &mut Report, target: Option<Target>) {
+pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
     use Status::*;
     let trace = target
         .and_then(|p| response_json(p.web, "/api/traces/snapshot"))
@@ -80,7 +80,7 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) {
                 action,
             );
         }
-        return;
+        return None;
     };
     if !t.enabled || t.adapter == "normalized_fixture_v1" || t.status == "stopped" {
         let (status, f, a) = if !t.enabled {
@@ -109,7 +109,7 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) {
         ] {
             r.check(code, status, "trace_snapshot", at, f, a);
         }
-        return;
+        return target.map(|p| p.web);
     }
     let socket = target.and_then(|p| p.trace).map(|port| {
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -213,4 +213,5 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) {
         f,
         a,
     );
+    target.map(|p| p.web)
 }
