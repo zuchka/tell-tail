@@ -225,12 +225,12 @@ zero backpressure retries or projection gaps.
 
 | Sample | 0.5.0 | Reliability build |
 | --- | ---: | ---: |
-| Post to observable Activity record, p95 | 112.65 ms | 111.39 ms |
-| Burst drain | 1.17 s | 1.16 s |
-| Maximum sampled collector RSS | 18,080 KiB | 22,048 KiB |
+| Post to observable Activity record, p95 | 112.65 ms | 115.83 ms |
+| Burst drain | 1.17 s | 1.26 s |
+| Maximum sampled collector RSS | 18,080 KiB | 24,496 KiB |
 
-With 1,000 distinct retained tools, the first tool-summary page took 1.64 ms
-p95. The transport summary took 0.54 ms and its first call-evidence page took
-1.33 ms. Each figure uses 40 loopback HTTP reads, including JSON decoding in the
+With 1,000 distinct retained tools, the first tool-summary page took 2.07 ms
+p95. The transport summary took 0.53 ms and its first call-evidence page took
+1.02 ms. Each figure uses 40 loopback HTTP reads, including JSON decoding in the
 benchmark client. These are single-machine measurements. Peak sampled memory
-increased by about 3.9 MiB. These timings end before browser rendering.
+increased by about 6.3 MiB. These timings end before browser rendering.
