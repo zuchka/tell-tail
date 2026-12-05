@@ -1,7 +1,10 @@
 //! Bulk metadata reader. Private response bodies, commands and instructions have no fields here.
 use crate::{mcp::time::timestamp_ms, tool_trace::jsonl};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 mod evidence;
 pub use evidence::{Evidence, MAX_WITNESSES, Witness};
@@ -130,7 +133,7 @@ pub(super) struct Call {
     pub call: Option<String>,
     pub tool: Option<String>,
     pub server: Option<String>,
-    pub cwd: Option<String>,
+    pub cwd: Option<Arc<str>>,
     pub fields: Fields,
     pub witnesses: Vec<(Shape, u64)>,
     pub ambiguous: bool,
@@ -170,7 +173,7 @@ pub(super) struct Rollout {
     pub session: Option<String>,
     pub calls: Vec<Call>,
     pub coverage: Coverage,
-    pub root: Option<String>,
+    pub root: Option<Arc<str>>,
     pub branch: Option<String>,
     pub revision: Option<String>,
     pub checkout_ms: Option<i64>,
@@ -178,14 +181,20 @@ pub(super) struct Rollout {
 pub(super) fn native_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 256
-        && !s.chars().any(char::is_control)
+        && !s.chars().any(|c| c.is_control() || c.is_whitespace())
         && !matches!(
             s.to_ascii_lowercase().as_str(),
-            "unknown" | "unscoped" | "redacted" | "[redacted]" | "****"
+            "unknown"
+                | "unscoped"
+                | "redacted"
+                | "[redacted]"
+                | "****"
+                | "00000000-0000-0000-0000-000000000000"
         )
 }
 fn session_id(s: &str) -> bool {
     s.len() == 36
+        && native_id(s)
         && s.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {
                 b == b'-'
@@ -193,6 +202,10 @@ fn session_id(s: &str) -> bool {
                 b.is_ascii_hexdigit()
             }
         })
+}
+fn recorded_root(path: Option<String>) -> Option<Arc<str>> {
+    path.filter(|s| s.len() <= 4096 && std::path::Path::new(s).is_absolute())
+        .map(Arc::from)
 }
 fn date(t: Option<i64>) -> Option<i64> {
     t.filter(|t| (0..=253402300799999).contains(t))
@@ -228,7 +241,7 @@ impl Rollout {
             },
             session: m.id.filter(|s| session_id(s)),
             calls: Vec::new(),
-            root: m.cwd,
+            root: recorded_root(m.cwd),
             branch: m.git.as_ref().and_then(|g| g.branch.clone()),
             revision: m.git.and_then(|g| g.commit_hash),
             checkout_ms: header.and_then(|h| h.timestamp.and_then(timestamp_ms)),
@@ -276,7 +289,7 @@ impl Rollout {
                 .filter(|s| native_id(s));
             if e.kind == "turn_context" {
                 if let Some(t) = explicit {
-                    roots.insert(t, p.cwd);
+                    roots.insert(t, recorded_root(p.cwd));
                 }
                 continue;
             }
@@ -485,6 +498,10 @@ mod tests {
                 .as_bytes(),
         );
         assert!(r.calls[0].ambiguous);
+        assert!(!session_id("00000000-0000-0000-0000-000000000000"));
+        assert!(!native_id(" "));
+        assert!(recorded_root(Some("relative".into())).is_none());
+        assert!(recorded_root(Some("/".repeat(5000))).is_none());
     }
     #[test]
     fn installed_exec_fixture_collapses_three_shapes_and_ignores_private_bodies() {
