@@ -1,8 +1,8 @@
 #![cfg(feature = "web")]
 use std::{
     fs,
-    io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpStream},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -12,24 +12,24 @@ struct Monitor {
 }
 impl Monitor {
     fn start(dir: &std::path::Path) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
             .args(["desktop", "--source", "codex-desktop", "--log-dir"])
             .arg(dir)
-            .args(["--output", "web", "--web-port", &address.port().to_string()])
+            .args(["--output", "web"])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let m = Self { child, address };
-        let began = Instant::now();
-        while m.request("/api/activity/snapshot", "").is_err() {
-            assert!(began.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        m
+        let address = BufReader::new(child.stderr.take().unwrap())
+            .lines()
+            .map(Result::unwrap)
+            .find_map(|line| {
+                line.split_once("Desktop web http://")
+                    .and_then(|(_, rest)| rest.split_once('/'))
+                    .and_then(|(host, _)| host.parse().ok())
+            })
+            .expect("collector announced its bound ephemeral port");
+        Self { child, address }
     }
     fn request(&self, path: &str, extra: &str) -> std::io::Result<String> {
         let mut socket = TcpStream::connect(self.address)?;
