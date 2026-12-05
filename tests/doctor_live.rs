@@ -298,17 +298,6 @@ fn support_report_matches_golden_without_changing_settings_sources_or_archive() 
     drop(db);
     let c = Collector::start(home);
     c.post(include_bytes!("fixtures/tool-trace/codex-result.pb"));
-    let deadline = Instant::now() + Duration::from_secs(6);
-    loop {
-        let (_, r) = c.doctor("desktop");
-        if check(&r, "tools.result")["status"] == "ok"
-            && check(&r, "desktop.records")["status"] == "quiet"
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(50));
-    }
     let receiver_state = || {
         let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
         let text = agent
@@ -321,7 +310,26 @@ fn support_report_matches_golden_without_changing_settings_sources_or_archive() 
         serde_json::from_str::<Value>(&text).unwrap()
     };
     let original = file_state(home);
-    let receiver = receiver_state();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let receiver = loop {
+        let snapshot = receiver_state();
+        if snapshot["last_result_ms"].is_i64() {
+            break snapshot;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        let (_, r) = c.doctor("desktop");
+        if check(&r, "tools.result")["status"] == "ok"
+            && check(&r, "desktop.records")["status"] == "quiet"
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (rc, mut r) = c.doctor("history");
     assert_eq!(rc, 0);
     let human = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
