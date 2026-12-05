@@ -319,11 +319,11 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
         StatusCode::OK
     }
     .await;
-    if result != StatusCode::OK {
-        if let Ok(mut s) = app.shared.lock() {
-            s.rejected_batches += 1;
-            s.last_rejected_ms = Some(crate::mcp::time::now_ms());
-        }
+    if result != StatusCode::OK
+        && let Ok(mut s) = app.shared.lock()
+    {
+        s.rejected_batches += 1;
+        s.last_rejected_ms = Some(crate::mcp::time::now_ms());
     }
     (
         result,

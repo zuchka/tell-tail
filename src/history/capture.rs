@@ -233,14 +233,14 @@ impl Writer {
             )?;
             *loss = Loss::default();
         }
-        if !batch.is_empty() {
-            if let Err(e) = self.db.commit(Origin::Collector, &self.keys, batch, now) {
-                if !matches!(e, Error::Full) {
-                    return Err(e);
-                }
-                self.db.maintain(now)?;
-                self.db.commit(Origin::Collector, &self.keys, batch, now)?;
+        if !batch.is_empty()
+            && let Err(e) = self.db.commit(Origin::Collector, &self.keys, batch, now)
+        {
+            if !matches!(e, Error::Full) {
+                return Err(e);
             }
+            self.db.maintain(now)?;
+            self.db.commit(Origin::Collector, &self.keys, batch, now)?;
         }
         Ok(())
     }

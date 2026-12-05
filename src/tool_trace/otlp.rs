@@ -223,10 +223,10 @@ fn record(
         match (n, v) {
             (1, Value::Fixed(ns)) if ns > 0 => timestamp = Some((ns / 1_000_000) as i64),
             (6, Value::Bytes(b)) => {
-                if let Some((k, v)) = attribute(b, budget, ATTRS, inspect)? {
-                    if attrs.insert(k, v).is_some() {
-                        return Err(Invalid("malformed_protobuf"));
-                    }
+                if let Some((k, v)) = attribute(b, budget, ATTRS, inspect)?
+                    && attrs.insert(k, v).is_some()
+                {
+                    return Err(Invalid("malformed_protobuf"));
                 }
             }
             (12, Value::Bytes(b)) if b.len() <= 64 => event = std::str::from_utf8(b).ok(),

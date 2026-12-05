@@ -398,32 +398,32 @@ impl Selection {
                 return Ok(());
             }
             let mut change = None;
-            if let Some(o) = row.observation? {
-                if self.matches(o.timestamp_ms) {
-                    // Rebuild the adapter's bounded correlation state while skipping committed writes.
-                    if let Some(c) = store
-                        .accept(o, crate::mcp::time::now_ms(), true)
-                        .map_err(|_| Error::Invalid)?
-                        && end > pos
-                    {
-                        let key = c.history_key.as_ref();
-                        let identity = key.map(|k| k.call.clone()).unwrap_or_else(|| {
-                            keys.digest(
-                                "unmatched-import-v1",
-                                &[
-                                    self.format.name().as_bytes(),
-                                    &input.file_id,
-                                    &end.to_be_bytes(),
-                                    row.fingerprint,
-                                ],
-                            )
-                        });
-                        change = Some(Change::Fact(Box::new(Entry {
-                            identity,
-                            unmatched: key.is_none(),
-                            fact: Fact::call(&c, replay, key, &keys),
-                        })));
-                    }
+            if let Some(o) = row.observation?
+                && self.matches(o.timestamp_ms)
+            {
+                // Rebuild the adapter's bounded correlation state while skipping committed writes.
+                if let Some(c) = store
+                    .accept(o, crate::mcp::time::now_ms(), true)
+                    .map_err(|_| Error::Invalid)?
+                    && end > pos
+                {
+                    let key = c.history_key.as_ref();
+                    let identity = key.map(|k| k.call.clone()).unwrap_or_else(|| {
+                        keys.digest(
+                            "unmatched-import-v1",
+                            &[
+                                self.format.name().as_bytes(),
+                                &input.file_id,
+                                &end.to_be_bytes(),
+                                row.fingerprint,
+                            ],
+                        )
+                    });
+                    change = Some(Change::Fact(Box::new(Entry {
+                        identity,
+                        unmatched: key.is_none(),
+                        fact: Fact::call(&c, replay, key, &keys),
+                    })));
                 }
             }
             if end <= pos {

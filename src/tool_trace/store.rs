@@ -284,10 +284,10 @@ impl Store {
         if let Some(key) = delivery {
             self.delivery_order.push_back(key.clone());
             self.deliveries.insert(key, signature);
-            if self.delivery_order.len() > MAX_DEDUP {
-                if let Some(old) = self.delivery_order.pop_front() {
-                    self.deliveries.remove(&old);
-                }
+            if self.delivery_order.len() > MAX_DEDUP
+                && let Some(old) = self.delivery_order.pop_front()
+            {
+                self.deliveries.remove(&old);
             }
         }
         let tracked = self.calls.get_mut(&id).expect("inserted or retained call");
