@@ -238,11 +238,11 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let s = match app.shared.lock() {
-        Ok(s) => s,
+    let item = match app.shared.lock() {
+        Ok(s) => watermark(&s, &p).and_then(|at| s.detail(id, at)),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    match watermark(&s, &p).and_then(|at| s.detail(id, at)) {
+    match item {
         Ok(item) if p.contains_key("input") => {
             super::trace::private_input(&req, item.inspection.as_deref())
         }
