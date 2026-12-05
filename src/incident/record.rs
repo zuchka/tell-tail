@@ -199,7 +199,6 @@ impl Record {
                         && method
                             .as_deref()
                             .is_none_or(|s| fact::saved_method(s).is_some())
-                        && edges.len() <= 16
                         && edges.iter().all(|e| {
                             e.key.is_empty()
                                 && alias_ok(&e.source, "source-")

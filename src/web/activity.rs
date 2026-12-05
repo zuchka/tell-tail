@@ -235,7 +235,7 @@ async fn problems(State(app): State<App>, req: Request) -> Response {
 async fn sources(State(app): State<App>, req: Request) -> Response {
     read(&app, &req, Query::Sources)
 }
-fn record_detail(item: &crate::activity::model::Item) -> Response {
+fn record_detail(item: &crate::activity::model::Item, limit: usize) -> Response {
     #[derive(serde::Serialize)]
     struct Detail<'a> {
         #[serde(flatten)]
@@ -248,7 +248,7 @@ fn record_detail(item: &crate::activity::model::Item) -> Response {
             item,
             reliability_verdict: crate::activity::reliability::tool_verdict(item),
         },
-        16 * 1024,
+        limit,
     )
 }
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
@@ -280,7 +280,7 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
         Ok(item) if p.contains_key("input") => {
             super::trace::private_input(&req, item.inspection.as_deref())
         }
-        Ok(item) => record_detail(&item),
+        Ok(item) => record_detail(&item, 16 * 1024),
         Err(e) => reliability::error_response(e),
     }
 }

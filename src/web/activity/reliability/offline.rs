@@ -76,7 +76,7 @@ async fn record(State(s): State<Arc<Snapshot>>, Path(id): Path<u64>, req: Reques
         return StatusCode::BAD_REQUEST.into_response();
     }
     match s.items.iter().find(|i| i.id == id) {
-        Some(i) => super::super::record_detail(i),
+        Some(i) => super::super::record_detail(i, 2 * crate::incident::MAX_BYTES),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
