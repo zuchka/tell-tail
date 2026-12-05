@@ -52,6 +52,17 @@ impl<'a> Filter<'a> {
             client,
         })
     }
+    pub(super) fn incident(&self, dataset: &str) -> crate::incident::Selection {
+        crate::incident::Selection {
+            by: self.by.into(),
+            clock: self.clock.into(),
+            since: self.bounds.map(|b| b.0),
+            until: self.bounds.map(|b| b.1),
+            client: self.client.map(str::to_owned),
+            historical: self.historical,
+            dataset: dataset.into(),
+        }
+    }
     pub(super) fn base(&self, epoch: &str, at: u64) -> String {
         let mut q = format!(
             "epoch={epoch}&as_of={at}&by={}&clock={}",

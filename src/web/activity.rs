@@ -438,6 +438,14 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route("/api/activity/snapshot", get(snapshot))
+        .route(
+            "/api/activity/reliability/preview",
+            get(reliability::preview),
+        )
+        .route(
+            "/api/activity/reliability/download",
+            get(reliability::download),
+        )
         .route("/api/activity/reliability", get(reliability::summary))
         .route(
             "/api/activity/reliability/evidence",

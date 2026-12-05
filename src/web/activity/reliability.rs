@@ -171,6 +171,7 @@ fn evidence(
     let timeline;
     let ids = match metric {
         "investigation" => {
+            metadata["preview_href"] = format!("{BASE}/preview?{}&group={id}", links.base).into();
             let h = m.highlights(&g.selected, f.clock == "receipt");
             let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id),"at_ms":index[&id].gap_observed_ms});
             metadata["highlights"] = json!({"first_failure":h.first_failure.map(record),"undated_failure":h.undated_failure.map(record),
@@ -249,6 +250,7 @@ pub(super) fn saved_item(p: &Params, id: u64) -> Result<Item, &'static str> {
 }
 pub(super) fn error_response(e: &'static str) -> Response {
     match e {
+        crate::incident::TOO_LARGE => (StatusCode::PAYLOAD_TOO_LARGE, e).into_response(),
         "History reader busy" => (StatusCode::SERVICE_UNAVAILABLE, e).into_response(),
         "Collector unavailable" | "History storage error" => {
             (StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
@@ -256,20 +258,89 @@ pub(super) fn error_response(e: &'static str) -> Response {
         _ => failure(e),
     }
 }
-fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> {
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Summary,
+    Evidence,
+    Preview,
+    Download,
+}
+impl Mode {
+    fn exports(self) -> bool {
+        matches!(self, Self::Preview | Self::Download)
+    }
+}
+fn export(
+    mode: Mode,
+    f: &Filter,
+    p: &Params,
+    groups: &BTreeMap<Dimensions, Cohort>,
+    items: &[Item],
+    coverage: &Value,
+    links: &Links,
+) -> Result<Response, &'static str> {
+    use crate::incident::{Bundle, Coverage};
+    let id = integer(p, "group")?;
+    let g = groups
+        .values()
+        .find(|g| g.id == id)
+        .ok_or("Unknown reliability group")?;
+    let ids = g
+        .selected
+        .iter()
+        .map(|i| i.id)
+        .chain(g.undated.iter().copied())
+        .collect::<std::collections::BTreeSet<_>>();
+    if ids.len() > crate::incident::record::MAX_ROWS {
+        return Err(crate::incident::TOO_LARGE);
+    }
+    let rows = items
+        .iter()
+        .filter(|i| ids.contains(&i.id))
+        .collect::<Vec<_>>();
+    let selection = f.incident(p.get("dataset").map_or("live", String::as_str));
+    let b = Bundle::build(selection, Coverage::from_frame(coverage)?, &rows)?;
+    let bytes = b.encode()?;
+    if mode == Mode::Download {
+        use axum::http::header;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"tell-tail-incident.json\"",
+                ),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    let times = rows.iter().filter_map(|i| i.occurred_ms);
+    Ok(json(
+        &json!({"selection":b.selection,"source":rows[0].client,"adapter":rows[0].adapter,
+        "first_ms":times.clone().min(),"last_ms":times.max(),"records":rows.len(),"bytes":bytes.len(),
+        "download_href":format!("{BASE}/download?{}&group={id}",links.base)}),
+        8192,
+    ))
+}
+fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str> {
+    let drill = mode == Mode::Evidence;
     let cursor = p.remove("cursor");
     let pinned = p.contains_key("epoch") && p.contains_key("as_of");
     if p.contains_key("epoch") != p.contains_key("as_of")
-        || ((cursor.is_some() || drill) && !pinned)
+        || ((cursor.is_some() || mode != Mode::Summary) && !pinned)
     {
         return Err("Expected a pinned collector epoch and watermark");
     }
-    if !drill
+    if mode == Mode::Summary
         && ["metric", "group", "issue"]
             .iter()
             .any(|k| p.contains_key(*k))
     {
         return Err("Unexpected summary filter");
+    }
+    if mode.exports() && (cursor.is_some() || p.contains_key("metric") || p.contains_key("issue")) {
+        return Err("Unexpected incident export filter");
     }
     let f = Filter::parse(&p, pinned)?;
     let (epoch, at, items, coverage, archive_keys, extension) = if p.contains_key("dataset") {
@@ -311,6 +382,10 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         base: f.base(&epoch, at) + &extension,
         pin: format!("epoch={epoch}&as_of={at}{extension}"),
     };
+    let groups = cohorts(&f, &items);
+    if mode.exports() {
+        return export(mode, &f, &p, &groups, &items, &coverage, &links);
+    }
     let mut href = format!(
         "{BASE}{}?{}",
         if drill { "/evidence" } else { "" },
@@ -356,7 +431,6 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         }
         None => 0,
     };
-    let groups = cohorts(&f, &items);
     let index = items.iter().map(|i| (i.id, i)).collect();
     let (total, rows, mut metadata) = if drill {
         evidence(&f, &p, &groups, &links, &index, offset)?
@@ -390,39 +464,47 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         None
     };
     let current = cursor.map_or_else(|| href.clone(), |c| format!("{href}&cursor={c}"));
-    Ok(
-        json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
+    Ok(json(
+        &json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
         "total":total,"offset":offset,"rows":rows,"next_href":next,"selection":metadata,
         "coverage":coverage}),
-    )
+        64 * 1024,
+    ))
 }
 
-async fn read(app: App, req: Request, drill: bool) -> Response {
+async fn read(app: App, req: Request, mode: Mode) -> Response {
     let p = match super::super::trace::query(&req, PARAMS) {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let response = if p.contains_key("dataset") {
+    let response = if mode.exports() || p.contains_key("dataset") {
         let Ok(slot) = app.archive_readers.clone().try_acquire_owned() else {
             return error_response("History reader busy");
         };
         tokio::task::spawn_blocking(move || {
             let _slot = slot;
-            result(&app, p, drill)
+            result(&app, p, mode)
         })
         .await
         .unwrap_or(Err("History storage error"))
     } else {
-        result(&app, p, drill)
+        result(&app, p, mode)
     };
     match response {
-        Ok(v) => json(&v, 64 * 1024),
+        Ok(v) => v,
         Err(e) => error_response(e),
     }
 }
 pub(super) async fn summary(State(app): State<App>, req: Request) -> Response {
-    read(app, req, false).await
+    read(app, req, Mode::Summary).await
 }
 pub(super) async fn members(State(app): State<App>, req: Request) -> Response {
-    read(app, req, true).await
+    read(app, req, Mode::Evidence).await
+}
+
+pub(super) async fn preview(State(app): State<App>, req: Request) -> Response {
+    read(app, req, Mode::Preview).await
+}
+pub(super) async fn download(State(app): State<App>, req: Request) -> Response {
+    read(app, req, Mode::Download).await
 }
