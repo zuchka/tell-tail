@@ -16,6 +16,23 @@ lock the stream to the first format it encounters. Severity words inside a
 message never determine severity. Unknown records still count toward throughput
 and ratio denominators. Coverage is recognition, not application health.
 
+## Linux system journal
+
+`tell-tail desktop` selects journal JSON on Linux. For a saved journal export,
+use `tell-tail capture.ndjson --format journal --once`. Each JSON entry counts
+once. Its top-level `PRIORITY` string supplies the severity.
+
+| PRIORITY | Tell-Tail severity |
+| --- | --- |
+| 0, 1, 2 | fatal |
+| 3 | error |
+| 4 | warn |
+| 5, 6 | info |
+| 7 | debug |
+
+Missing or unsupported priorities count as unknown. Malformed JSON and duplicate
+priority fields also count as parse failures.
+
 ## JSON fields
 
 Without `--level-field`, JSON objects recognize these exact top-level keys:
