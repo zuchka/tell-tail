@@ -387,12 +387,9 @@ impl Fact {
                 }
             }
         }
-        i.occurred_ms = self.occurred.or_else(|| {
-            self.rollout.as_ref().and_then(|r| {
-                let f = &r.fields;
-                f.request_ms.or(f.started_ms).or(f.ended_ms).or(f.output_ms)
-            })
-        });
+        i.occurred_ms = self
+            .occurred
+            .or_else(|| self.rollout.as_ref().and_then(|r| r.fields.occurred()));
         i.id = id;
         i.ordinal = id;
         i.revision = revision;

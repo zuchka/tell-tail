@@ -200,6 +200,7 @@ impl Record {
                         r.fields.ended_ms,
                         r.fields.request_ms,
                         r.fields.output_ms,
+                        r.fields.result_ms,
                     ]
                     .into_iter()
                     .flatten()

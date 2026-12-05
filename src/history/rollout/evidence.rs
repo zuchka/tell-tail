@@ -61,6 +61,7 @@ impl Evidence {
         merge!(
             request_ms,
             output_ms,
+            result_ms,
             started_ms,
             ended_ms,
             duration_ms,
@@ -71,7 +72,7 @@ impl Evidence {
     pub(in crate::history) fn domain(&self, correlated: bool) -> Domain {
         let f = &self.fields;
         let start = f.started_ms.or(f.request_ms);
-        let end = f.ended_ms.or(f.output_ms);
+        let end = f.ended_ms.or(f.result_ms).or(f.output_ms);
         let saw = |s| self.witnesses.iter().any(|w| w.shape == s);
         let end_seen = saw(Shape::Result) || saw(Shape::Output);
         let phase = f.status.or(end_seen.then_some(Phase::Completed));
@@ -149,8 +150,7 @@ impl Evidence {
 }
 impl Call {
     pub(in crate::history) fn occurred(&self) -> Option<i64> {
-        let f = &self.fields;
-        f.request_ms.or(f.started_ms).or(f.ended_ms).or(f.output_ms)
+        self.fields.occurred()
     }
     pub(in crate::history) fn entry(
         &self,
@@ -254,12 +254,7 @@ impl Fact {
                     }
                 );
                 self.domain = e.domain(correlated);
-                self.occurred = e
-                    .fields
-                    .request_ms
-                    .or(e.fields.started_ms)
-                    .or(e.fields.ended_ms)
-                    .or(e.fields.output_ms);
+                self.occurred = e.fields.occurred();
                 self.received = old.received;
             } else {
                 e.exporter = true;

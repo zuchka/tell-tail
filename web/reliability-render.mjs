@@ -180,7 +180,7 @@ export function record(target,r) {
     target.append(el('h3','','Codex CLI rollout evidence'));
     const facts=el('dl');target.append(facts);
     for(const [k,v] of Object.entries({'Adapter':'codex-rollout-v1','Sources':native.exporter?'CLI rollout and Codex exporter':'CLI rollout',
-      'Recorded tool':native.tool,'Turn reference':native.turn,'Request time':stamp(f.request_ms),'Output time':stamp(f.output_ms),
+      'Recorded tool':native.tool,'Turn reference':native.turn,'Request time':stamp(f.request_ms),'Result record time':stamp(f.result_ms),'Output time':stamp(f.output_ms),
       'Native start':stamp(f.started_ms),'Native completion':stamp(f.ended_ms),'Native status':f.status,
       'Reported duration (ms)':f.duration_ms,'Native process exit':f.exit_code}))field(facts,k,v);
     const body=table(target,['Record shape','Source reference','Byte offset']);

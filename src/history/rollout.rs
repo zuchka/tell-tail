@@ -121,11 +121,22 @@ pub enum Shape {
 pub struct Fields {
     pub request_ms: Option<i64>,
     pub output_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_ms: Option<i64>,
     pub started_ms: Option<i64>,
     pub ended_ms: Option<i64>,
     pub duration_ms: Option<u64>,
     pub exit_code: Option<i32>,
     pub status: Option<crate::tool_trace::model::Phase>,
+}
+impl Fields {
+    pub(in crate::history) fn occurred(&self) -> Option<i64> {
+        self.request_ms
+            .or(self.started_ms)
+            .or(self.ended_ms)
+            .or(self.result_ms)
+            .or(self.output_ms)
+    }
 }
 #[derive(Default)]
 pub(super) struct Call {
@@ -413,6 +424,7 @@ impl Rollout {
                     use crate::tool_trace::model::Phase;
                     let i = item.unwrap();
                     c.server = i.server;
+                    set(&mut c.fields.result_ms, at, &mut c.conflict);
                     set(
                         &mut c.fields.started_ms,
                         date(p.started_at_ms),
@@ -420,7 +432,7 @@ impl Rollout {
                     );
                     set(
                         &mut c.fields.ended_ms,
-                        date(p.completed_at_ms).or(at),
+                        date(p.completed_at_ms),
                         &mut c.conflict,
                     );
                     set(&mut c.fields.exit_code, i.exit_code, &mut c.conflict);
@@ -514,6 +526,11 @@ mod tests {
         assert_eq!(c.witnesses.len(), 3);
         assert_eq!(c.fields.exit_code, Some(0));
         assert_eq!(c.fields.duration_ms, Some(0));
+        let fixture = include_str!("../../tests/fixtures/codex-rollout/exec-0.171.jsonl");
+        let without_completion = fixture.replace(",\"completed_at_ms\":1796453036773", "");
+        let missing = Rollout::read(without_completion.as_bytes());
+        assert_eq!(missing.calls[0].fields.ended_ms, None);
+        assert!(missing.calls[0].fields.result_ms.is_some());
         assert!(!c.ambiguous);
         assert_eq!(r.coverage.malformed.len(), 0);
         assert_eq!(r.coverage.interrupted_turns.len(), 0);

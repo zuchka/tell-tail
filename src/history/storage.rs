@@ -104,12 +104,7 @@ fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
         native.exporter = false;
         let old = Fact {
             received: native.received_ms,
-            occurred: native
-                .fields
-                .request_ms
-                .or(native.fields.started_ms)
-                .or(native.fields.ended_ms)
-                .or(native.fields.output_ms),
+            occurred: native.fields.occurred(),
             domain: native.domain(false),
             rollout: Some(native),
             historical: true,
