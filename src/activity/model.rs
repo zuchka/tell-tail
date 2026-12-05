@@ -31,10 +31,32 @@ pub enum Severity {
     Error,
 }
 
+/// References the accepted domain record using only collector-local identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "domain", rename_all = "snake_case")]
+pub enum Facts {
+    Tool {
+        #[serde(serialize_with = "crate::tool_trace::model::decimal")]
+        call_id: u64,
+        correlated: bool,
+        status: crate::tool_trace::model::Status,
+        terminal_phase: Option<crate::tool_trace::model::Phase>,
+    },
+    Mcp {
+        #[serde(serialize_with = "crate::tool_trace::model::decimal")]
+        event_id: u64,
+        kind: crate::mcp::model::Kind,
+        phase: &'static str,
+        reason: Option<crate::mcp::model::Reason>,
+    },
+}
+
 /// All fields are sanitized before entering this type. There is deliberately no
 /// generic attributes map, raw body, URL, path, or native conversation identifier.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<Facts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace_call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,6 +112,7 @@ pub struct Evidence {
 impl Item {
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {
+            facts: None,
             inspection: None,
             trace_call_id: None,
             id: 0,

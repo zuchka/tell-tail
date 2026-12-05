@@ -36,6 +36,7 @@ impl Tracked {
                 server: observation.server.clone(),
                 plugin: observation.plugin.clone(),
                 status: Status::Running,
+                terminal_phase: None,
                 started_ms: None,
                 completed_ms: None,
                 received_ms,
@@ -79,6 +80,7 @@ impl Tracked {
                 c.status = Status::Conflict;
             } else {
                 self.terminal = Some(t);
+                c.terminal_phase = Some(o.phase);
                 c.completion_observed = true;
                 c.completed_ms = o.timestamp_ms;
                 c.execution_success = o.execution_success;

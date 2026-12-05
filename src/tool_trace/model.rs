@@ -134,6 +134,8 @@ pub struct Call {
     pub server: Option<String>,
     pub plugin: Option<String>,
     pub status: Status,
+    #[serde(skip)]
+    pub terminal_phase: Option<Phase>,
     pub started_ms: Option<i64>,
     pub completed_ms: Option<i64>,
     pub received_ms: i64,

@@ -1,5 +1,5 @@
 //! Domain projections preserve qualified outcomes and opaque domain-local scope.
-use super::model::{Category, Evidence, Item, Severity};
+use super::model::{Category, Evidence, Facts, Item, Severity};
 use crate::{
     mcp::model::{Event, Host, Kind},
     tool_trace::model::{Call, DurationBasis, Status},
@@ -7,6 +7,12 @@ use crate::{
 
 pub fn mcp(event: &Event) -> Item {
     let mut item = Item::observation(Category::Mcp, "mcp_observation", "MCP observation");
+    item.facts = Some(Facts::Mcp {
+        event_id: event.id,
+        kind: event.kind,
+        phase: event.kind.phase(),
+        reason: event.reason,
+    });
     item.summary = event.summary.clone();
     item.subject = event.server.clone();
     item.server = Some(event.server.clone());
@@ -72,6 +78,12 @@ pub fn mcp(event: &Event) -> Item {
 
 pub fn call(call: &Call) -> Item {
     let mut item = Item::observation(Category::Tools, "tool_call", "Tool call");
+    item.facts = Some(Facts::Tool {
+        call_id: call.id,
+        correlated: call.correlated,
+        status: call.status,
+        terminal_phase: call.terminal_phase,
+    });
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
     item.client = "codex_exporter";
@@ -146,6 +158,15 @@ mod tests {
             .unwrap();
         let item = super::call(&call);
         assert_eq!(item.outcome, "completed");
+        assert!(matches!(
+            item.facts,
+            Some(super::Facts::Tool {
+                correlated: true,
+                terminal_phase: Some(crate::tool_trace::model::Phase::Completed),
+                ..
+            })
+        ));
+        assert!(item.trace_call_id.is_none());
         assert!(!item.start_observed);
         assert_eq!(item.scope, "unlinked_execution");
         assert!(!serde_json::to_string(&item).unwrap().contains("PRIVATE"));
