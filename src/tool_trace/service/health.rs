@@ -35,10 +35,14 @@ fn inspect_paths(
     use Status::{Broken, Disabled, Ok as Healthy, Unsupported};
     let now = Some(r.checked_at_ms());
     let metadata = read_optional(&p.root.join("install.json"))?;
-    let definition = read_optional(&p.plist)?;
-    let config = read_optional(&p.config)?.unwrap_or_default();
+    let definition = read_optional(&p.plist);
+    let config = read_optional(&p.config).map(Option::unwrap_or_default);
+    let has_exporter = config
+        .as_ref()
+        .ok()
+        .and_then(|s| setup_config::has_otel(s).ok());
     let Some(metadata) = metadata else {
-        let orphan = definition.is_some() || p.root.join("otel.toml").try_exists()?;
+        let orphan = !matches!(definition, Ok(None)) || p.root.join("otel.toml").try_exists()?;
         let status = if orphan { Broken } else { Disabled };
         let find = if orphan {
             "Managed setup files exist without an installation manifest."
@@ -59,17 +63,17 @@ fn inspect_paths(
             act,
         );
         r.check("managed.service", status, "launch_agent", None, find, act);
-        let (state, f, a) = match setup_config::has_otel(&config) {
-            Ok(true) => (
+        let (state, f, a) = match has_exporter {
+            Some(true) => (
                 Unsupported,
                 "The client has an exporter outside managed ownership.",
                 "Inspect that exporter in its owning configuration.",
             ),
-            Ok(false) => (status, find, act),
-            Err(_) => (
+            Some(false) => (status, find, act),
+            None => (
                 Broken,
-                "The client configuration is unreadable as TOML.",
-                "Check the client TOML syntax.",
+                "The client configuration could not be read as TOML.",
+                "Check access to the client configuration and its TOML syntax.",
             ),
         };
         r.check("exporter.config", state, "owned_exporter", now, f, a);
@@ -81,11 +85,12 @@ fn inspect_paths(
     }
     let is_loaded = loaded();
     let same_home = install.config == p.config;
-    let intentionally_off = definition.is_none()
+    let intentionally_off = matches!(definition, Ok(None))
         && matches!(is_loaded, Ok(false))
         && same_home
-        && matches!(setup_config::has_otel(&config), Ok(false));
-    let definition_matches = definition.as_deref() == Some(&plist(&p.root, &install, &p.label));
+        && has_exporter == Some(false);
+    let definition_matches =
+        definition.ok().flatten().as_deref() == Some(&plist(&p.root, &install, &p.label));
     let bin = fs::symlink_metadata(p.root.join("tell-tail"))
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     r.check(
@@ -144,7 +149,7 @@ fn inspect_paths(
             "The managed exporter belongs to a different Codex configuration.",
             "Inspect it using the Codex home that owns this installation.",
         )
-    } else if exporter_matches(p, &install, &config) {
+    } else if config.is_ok_and(|v| exporter_matches(p, &install, &v)) {
         (
             Healthy,
             "The client exporter matches the managed fragment, port and credential.",
@@ -236,6 +241,11 @@ mod tests {
             (target.is_some(), results)
         };
         assert_eq!(run(true).1, ["ok", "ok", "ok"]);
+        fs::remove_file(&p.config).unwrap();
+        fs::create_dir(&p.config).unwrap();
+        assert!(run(true).0);
+        assert_eq!(run(true).1, ["ok", "ok", "broken"]);
+        fs::remove_dir(&p.config).unwrap();
         fs::write(&p.config, "[otel]\nlog_user_prompt=true\n").unwrap();
         assert_eq!(run(true).1, ["ok", "ok", "broken"]);
         assert!(!run(false).0);
