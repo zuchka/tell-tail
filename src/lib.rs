@@ -52,3 +52,6 @@ pub mod history;
 pub mod doctor;
 
 mod loopback;
+
+#[cfg(feature = "web")]
+pub mod incident;

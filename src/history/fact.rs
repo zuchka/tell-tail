@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "web", test))]
 use std::sync::Arc;
 
-fn label(s: &str) -> Option<String> {
+pub(crate) fn label(s: &str) -> Option<String> {
     (!s.is_empty()
         && s.len() <= 128
         && !s.split('.').any(|part| {
@@ -149,13 +149,13 @@ pub(crate) enum Domain {
         edges: Vec<Edge>,
     },
 }
-fn saved_level(value: &str) -> &'static str {
+pub(crate) fn saved_level(value: &str) -> &'static str {
     ["info", "warning", "error", "debug", "unknown"]
         .into_iter()
         .find(|s| *s == value)
         .unwrap_or("unknown")
 }
-fn saved_method(value: &str) -> Option<&'static str> {
+pub(crate) fn saved_method(value: &str) -> Option<&'static str> {
     [
         "initialize",
         "notifications/initialized",
