@@ -1,6 +1,6 @@
 # Validating coverage, history, freshness, and onboarding
 
-This guide covers the dashboard, parser, and built-in demo features in 0.3.0. It complements the [broader validation commands](TESTING-0.2.md), which
+This guide covers the log dashboard, parser and built-in demo, plus AI Activity and reliability investigations in this checkout. It complements the [broader validation commands](TESTING-0.2.md), which
 cover packaging, fuzzing, performance, and extended campaigns. Run commands from
 the repository root unless specified otherwise. The repository pins Rust 1.88.0;
 browser development checks require Node 22+, npm, and Chromium. The installed
@@ -211,12 +211,25 @@ tests cover a percentile witness on a later page, a scoped ready witness, a
 late mirror, frozen revisions, browser Back and expiry during intake.
 
 ```sh
-cargo test --locked --test activity_web
+cargo test --locked --test activity_web --test history --test doctor --test doctor_live
 cargo build --locked
-node --test browser-tests/reliability.test.mjs browser-tests/activity.test.mjs browser-tests/tool-trace.test.mjs
+node --test browser-tests/reliability.test.mjs browser-tests/history.test.mjs browser-tests/incident.test.mjs
+node --test browser-tests/activity.test.mjs browser-tests/tool-trace.test.mjs
 cargo build --release --locked
 python3 scripts/activity_benchmark.py --binary target/release/tell-tail --output /tmp/tell-tail-activity.json --reliability
 ```
+
+| Check | Evidence compared |
+| --- | --- |
+| [Saved history and workspace filters](../browser-tests/history.test.mjs) | A 125-call rollout has 18 nonzero exits. Adding a matching live result preserves all 125 IDs. The test opens paged members, percentiles and individual source offsets, then compares the reopened incident with the original selection. |
+| [CLI preview](../tests/history.rs) | Preview counts resolve to exact byte offsets, including 101 malformed records across two pages. A changed file invalidates the old cursor. |
+| [Offline incidents](../browser-tests/incident.test.mjs) | The same selectors resolve frozen and reopened membership, ranks, highlights and recovery witnesses. Expired and oversized selections return explicit errors. |
+| [Read-only doctor](../tests/doctor_live.rs) | Local collector fixtures distinguish socket health from actual result receipt. The checks compare files and receiver state before and after doctor runs. |
+
+The [sanitized rollout fixture](../tests/fixtures/codex-rollout/exec-0.171.jsonl)
+records the request, structured shell result and output shapes verified with
+`codex exec 0.171.0-alpha.13.2`. It is suitable for local previews with
+`history import --format codex-rollout`.
 
 A December 4, 2026 local release-build comparison used the same 4,800 tool
 results, 1,200 steady log records and 10,000-record burst on the baseline and

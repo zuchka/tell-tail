@@ -2,6 +2,10 @@
 
 **December 4, 2026 · Release comparison · agento11y 0.58.0 and Tell-Tail 0.5.0**
 
+This comparison describes the released binaries tested on December 4. The
+[implementation summary](PLAN-RELIABILITY-ANALYTICS.md) tracks the five
+Tell-Tail milestones implemented since that comparison.
+
 Grafana has the better answer to **“What did my coding agents do this week, in which repositories, and at what cost?”** It can reconstruct sessions across hosts, search their contents, attach usage to projects, and intervene before supported tool calls run. Tell-Tail loses that comparison today. A developer looking for yesterday's conversation or a month of spend has a concrete reason to install Grafana's CLI. [Grafana release][g-release] · [Coding agent guide][g-guide]
 
 Tell-Tail has the better answer to **“My agent can't use a tool right now. Where did the failure occur, what evidence links it to this execution, and did it recover?”** A desktop client can fail to authenticate to an MCP server before the model ever gets a callable tool. Tell-Tail can already show that failure, distinguish another execution's success from recovery, and let the operator inspect application logs in the same collector. That advantage extends to people who want this diagnosis without keeping an extra copy of their conversations. It is narrower than “agent observability” and easier to demonstrate. [Tell-Tail release][t-release] · [MCP diagnostics][t-mcp] · [Workspace contract][t-work]
