@@ -189,7 +189,15 @@ impl Fact {
         };
         Self {
             rollout: None,
-            workspace: c.workspace.clone(),
+            workspace: c
+                .workspace
+                .as_ref()
+                .filter(|w| {
+                    keys.workspaces
+                        .values()
+                        .any(|(registered, _)| registered == &w.id)
+                })
+                .cloned(),
             occurred: c.started_ms.or(c.completed_ms),
             received: c.received_ms,
             historical: c.historical,
@@ -441,6 +449,13 @@ mod tests {
             Fact::call(&private_call, true, call.history_key.as_ref(), &keys)
                 .item(1, 1)
                 .subject
+        );
+        db.purge().unwrap();
+        db.enable(7, 100).unwrap();
+        assert!(
+            Fact::call(&call, true, None, &db.keys().unwrap())
+                .workspace
+                .is_none()
         );
         assert!(label("/private/path").is_none());
         assert!(label("foo.sk-private").is_none());

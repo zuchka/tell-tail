@@ -99,7 +99,7 @@ impl Db {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if tx.execute("DELETE FROM workspaces WHERE path=?", [path])? > 0
             && tx.execute(
-                "UPDATE state SET session=session+1 WHERE enabled AND generation=? AND session=?",
+                "UPDATE state SET active=NULL,session=session+1 WHERE enabled AND generation=? AND session=?",
                 params![keys.generation, keys.session],
             )? != 1
         {
@@ -122,15 +122,21 @@ impl Db {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let prior: Option<String> = tx
+        let registration: Option<(String, String)> = tx
             .query_row(
-                "SELECT project FROM workspaces WHERE path=?",
+                "SELECT project,alias FROM workspaces WHERE path=?",
                 [&path],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        let prior = registration.as_ref().map(|(id, _)| id.clone());
         if same_as.is_some_and(|id| !valid_id(id) || prior.as_deref().is_some_and(|p| p != id)) {
             return Err(Error::Invalid);
+        }
+        if let Some((id, current)) = registration
+            && current == alias
+        {
+            return Ok(id);
         }
         let id = if let Some(id) = same_as {
             if !tx.query_row(
@@ -154,7 +160,7 @@ impl Db {
             return Err(Error::Full);
         }
         let ok = tx.execute(
-            "UPDATE state SET session=session+1 WHERE enabled AND generation=? AND session=?",
+            "UPDATE state SET active=NULL,session=session+1 WHERE enabled AND generation=? AND session=?",
             params![keys.generation, keys.session],
         )?;
         if ok != 1 {
@@ -183,6 +189,9 @@ mod tests {
         let renamed = Path::new("/PRIVATE_C/worktree");
         assert!(db.keys().unwrap().workspace(old, None, None).is_none());
         let a = db.register(old, "backend", None).unwrap();
+        let session = db.keys().unwrap().session;
+        assert_eq!(db.register(old, "backend", None).unwrap(), a);
+        assert_eq!(db.keys().unwrap().session, session);
         let b = db.register(other, "backend", None).unwrap();
         assert_ne!(a, b);
         assert!(db.keys().unwrap().workspace(renamed, None, None).is_none());
