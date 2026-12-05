@@ -10,6 +10,13 @@ Rust toolchain, or remote account is needed on the user's machine. If the
 executable is missing or incompatible, report an incomplete/wrong-platform
 package rather than downloading and executing an unverified replacement.
 
+When someone asks for the tool activity panel beside a chat, use the plugin's
+`open_tool_activity` tool. Users can also open **Tell-Tail** from the local
+chat's side-panel tab picker. The view refreshes across local Codex chats. If
+this host has not yet loaded the plugin, offer the existing local dashboard in
+the in-app browser and identify it as the browser view. If the panel reports
+Offline, check tracing status and explain the normal setup below.
+
 When someone asks to open their Codex logs, run `tracing status`. Open the
 reported dashboard if the collector is healthy. Otherwise start the packaged
 executable with `desktop --open` in a background session and keep the session

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tell-tail",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Inspect local desktop logs and trace Codex tool results on Apple Silicon Macs.",
   "author": { "name": "Matt Abrams", "url": "https://tell-tail.dev/" },
   "license": "MIT",
@@ -12,8 +12,8 @@
       "onboardingSkill": "./skills/tell-tail/SKILL.md",
       "interface": {
         "displayName": "Tell-Tail",
-        "shortDescription": "Inspect local AI activity",
-        "longDescription": "See which Codex tools ran, how long they took, and which reported failures. Tell-Tail runs on Apple Silicon Macs. After installing, ask to open your Codex logs for a live local dashboard of supported desktop events and MCP connections. For ongoing tool-call tracing, run setup once and restart Codex. Setup configures a local exporter and a service that starts at login. Ask Tell-Tail to uninstall the collector before removing the plugin. Default tracing retains diagnostic metadata in memory. Optional call inspection can show submitted commands, the matching local chat request, and failure excerpts. Application logs you add can show excerpts of the original errors.",
+        "shortDescription": "See tool activity beside a Codex chat",
+        "longDescription": "Open Tell-Tail beside a local Codex chat to see recent desktop tool results, duration, and reported outcome. Tell-Tail runs on Apple Silicon Macs. After installing, ask to open your Codex logs for a live local dashboard of supported desktop events and MCP connections. For ongoing tool-call tracing, run setup once and restart Codex. Setup configures a local exporter and a service that starts at login. Ask Tell-Tail to uninstall the collector before removing the plugin. Default tracing retains diagnostic metadata in memory. Optional call inspection can show submitted commands, the matching local chat request, and failure excerpts. Application logs you add can show excerpts of the original errors.",
         "developerName": "Matt Abrams",
         "category": "Developer Tools",
         "websiteURL": "https://tell-tail.dev/",
@@ -22,9 +22,9 @@
         "logo": "./assets/tell-tail.svg",
         "composerIcon": "./assets/tell-tail.svg",
         "defaultPrompt": [
+          "Open Tell-Tail beside this chat.",
           "Open my Codex logs.",
-          "Set up persistent tool-call tracing.",
-          "Check Tell-Tail capture health."
+          "Set up persistent tool-call tracing."
         ]
       }
     }

@@ -13,6 +13,8 @@ This policy covers the Tell-Tail desktop plugin maintained by Matt Abrams. The b
 
 The collector serves the dashboard on your Mac's loopback interface. It does not send logs, traces, or usage analytics to Matt Abrams or a Tell-Tail server. No Tell-Tail account is required. Other processes on the Mac that can reach the dashboard can read its displayed data.
 
+Opening the Tell-Tail conversation panel lets the desktop host read recent tool names, reported outcomes, timestamps, and durations across local Codex chats. The panel reads from the local collector through the bundled MCP server. Commands, chat titles, user messages, and failure excerpts are excluded from panel responses even when local call inspection is enabled.
+
 When you ask ChatGPT or Codex to inspect Tell-Tail, the results it reads for you can become part of that conversation and are handled under that service's data settings. Copying a diagnostic summary, sharing a screenshot, or posting a support request also shares the information you choose to include with its recipients.
 
 ## Retention and removal

@@ -181,9 +181,11 @@ preservation, edited-exporter refusal, uninstall and interrupted cleanup recover
 
 ## Install the desktop plugin
 
-On an Apple Silicon Mac, download the [local marketplace ZIP](https://github.com/zuchka/tell-tail/releases/download/v0.5.0/tell-tail-macos-arm64.zip). It includes plugin 0.3.0 and Tell-Tail 0.5.0.
+For the tool activity panel, add `zuchka/tell-tail-plugins` in **Plugins → Add a marketplace** on an Apple Silicon Mac and install **Tell-Tail** 0.4.0 or later. In a local Codex chat, open the side-panel tab picker and choose **Tell-Tail**. The panel reads the existing managed collector and refreshes while visible. If it shows Offline, ask Tell-Tail to check tracing status. First-time persistent tracing requires setup and one Codex restart. Run a read-only tool in a local chat and look for its name, outcome and duration. The feed covers the desktop and can include other local chats.
 
-To build the same layout from source, use Python 3.11+ and the repository's Rust toolchain:
+For the older skill-based installation, download the [local marketplace ZIP](https://github.com/zuchka/tell-tail/releases/download/v0.5.0/tell-tail-macos-arm64.zip). It includes plugin 0.3.0 and Tell-Tail 0.5.0.
+
+To build the current plugin from source, use Python 3.11+ and the repository's Rust toolchain:
 
 ```sh
 python3 scripts/package-tracing-plugin.py
@@ -210,7 +212,7 @@ service. Automatic installed-plugin inventory, durable
 history, and guaranteed coverage of every Codex execution path remain outside
 this release.
 
-## Build the public directory ZIP
+## Build a standalone plugin ZIP
 
 On an Apple Silicon Mac, build from the release commit:
 
@@ -223,7 +225,9 @@ The command prints the path and SHA-256 of
 onboarding skill, native executable, privacy policy, icons, and license notices.
 The default packaging command still builds the local marketplace for desktop tests.
 
-In the [OpenAI publishing portal](https://platform.openai.com/plugins), select
+The current MCP-backed panel is distributed through the project's catalog. Public directory submission of a local MCP server requires [OpenAI partner approval](https://developers.openai.com/plugins/deploy/desktop-only).
+
+For an approved organization, in the [OpenAI publishing portal](https://platform.openai.com/plugins), select
 the verified publisher, choose a skills-only upload, and upload the plugin-only
 ZIP. Check the imported listing, [privacy link](https://tell-tail.dev/privacy),
 and Desktop only setting. Resolve automated findings, complete the policy
