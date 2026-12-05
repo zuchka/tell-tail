@@ -118,6 +118,7 @@ impl Names {
             revision,
             source,
             fact: Fact {
+                workspace: None,
                 occurred: i.occurred_ms,
                 received: i.received_ms,
                 historical: i.historical,

@@ -56,6 +56,8 @@ pub enum Facts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::history::workspace::Workspace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Facts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace_call_id: Option<String>,
@@ -118,6 +120,7 @@ pub struct Evidence {
 impl Item {
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {
+            workspace: None,
             facts: None,
             inspection: None,
             trace_call_id: None,

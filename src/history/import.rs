@@ -222,6 +222,17 @@ impl Selection {
                 &self.until.unwrap_or(-1).to_be_bytes(),
             ],
         );
+        let ledger = if keys.workspaces.is_empty() {
+            ledger
+        } else {
+            keys.digest(
+                "workspace-import-ledger-v1",
+                &[
+                    ledger.as_bytes(),
+                    &serde_json::to_vec(keys.workspaces.as_ref()).map_err(|_| Error::Storage)?,
+                ],
+            )
+        };
         db.maintain(crate::mcp::time::now_ms())?;
         let mut pos = db.position(&ledger)?;
         report.committed_through = pos;

@@ -272,15 +272,30 @@ impl Store {
             .history
             .as_ref()
             .and_then(|(sink, replay)| Some((sink, sink.keys()?, *replay)));
+        let before = tracked.call.clone();
+        if tracked.call.workspace.is_none()
+            && let Some(w) = &o.workspace
+        {
+            let keys = active
+                .as_ref()
+                .map(|(_, k, _)| k)
+                .or_else(|| self.import_keys.as_ref().map(|(k, _)| k));
+            tracked.call.workspace = keys.and_then(|k| {
+                k.workspace(
+                    std::path::Path::new(&w.cwd),
+                    w.branch.as_deref(),
+                    w.revision.as_deref(),
+                )
+            });
+        }
         if let Some((_, keys, replay)) = &active {
             tracked.call.history_key = keys.call_key(&o, *replay);
         } else if let Some((keys, replay)) = &self.import_keys {
             tracked.call.history_key = keys.call_key(&o, *replay);
         }
 
-        let before = tracked.call.clone();
         self.counts.accepted_observations += 1;
-        if !tracked.observe(&o, received_ms) {
+        if !tracked.observe(&o, received_ms) && tracked.call.workspace == before.workspace {
             self.counts.duplicate_observations += 1;
             self.enforce_limits();
             return Ok(None);
@@ -488,6 +503,7 @@ mod tests {
     use super::*;
     fn observation(id: &str, phase: Phase) -> Observation {
         Observation {
+            workspace: None,
             inspection: None,
             schema_version: 1,
             source: "PRIVATE_SOURCE".into(),

@@ -20,6 +20,7 @@ pub enum Phase {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
+    pub workspace: Option<crate::history::workspace::ReportedWorkspace>,
     #[serde(skip)]
     pub inspection: Option<Arc<Inspection>>,
     pub schema_version: u32,
@@ -119,6 +120,8 @@ pub enum DurationBasis {
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Call {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::history::workspace::Workspace>,
     #[serde(skip)]
     pub history_key: Option<crate::history::fact::CallKey>,
     #[serde(skip_serializing_if = "Option::is_none")]

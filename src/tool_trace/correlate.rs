@@ -25,6 +25,7 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                workspace: None,
                 history_key: None,
                 inspection: observation.inspection.clone(),
                 id,
@@ -139,6 +140,7 @@ mod tests {
     use super::*;
     fn observation(phase: Phase, time: Option<i64>) -> Observation {
         Observation {
+            workspace: None,
             inspection: None,
             schema_version: 1,
             source: "private-source".into(),

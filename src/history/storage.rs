@@ -149,6 +149,9 @@ fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
 }
 impl Fact {
     fn merge(&mut self, old: &Fact) {
+        if old.workspace.is_some() {
+            self.workspace.clone_from(&old.workspace);
+        }
         self.received = old.received;
         self.occurred = old.occurred;
         self.historical = old.historical;
@@ -392,6 +395,7 @@ mod tests {
                 identity: format!("identity-{id}"),
                 unmatched: false,
                 fact: Fact {
+                    workspace: None,
                     scope: None,
                     occurred: Some(3),
                     received: 4,

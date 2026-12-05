@@ -104,6 +104,8 @@ impl Keys {
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Fact {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<super::workspace::Workspace>,
     #[serde(default)]
     pub occurred: Option<i64>,
     pub received: i64,
@@ -177,6 +179,7 @@ impl Fact {
             })
         };
         Self {
+            workspace: c.workspace.clone(),
             occurred: c.started_ms.or(c.completed_ms),
             received: c.received_ms,
             historical: c.historical,
@@ -206,6 +209,7 @@ impl Fact {
     }
     pub fn mcp(e: &Event) -> Self {
         Self {
+            workspace: None,
             occurred: e.timestamp_ms,
             received: e.observed_ms,
             historical: e.historical,
@@ -251,6 +255,7 @@ impl Fact {
                 gap_ms,
             } => project::call(
                 &Call {
+                    workspace: self.workspace.clone(),
                     id,
                     revision,
                     history_key: None,
@@ -357,10 +362,17 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let mut db = crate::history::Db::open(&t.path().join("saved"), true).unwrap();
         db.enable(7, 100).unwrap();
+        db.register(std::path::Path::new("/PRIVATE_WORK"), "backend", None)
+            .unwrap();
         let keys = db.keys().unwrap();
         let mut store = crate::tool_trace::store::Store::default();
         store.import_keys = Some((keys.clone(), true));
         let mut o=Observation::parse(br#"{"schema_version":1,"source":"PRIVATE_SOURCE","source_epoch":"PRIVATE_EPOCH","execution_id":"PRIVATE_CHAT","call_id":"PRIVATE_CALL","tool":"functions.exec","phase":"completed","timestamp_ms":33}"#).unwrap();
+        o.workspace = Some(super::super::workspace::ReportedWorkspace {
+            cwd: "/PRIVATE_WORK".into(),
+            branch: Some("topic/fix".into()),
+            revision: None,
+        });
         o.inspection = Some(Arc::new(Inspection {
             chat: Some("PRIVATE_TITLE".into()),
             input: Some("PRIVATE_COMMAND".into()),
@@ -376,6 +388,7 @@ mod tests {
         assert_eq!(legacy.item(7, 22).adapter, "normalized_fixture_v1");
         let restored: Fact = serde_json::from_str(&bytes).unwrap();
         let item = restored.item(7, 22);
+        assert_eq!(item.workspace.as_ref().unwrap().alias, "backend");
         assert_eq!(item.id, 7);
         assert_eq!(item.occurred_ms, Some(33));
         assert_eq!(item.inspection.unwrap().exit_code, Some(7));

@@ -17,6 +17,14 @@ pub struct Workspace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
 }
+/// Event-supplied context. This type cannot be serialized or persisted.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportedWorkspace {
+    pub cwd: String,
+    pub branch: Option<String>,
+    pub revision: Option<String>,
+}
 pub(crate) type Registry = BTreeMap<String, (String, String)>;
 pub fn valid_id(id: &str) -> bool {
     id.len() == 64

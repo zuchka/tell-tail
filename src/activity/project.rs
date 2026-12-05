@@ -84,6 +84,7 @@ pub fn call(call: &Call, replay: bool) -> Item {
         status: call.status,
         terminal_phase: call.terminal_phase,
     });
+    item.workspace = call.workspace.clone();
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
     item.client = if replay {

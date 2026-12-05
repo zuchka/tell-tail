@@ -258,6 +258,7 @@ fn record(
         _ => None,
     };
     let o = Observation {
+        workspace: None,
         inspection: inspect.then(|| {
             let mut context = super::inspection::Inspection::capture(
                 &tool,
