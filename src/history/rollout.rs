@@ -129,7 +129,7 @@ pub(super) struct Call {
     pub ambiguous: bool,
     pub conflict: bool,
 }
-#[derive(Default, Serialize)]
+#[derive(Default, Clone, Serialize)]
 pub(super) struct Coverage {
     pub origin: Host,
     pub malformed: usize,

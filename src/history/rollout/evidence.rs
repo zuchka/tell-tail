@@ -132,7 +132,7 @@ impl Evidence {
     }
 }
 impl Call {
-    pub(super) fn occurred(&self) -> Option<i64> {
+    pub(in crate::history) fn occurred(&self) -> Option<i64> {
         let f = &self.fields;
         f.request_ms.or(f.started_ms).or(f.ended_ms).or(f.output_ms)
     }

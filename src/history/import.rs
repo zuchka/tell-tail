@@ -21,16 +21,19 @@ enum Format {
     #[default]
     Normalized,
     Otlp,
+    CodexRollout,
 }
 impl Format {
     fn name(self) -> &'static str {
         match self {
+            Self::CodexRollout => "codex-rollout-v1",
             Self::Normalized => "normalized_fixture_v1",
             Self::Otlp => "codex_otlp_logs_v1",
         }
     }
     fn unit(self) -> &'static str {
         match self {
+            Self::CodexRollout => "rollout_calls",
             Self::Normalized => "bytes",
             Self::Otlp => "tool_observations",
         }
@@ -41,14 +44,14 @@ pub struct Selection {
     /// Adapter used to decode the selected files.
     #[arg(long, value_enum, default_value_t)]
     format: Format,
-    /// One normalized NDJSON file or OTLP ExportLogsServiceRequest protobuf.
+    /// One normalized NDJSON, OTLP protobuf or Codex rollout JSONL file.
     #[arg(
         long,
         required_unless_present = "directory",
         conflicts_with = "directory"
     )]
     file: Option<PathBuf>,
-    /// Preview up to 16 explicitly selected directory files for this adapter (.ndjson or .pb/.otlp).
+    /// Preview up to 16 explicitly selected directory files for this adapter (.ndjson, .pb/.otlp or .jsonl).
     #[arg(long, conflicts_with = "apply")]
     directory: Option<PathBuf>,
     #[arg(long, conflicts_with = "apply")]
@@ -65,6 +68,8 @@ pub struct Selection {
 }
 #[derive(Default, Serialize)]
 struct Report {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rollout: Option<super::rollout::Coverage>,
     adapter: &'static str,
     position_unit: &'static str,
     ignored: usize,
@@ -78,6 +83,18 @@ struct Report {
     committed_through: u64,
     complete: bool,
 }
+impl Report {
+    fn observe(&mut self, at: Option<i64>, selected: bool) {
+        self.observations += 1;
+        self.selected += u64::from(selected);
+        if let Some(t) = at {
+            self.first_ms = Some(self.first_ms.map_or(t, |s| s.min(t)));
+            self.last_ms = Some(self.last_ms.map_or(t, |s| s.max(t)));
+        } else {
+            self.undated += 1;
+        }
+    }
+}
 struct Input {
     data: Data,
     hash: ring::digest::Digest,
@@ -86,6 +103,7 @@ struct Input {
 enum Data {
     Normalized(Vec<u8>),
     Otlp(otlp::Batch),
+    Rollout(super::rollout::Rollout),
 }
 struct Row<'a> {
     end: u64,
@@ -98,7 +116,7 @@ impl Input {
         let m = f.metadata()?;
         if m.len()
             > match format {
-                Format::Normalized => FILE_LIMIT,
+                Format::Normalized | Format::CodexRollout => FILE_LIMIT,
                 Format::Otlp => otlp::MAX_BODY as u64,
             }
         {
@@ -114,6 +132,7 @@ impl Input {
         id[8..].copy_from_slice(&m.ino().to_be_bytes());
         let hash = digest(&SHA256, &bytes);
         let data = match format {
+            Format::CodexRollout => Data::Rollout(super::rollout::Rollout::read(&bytes)),
             Format::Normalized => Data::Normalized(bytes),
             Format::Otlp => {
                 Data::Otlp(otlp::decode(&bytes, "file-import").map_err(|_| Error::Invalid)?)
@@ -127,12 +146,14 @@ impl Input {
     }
     fn end(&self) -> u64 {
         match &self.data {
+            Data::Rollout(r) => r.calls.len() as u64,
             Data::Normalized(bytes) => bytes.len() as u64,
             Data::Otlp(batch) => batch.observations.len() as u64,
         }
     }
     fn rows(&self) -> Box<dyn Iterator<Item = Row<'_>> + '_> {
         match &self.data {
+            Data::Rollout(_) => Box::new(std::iter::empty()),
             Data::Normalized(bytes) => Box::new(bytes.split_inclusive(|b| *b == b'\n').scan(
                 0u64,
                 |end, line| {
@@ -180,6 +201,15 @@ impl Selection {
             },
             ..Default::default()
         };
+        if let Data::Rollout(native) = &input.data {
+            r.available = native.coverage.origin == super::rollout::Host::Cli;
+            r.invalid = native.coverage.malformed as u64;
+            r.rollout = Some(native.coverage.clone());
+            for c in &native.calls {
+                r.observe(c.occurred(), self.matches(c.occurred()));
+            }
+            return r;
+        }
         for row in input.rows() {
             let o = match row.observation {
                 Ok(Some(o)) => o,
@@ -190,14 +220,7 @@ impl Selection {
                     continue;
                 }
             };
-            r.observations += 1;
-            if let Some(t) = o.timestamp_ms {
-                r.first_ms = Some(r.first_ms.map_or(t, |s| s.min(t)));
-                r.last_ms = Some(r.last_ms.map_or(t, |s| s.max(t)));
-            } else {
-                r.undated += 1;
-            }
-            r.selected += u64::from(self.matches(o.timestamp_ms));
+            r.observe(o.timestamp_ms, self.matches(o.timestamp_ms));
         }
         r
     }
@@ -237,6 +260,31 @@ impl Selection {
         let mut pos = db.position(&ledger)?;
         report.committed_through = pos;
         if pos == input.end() {
+            report.complete = true;
+            return Ok(());
+        }
+        if let Data::Rollout(r) = &input.data {
+            let file = keys.digest("rollout-file-v1", &[&input.file_id]);
+            for chunk in r.calls[pos as usize..].chunks(16) {
+                if cancel() {
+                    return Ok(());
+                }
+                let now = crate::mcp::time::now_ms();
+                let mut batch = chunk
+                    .iter()
+                    .map(|c| Write {
+                        change: self
+                            .matches(c.occurred())
+                            .then(|| Change::Fact(Box::new(c.entry(r, &keys, &file, now)))),
+                        position: None,
+                    })
+                    .collect::<Vec<_>>();
+                pos += batch.len() as u64;
+                batch.last_mut().unwrap().position = Some((ledger.clone(), pos));
+                db.maintain(now)?;
+                db.commit(Origin::Import, &keys, &batch, now)?;
+                report.committed_through = pos;
+            }
             report.complete = true;
             return Ok(());
         }
@@ -319,6 +367,7 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
             let entry = entry?;
             if entry.file_type()?.is_file()
                 && entry.path().extension().is_some_and(|e| match s.format {
+                    Format::CodexRollout => e == "jsonl",
                     Format::Normalized => e == "ndjson",
                     Format::Otlp => e == "pb" || e == "otlp",
                 })
@@ -345,6 +394,13 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
         };
         let mut report = s.inspect(&input);
         if s.apply {
+            if !report.available || report.invalid != 0 {
+                println!(
+                    "{}",
+                    serde_json::json!({"dry_run":false,"sources":[report]})
+                );
+                return Err(Error::Invalid);
+            }
             let mut db = Db::open(dir, false)?;
             let signals = crate::runtime::Signals::install()?;
             s.save(&mut db, &input, &mut report, || {

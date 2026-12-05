@@ -22,7 +22,7 @@ enum Action {
         #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u32).range(1..=1024))]
         mib: u32,
     },
-    /// Preview or explicitly import a selected normalized fixture or Codex OTLP logs file.
+    /// Preview or explicitly import a selected normalized fixture, Codex OTLP batch or Codex CLI rollout.
     Import(super::import::Selection),
     /// Register an exact recorded workspace root, optionally linking a renamed root by project ID.
     Workspace {
