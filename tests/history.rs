@@ -90,3 +90,40 @@ fn opted_in_collector_commits_before_clean_exit_and_discloses_a_crash() {
         assert!(!bytes.windows(7).any(|v| v == b"PRIVATE"));
     }
 }
+#[test]
+fn preview_is_read_only_and_replay_import_reconciles_only_verified_calls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("history");
+    let preview = run(&dir, &["history", "import", "--dry-run", "--file", REPLAY]);
+    let json: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(json["sources"][0]["selected"], 6);
+    assert_eq!(json["sources"][0]["undated"], 1);
+    assert!(!dir.exists());
+    run(&dir, &["history", "enable"]);
+    run(
+        &dir,
+        &[
+            "desktop",
+            "--trace-replay",
+            REPLAY,
+            "--once",
+            "--output",
+            "json",
+        ],
+    );
+    run(&dir, &["history", "import", "--apply", "--file", REPLAY]);
+    let a = status(&dir);
+    assert_eq!(a["records"], 6);
+    run(&dir, &["history", "import", "--apply", "--file", REPLAY]);
+    assert_eq!(a["watermark"], status(&dir)["watermark"]);
+    let db = rusqlite::Connection::open(dir.join("history.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM records WHERE lane='unmatched'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}

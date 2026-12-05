@@ -22,6 +22,8 @@ enum Action {
         #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u32).range(1..=1024))]
         mib: u32,
     },
+    /// Preview or explicitly import normalized fixture records.
+    Import(super::import::Selection),
     Status,
     Disable,
     /// Erase saved records, rotate the store identity and disable capture.
@@ -35,6 +37,9 @@ pub fn run(args: Args) -> Result<()> {
         return Ok(());
     }
     let dir = args.dir.map(Ok).unwrap_or_else(directory)?;
+    if let Action::Import(s) = args.action {
+        return super::import::run(&dir, s);
+    }
     let mut db = match Db::open(&dir, matches!(args.action, Action::Enable { .. })) {
         Err(Error::Disabled) => {
             println!("{{\"enabled\":false,\"records\":0}}");
@@ -47,7 +52,7 @@ pub fn run(args: Args) -> Result<()> {
         Action::Disable => db.disable()?,
         Action::Purge => db.purge()?,
         Action::Status => (),
-        Action::Preview => unreachable!(),
+        Action::Preview | Action::Import(_) => unreachable!(),
     }
     println!(
         "{}",
