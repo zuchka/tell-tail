@@ -293,11 +293,23 @@ impl Rollout {
                 continue;
             };
             let kind = p.kind.as_deref().unwrap_or("");
-            let explicit = p
+            if p.thread_id
+                .as_ref()
+                .is_some_and(|t| Some(t) != r.session.as_ref())
+            {
+                r.coverage.unsupported.push(offset);
+                continue;
+            }
+            let nested = p
                 .internal_chat_message_metadata_passthrough
-                .and_then(|t| t.turn_id)
-                .or(p.turn_id)
-                .filter(|s| native_id(s));
+                .and_then(|t| t.turn_id);
+            let direct = p.turn_id;
+            let disputed = nested
+                .as_ref()
+                .zip(direct.as_ref())
+                .is_some_and(|(a, b)| a != b)
+                || nested.iter().chain(&direct).any(|id| !native_id(id));
+            let explicit = nested.or(direct).filter(|_| !disputed);
             if e.kind == "turn_context" {
                 if let Some(t) = explicit {
                     roots.insert(t, recorded_root(p.cwd));
@@ -305,10 +317,8 @@ impl Rollout {
                 continue;
             }
             if e.kind == "event_msg" {
-                if p.thread_id
-                    .as_ref()
-                    .is_some_and(|t| Some(t) != r.session.as_ref())
-                {
+                if disputed && matches!(kind, "task_started" | "task_complete" | "turn_aborted") {
+                    active = None;
                     r.coverage.unsupported.push(offset);
                     continue;
                 }
@@ -339,7 +349,7 @@ impl Rollout {
                 }
             }
             let turn = explicit.or_else(|| {
-                if open.len() == 1 {
+                if !disputed && open.len() == 1 {
                     active.clone()
                 } else {
                     None
@@ -363,13 +373,11 @@ impl Rollout {
                     };
                     let name = match i.kind.as_str() {
                         "CommandExecution" if i.source.as_deref() == Some("user_shell") => continue,
-                        "CommandExecution" => Some(
-                            match i.source.as_deref() {
-                                Some("unified_exec_interaction") => "write_stdin",
-                                _ => "exec_command",
-                            }
-                            .to_owned(),
-                        ),
+                        "CommandExecution" => match i.source.as_deref() {
+                            Some("unified_exec_interaction") => Some("write_stdin".into()),
+                            Some("unified_exec_startup") => Some("exec_command".into()),
+                            _ => None,
+                        },
                         "McpToolCall" | "MCPToolCall" => i.tool.clone(),
                         "AgentMessage" | "UserMessage" | "Reasoning" | "Plan" => continue,
                         _ => {
@@ -423,7 +431,7 @@ impl Rollout {
                 Shape::Result => {
                     use crate::tool_trace::model::Phase;
                     let i = item.unwrap();
-                    c.server = i.server;
+                    set(&mut c.server, i.server, &mut c.conflict);
                     set(&mut c.fields.result_ms, at, &mut c.conflict);
                     set(
                         &mut c.fields.started_ms,
@@ -514,6 +522,22 @@ mod tests {
         assert!(!native_id(" "));
         assert!(recorded_root(Some("relative".into())).is_none());
         assert!(recorded_root(Some("/".repeat(5000))).is_none());
+    }
+    #[test]
+    fn conflicting_explicit_turns_cannot_fall_back_to_the_active_turn() {
+        let fixture = include_str!("../../tests/fixtures/codex-rollout/exec-0.171.jsonl");
+        let disputed = fixture.replace(
+            "\"id\":\"fc_1\"",
+            "\"id\":\"fc_1\",\"turn_id\":\"different\"",
+        );
+        let r = Rollout::read(disputed.as_bytes());
+        assert_eq!(r.calls.len(), 2);
+        assert_eq!(r.coverage.ambiguous_calls, 2);
+        assert!(r.calls[0].turn.is_none());
+        let foreign = fixture.replace("\"id\":\"fc_1\"", "\"id\":\"fc_1\",\"thread_id\":\"other\"");
+        let r = Rollout::read(foreign.as_bytes());
+        assert_eq!(r.coverage.unsupported.len(), 1);
+        assert!(r.calls.iter().all(|c| !c.request_seen));
     }
     #[test]
     fn installed_exec_fixture_collapses_three_shapes_and_ignores_private_bodies() {
