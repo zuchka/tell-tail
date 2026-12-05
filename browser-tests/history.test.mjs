@@ -19,7 +19,7 @@ async function fixture(t) {
   return {tmp,dir,logs,cli,start};
 }
 async function json(server,href) {
-  const r=await fetch(new URL(href,server.url));assert.equal(r.status,200,href);
+  const r=await fetch(new URL(href,server.url));if(!r.ok)assert.fail(href+' returned '+r.status+' '+await r.text());
   const v=await r.json();assert.doesNotMatch(JSON.stringify(v),/PRIVATE_/);return v;
 }
 test('archived pages, witnesses and cursors resolve identical revisions across collector processes',async t=>{
@@ -241,6 +241,10 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   const project=JSON.parse(cli('history','workspace','--path','/PRIVATE/worktree','--alias','Demo')).id;
   const applied=run('--apply');assert.equal(applied.committed_through,125);
   const {server,post}=await receiver(tmp,start);
+  const sources=await json(server,'/api/activity/sources');
+  assert.deepEqual(sources.host_capabilities,JSON.parse(cli('doctor','--json')).host_capabilities);
+  const cliHost=sources.host_capabilities.find(h=>h.adapter==='codex-rollout-v1');
+  assert.equal(cliHost.mode,'Selected rollout file import');
   const base='/api/activity/reliability?dataset=saved&range=all&by=tool&client=codex_cli&project='+project;
   const summary=await json(server,base);assert.equal(summary.projects[project],'Demo');
   const row=summary.rows[0];assert.equal(row.metrics.calls.value,125);assert.equal(row.metrics.exit_failed.value,18);
@@ -291,6 +295,9 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   await page.locator('td > a[data-metric=calls]').first().click();await page.getByRole('link',{name:/^Record /}).first().click();
   await page.getByRole('heading',{name:'Codex CLI rollout evidence'}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('project'),project);
+  await page.goto(new URL('activity',server.url).href);await page.locator('[data-view="sources"]').click();
+  const capabilityRow=page.getByRole('row').filter({hasText:cliHost.adapter});
+  await capabilityRow.waitFor();assert.ok((await capabilityRow.textContent()).includes(cliHost.limitations));
   for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
 });
 
