@@ -264,7 +264,7 @@ impl Selection {
             return Ok(());
         }
         if let Data::Rollout(r) = &input.data {
-            let file = keys.digest("rollout-file-v1", &[&input.file_id]);
+            let file = keys.digest("rollout-file-v1", &[&input.file_id, input.hash.as_ref()]);
             for chunk in r.calls[pos as usize..].chunks(16) {
                 if cancel() {
                     return Ok(());
@@ -273,9 +273,9 @@ impl Selection {
                 let mut batch = chunk
                     .iter()
                     .map(|c| Write {
-                        change: self
-                            .matches(c.occurred())
-                            .then(|| Change::Fact(Box::new(c.entry(r, &keys, &file, now)))),
+                        change: self.matches(c.occurred()).then(|| {
+                            Change::Fact(Box::new(c.entry(r, &keys, &file, &input.file_id, now)))
+                        }),
                         position: None,
                     })
                     .collect::<Vec<_>>();

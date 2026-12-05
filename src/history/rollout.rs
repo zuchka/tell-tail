@@ -135,6 +135,7 @@ pub(super) struct Call {
     pub witnesses: Vec<(Shape, u64)>,
     pub ambiguous: bool,
     pub reused: bool,
+    first_line_hash: [u8; 32],
     request_seen: bool,
     pub conflict: bool,
 }
@@ -349,6 +350,10 @@ impl Rollout {
                         .unwrap_or_else(|| r.root.clone()),
                     turn,
                     call: id,
+                    first_line_hash: ring::digest::digest(&ring::digest::SHA256, line)
+                        .as_ref()
+                        .try_into()
+                        .expect("SHA-256 digest length"),
                     ambiguous: !unique || r.session.is_none(),
                     ..Default::default()
                 });

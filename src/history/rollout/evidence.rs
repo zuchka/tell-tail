@@ -152,7 +152,14 @@ impl Call {
         let f = &self.fields;
         f.request_ms.or(f.started_ms).or(f.ended_ms).or(f.output_ms)
     }
-    pub(in crate::history) fn entry(&self, r: &Rollout, k: &Keys, file: &str, now: i64) -> Entry {
+    pub(in crate::history) fn entry(
+        &self,
+        r: &Rollout,
+        k: &Keys,
+        file: &str,
+        source: &[u8],
+        now: i64,
+    ) -> Entry {
         let key = r
             .session
             .as_ref()
@@ -207,7 +214,11 @@ impl Call {
             identity: key.as_ref().map(|k| k.call.clone()).unwrap_or_else(|| {
                 k.digest(
                     "unmatched-rollout-v1",
-                    &[file.as_bytes(), &self.witnesses[0].1.to_be_bytes()],
+                    &[
+                        source,
+                        &self.witnesses[0].1.to_be_bytes(),
+                        &self.first_line_hash,
+                    ],
                 )
             }),
             unmatched: self.ambiguous,
@@ -274,6 +285,33 @@ impl Fact {
 mod tests {
     use super::*;
     #[test]
+    fn unscoped_rows_survive_append_without_conflating_rewritten_input() {
+        let t = tempfile::tempdir().unwrap();
+        let mut db = crate::history::Db::open(&t.path().join("db"), true).unwrap();
+        db.enable(7, 100).unwrap();
+        let k = db.keys().unwrap();
+        let fixture = include_str!("../../../tests/fixtures/codex-rollout/exec-0.171.jsonl")
+            .replace("call_smoke", "redacted");
+        let row = |bytes: &str, version: &str| {
+            let r = Rollout::read(bytes.as_bytes());
+            r.calls[0].entry(&r, &k, version, b"source", 100)
+        };
+        let first = row(&fixture, "version1");
+        assert!(first.unmatched);
+        let append = row(&(fixture.clone() + "\n"), "version2");
+        assert_eq!(first.identity, append.identity);
+        assert_ne!(
+            first.fact.rollout.unwrap().witnesses,
+            append.fact.rollout.unwrap().witnesses
+        );
+        let replaced = row(
+            &fixture.replace("PRIVATE_COMMAND", "CHANGED_COMMAND"),
+            "version3",
+        );
+        assert_ne!(first.identity, replaced.identity);
+    }
+
+    #[test]
     fn one_native_identity_reconciles_in_either_arrival_order() {
         let t = tempfile::tempdir().unwrap();
         let mut db = crate::history::Db::open(&t.path().join("db"), true).unwrap();
@@ -282,7 +320,7 @@ mod tests {
         let r = Rollout::read(include_bytes!(
             "../../../tests/fixtures/codex-rollout/exec-0.171.jsonl"
         ));
-        let row = r.calls[0].entry(&r, &k, "file", 100);
+        let row = r.calls[0].entry(&r, &k, "file", b"source", 100);
         let key = k.native_call_key(r.session.as_ref().unwrap(), "call_smoke");
         assert_eq!(row.identity, key.call);
         let native = row.fact;

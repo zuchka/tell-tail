@@ -533,7 +533,7 @@ mod tests {
         let mut r = crate::history::rollout::Rollout::read(include_bytes!(
             "../../tests/fixtures/codex-rollout/exec-0.171.jsonl"
         ));
-        let entry = r.calls[0].entry(&r, &k, "file", 100);
+        let entry = r.calls[0].entry(&r, &k, "file", b"source", 100);
         let mut exporter = entry.clone();
         exporter.fact.rollout = None;
         let write = |db: &mut Db, e: Entry| {
@@ -552,7 +552,7 @@ mod tests {
         write(&mut db, entry.clone());
         assert_eq!(db.status().unwrap().records, 1);
         r.calls[0].turn = Some("another-turn".into());
-        let different = r.calls[0].entry(&r, &k, "file-two", 101);
+        let different = r.calls[0].entry(&r, &k, "file-two", b"second", 101);
         write(&mut db, different.clone());
         write(&mut db, entry);
         write(&mut db, different);
