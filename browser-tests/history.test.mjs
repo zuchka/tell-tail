@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
 import {batch,record} from './otlp-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm,readFile,readdir,utimes} from 'node:fs/promises';
@@ -100,15 +101,25 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
   assert.equal(await page.locator('#results a').count(),0);
 });
 
+async function receiver(tmp,start) {
+  const key=join(tmp,'key'),config=join(tmp,'config.toml');
+  const server=await start('--trace-port','0','--trace-token-file',key,'--trace-config-out',config);
+  const endpoint=(await readFile(config,'utf8')).match(/endpoint = "([^"]+)"/)[1];
+  const headers={'content-type':'application/x-protobuf','x-tell-tail-probe-key':(await readFile(key,'utf8')).trim()};
+  async function post(body) {
+    const r=await fetch(endpoint,{method:'POST',headers,body});
+    assert.equal(r.status,200);
+  }
+  return {server,post};
+}
+
 test('an explicitly imported OTLP batch reconciles with its authenticated live call', async t => {
   const {tmp,dir,cli,start}=await fixture(t);
   cli('history','enable');
-  const key=join(tmp,'key'), config=join(tmp,'config.toml'), file=join(tmp,'PRIVATE_SELECTED.pb');
-  const server=await start('--trace-port','0','--trace-token-file',key,'--trace-config-out',config);
-  const endpoint=(await readFile(config,'utf8')).match(/endpoint = "([^"]+)"/)[1];
+  const file=join(tmp,'PRIVATE_SELECTED.pb');
+  const {server,post}=await receiver(tmp,start);
   const body=batch([record('PRIVATE_NATIVE_ID')]);
-  const live=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/x-protobuf','x-tell-tail-probe-key':(await readFile(key,'utf8')).trim()},body});
-  assert.equal(live.status,200);
+  await post(body);
   const url='/api/activity/reliability?dataset=saved&range=all';
   const deadline=Date.now()+5000;
   let before;
@@ -133,4 +144,40 @@ test('an explicitly imported OTLP batch reconciles with its authenticated live c
   assert.deepEqual((await json(server,url.replace('saved','unmatched'))).rows,[]);
   await server.close();
   for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
+});
+
+test('live counts stay responsive during a locked archive and the next commit discloses the loss',async t=>{
+  const {tmp,dir,cli,start}=await fixture(t);
+  cli('history','enable');
+  const {server,post}=await receiver(tmp,start);
+  await post(batch([record('PRIVATE_BEFORE_LOCK')]));
+  const until=async predicate=>{
+    const deadline=Date.now()+8000;
+    while(!(await predicate())) {assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,40));}
+  };
+  await until(()=>JSON.parse(cli('history','status')).records===1);
+  const db=new DatabaseSync(join(dir,'history.sqlite3'));
+  try {
+    db.exec('BEGIN EXCLUSIVE; UPDATE versions SET saved=saved-1');
+    const journal=await readFile(join(dir,'history.sqlite3-journal'));
+    assert.ok(journal.length>512);assert.ok(!journal.includes('PRIVATE_'));
+    for(let i=0;i<4;i++) await post(batch(Array.from({length:96},(_,j)=>record('PRIVATE_BUSY_'+(i*96+j)))));
+    await until(async()=>{
+      const v=await json(server,'/api/activity/reliability?range=all');
+      return v.rows[0]?.metrics.calls.value===385;
+    });
+    // Hold beyond SQLite's bounded busy timeout so at least one complete write fails.
+    await new Promise(r=>setTimeout(r,350));
+    db.exec('ROLLBACK');
+  } finally {db.close();}
+  await post(batch([record('PRIVATE_AFTER_LOCK','false','mcp__codex_apps__afterlock')]));
+  const url='/api/activity/reliability?dataset=saved&range=all';
+  await until(async()=>{
+    const data=await json(server,url);
+    return data.rows.some(r=>r.metrics.calls.value===1 && r.metrics.execution_failed?.value===1);
+  });
+  const status=JSON.parse(cli('history','status'));
+  assert.ok(status.gaps>0);
+  assert.ok(status.records<386);
+  assert.ok(status.last_gap_start_ms<=status.last_gap_end_ms);
 });

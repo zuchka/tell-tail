@@ -2,7 +2,7 @@
 use super::{
     Db, Error, Result,
     fact::Fact,
-    storage::{Change, Entry, Write},
+    storage::{Change, Entry, Origin, Write},
 };
 use crate::tool_trace::{model::Observation, otlp, store::Store};
 use clap::{Args, ValueEnum};
@@ -277,7 +277,7 @@ impl Selection {
                 writes.last_mut().unwrap().position = Some((ledger.clone(), end));
                 let now = crate::mcp::time::now_ms();
                 db.maintain(now)?;
-                db.commit(&keys, &writes, now)?;
+                db.commit(Origin::Import, &keys, &writes, now)?;
                 writes.clear();
                 pos = end;
                 report.committed_through = end;

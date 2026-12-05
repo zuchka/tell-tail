@@ -268,8 +268,18 @@ impl Fact {
         }
     }
 }
+pub(crate) enum Origin {
+    Collector,
+    Import,
+}
 impl Db {
-    pub(crate) fn commit(&mut self, k: &Keys, batch: &[Write], now: i64) -> Result<()> {
+    pub(crate) fn commit(
+        &mut self,
+        origin: Origin,
+        k: &Keys,
+        batch: &[Write],
+        now: i64,
+    ) -> Result<()> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -306,7 +316,9 @@ impl Db {
                 tx.execute("INSERT INTO imports VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET position=max(position,excluded.position),saved=excluded.saved",params![source,offset,now])?;
             }
         }
-        tx.execute("UPDATE state SET last_commit=?", [now])?;
+        if matches!(origin, Origin::Collector) {
+            tx.execute("UPDATE state SET last_commit=?", [now])?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -408,9 +420,9 @@ mod tests {
         let mut db = Db::open(&dir, true).unwrap();
         db.enable(1, 1).unwrap();
         let k = db.keys().unwrap();
-        db.commit(&k, &[entry(1)], 10).unwrap();
+        db.commit(Origin::Collector, &k, &[entry(1)], 10).unwrap();
         let at = db.status().unwrap().watermark;
-        db.commit(&k, &[entry(1)], 12).unwrap();
+        db.commit(Origin::Collector, &k, &[entry(1)], 12).unwrap();
         assert_eq!(db.status().unwrap().watermark, at);
         db.maintain(DAY + 11).unwrap();
         assert_eq!(db.status().unwrap().records, 0);
@@ -418,6 +430,7 @@ mod tests {
         for n in 0..90 {
             db.maintain(DAY + 20).unwrap();
             db.commit(
+                Origin::Collector,
                 &k,
                 &(1..=12).map(|i| entry(n * 12 + i)).collect::<Vec<_>>(),
                 DAY + 20,
@@ -443,14 +456,19 @@ mod tests {
             .pragma_update(None, "max_page_count", pages)
             .unwrap();
         assert!(matches!(
-            db.commit(&k, &(2000..3000).map(entry).collect::<Vec<_>>(), DAY + 30),
+            db.commit(
+                Origin::Collector,
+                &k,
+                &(2000..3000).map(entry).collect::<Vec<_>>(),
+                DAY + 30
+            ),
             Err(Error::Full)
         ));
         assert_eq!(db.position("source").unwrap(), pos);
         assert_eq!(db.status().unwrap().watermark, seq);
         db.disable().unwrap();
         assert!(matches!(
-            db.commit(&k, &[entry(4000)], DAY + 30),
+            db.commit(Origin::Collector, &k, &[entry(4000)], DAY + 30),
             Err(Error::Disabled)
         ));
     }

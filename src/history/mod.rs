@@ -126,8 +126,7 @@ CREATE TABLE coverage(seq INTEGER PRIMARY KEY,saved INTEGER NOT NULL,frame BLOB 
 CREATE TABLE imports(source TEXT PRIMARY KEY, position INTEGER NOT NULL, saved INTEGER NOT NULL);
 PRAGMA user_version=1;
 "#;
-fn private(path: &Path, dir: bool) -> Result<()> {
-    let m = fs::symlink_metadata(path)?;
+fn private(m: fs::Metadata, dir: bool) -> Result<()> {
     if (if dir {
         !m.is_dir()
     } else {
@@ -151,7 +150,7 @@ impl Db {
                 .mode(0o700)
                 .create(dir)?;
         }
-        private(dir, true)?;
+        private(fs::symlink_metadata(dir)?, true)?;
         if create {
             match fs::OpenOptions::new()
                 .write(true)
@@ -164,11 +163,11 @@ impl Db {
                 Err(e) => return Err(e.into()),
             }
         }
-        private(&path, false)?;
+        private(fs::symlink_metadata(&path)?, false)?;
         for suffix in ["-journal", "-wal", "-shm"] {
             let side = dir.join(format!("history.sqlite3{suffix}"));
             match fs::symlink_metadata(&side) {
-                Ok(_) => private(&side, false)?,
+                Ok(m) => private(m, false)?,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                 Err(e) => return Err(e.into()),
             }
@@ -243,7 +242,7 @@ impl Db {
             return Err(Error::Invalid);
         }
         self.conn.execute(
-            "UPDATE state SET session=session+(days!=?1 OR mib!=?2),enabled=1,days=?1,mib=?2",
+            "UPDATE state SET active=CASE WHEN days=?1 AND mib=?2 THEN active END,session=session+(days!=?1 OR mib!=?2),enabled=1,days=?1,mib=?2",
             params![days, mib],
         )?;
         self.maintain(crate::mcp::time::now_ms())

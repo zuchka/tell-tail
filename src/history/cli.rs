@@ -51,7 +51,7 @@ pub fn run(args: Args) -> Result<()> {
         Action::Enable { days, mib } => db.enable(days, mib)?,
         Action::Disable => db.disable()?,
         Action::Purge => db.purge()?,
-        Action::Status => (),
+        Action::Status => db.maintain(crate::mcp::time::now_ms())?,
         Action::Preview | Action::Import(_) => unreachable!(),
     }
     println!(

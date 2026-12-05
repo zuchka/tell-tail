@@ -2,7 +2,7 @@
 use super::{
     Db, Error, Keys, Result, directory,
     fact::Fact,
-    storage::{Change, Coverage, Entry, Write},
+    storage::{Change, Coverage, Entry, Origin, Write},
 };
 use crate::{
     mcp::{model::Event, time::now_ms},
@@ -37,16 +37,23 @@ impl Loss {
     fn add(&mut self, n: i64, t: i64) {
         if self.count == 0 {
             self.start = t;
+        } else {
+            self.start = self.start.min(t);
         }
         self.count += n;
-        self.end = t;
+        self.end = self.end.max(t);
     }
+}
+struct Missed {
+    generation: String,
+    session: i64,
+    loss: Loss,
 }
 #[derive(Clone)]
 pub struct Sink {
     active: Arc<RwLock<Option<Keys>>>,
     tx: SyncSender<Envelope>,
-    loss: Arc<Mutex<Loss>>,
+    loss: Arc<Mutex<Option<Missed>>>,
 }
 impl Sink {
     pub fn keys(&self) -> Option<Keys> {
@@ -62,7 +69,26 @@ impl Sink {
             },
         };
         if self.tx.try_send(env).is_err() {
-            self.loss.lock().unwrap().add(1, now_ms());
+            let active = self.active.read().unwrap();
+            if active
+                .as_ref()
+                .is_some_and(|a| a.generation == k.generation && a.session == k.session)
+            {
+                let mut slot = self.loss.lock().unwrap();
+                if slot
+                    .as_ref()
+                    .is_none_or(|m| m.generation != k.generation || m.session != k.session)
+                {
+                    *slot = Some(Missed {
+                        generation: k.generation.clone(),
+                        session: k.session,
+                        loss: Loss::default(),
+                    });
+                }
+                if let Some(missed) = slot.as_mut() {
+                    missed.loss.add(1, now_ms());
+                }
+            }
         }
     }
     pub fn call(&self, k: &Keys, epoch: &str, c: &Call, replay: bool) {
@@ -115,8 +141,29 @@ struct Writer {
     last_maintenance: Instant,
 }
 impl Writer {
+    fn try_open(dir: Option<&Path>, warned: &mut bool) -> Option<Self> {
+        match Self::open(dir?) {
+            Ok(writer) => {
+                *warned = false;
+                Some(writer)
+            }
+            Err(Error::Disabled) => {
+                *warned = false;
+                None
+            }
+            Err(e) => {
+                if !*warned {
+                    eprintln!("Saved history capture unavailable: {e}. Live collection continues.");
+                    *warned = true;
+                }
+                None
+            }
+        }
+    }
     fn open(dir: &Path) -> Result<Self> {
         let mut db = Db::open(dir, false)?;
+        let now = now_ms();
+        db.maintain(now)?;
         let keys = db.keys()?;
         let lock = OpenOptions::new()
             .create(true)
@@ -127,14 +174,13 @@ impl Writer {
             .open(dir.join("writer.lock"))?;
         rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
             .map_err(|_| Error::Busy)?;
-        let now = now_ms();
-        db.maintain(now)?;
         let status = db.status()?;
         if let Some(start) = status.active_since_ms {
             let last: Option<i64> =
                 db.conn
                     .query_row("SELECT last_commit FROM state", [], |r| r.get(0))?;
             db.commit(
+                Origin::Collector,
                 &keys,
                 &[Write {
                     change: Some(Change::Gap {
@@ -173,6 +219,7 @@ impl Writer {
         }
         if loss.count != 0 {
             self.db.commit(
+                Origin::Collector,
                 &self.keys,
                 &[Write {
                     change: Some(Change::Gap {
@@ -187,12 +234,12 @@ impl Writer {
             *loss = Loss::default();
         }
         if !batch.is_empty() {
-            if let Err(e) = self.db.commit(&self.keys, batch, now) {
+            if let Err(e) = self.db.commit(Origin::Collector, &self.keys, batch, now) {
                 if !matches!(e, Error::Full) {
                     return Err(e);
                 }
                 self.db.maintain(now)?;
-                self.db.commit(&self.keys, batch, now)?;
+                self.db.commit(Origin::Collector, &self.keys, batch, now)?;
             }
         }
         Ok(())
@@ -212,7 +259,8 @@ pub struct Capture {
 impl Capture {
     pub fn start() -> std::io::Result<Self> {
         let dir = directory().ok();
-        let writer = dir.as_ref().and_then(|p| Writer::open(p).ok());
+        let mut warned = false;
+        let writer = Writer::try_open(dir.as_deref(), &mut warned);
         let (tx, rx) = mpsc::sync_channel(256);
         let sink = Sink {
             active: Arc::new(RwLock::new(writer.as_ref().map(|w| w.keys.clone()))),
@@ -224,7 +272,7 @@ impl Capture {
         let shared = sink.clone();
         let worker = thread::Builder::new()
             .name("tell-tail-history".into())
-            .spawn(move || work(dir, writer, rx, shared, done))?;
+            .spawn(move || work(dir, writer, rx, shared, done, warned))?;
         Ok(Self {
             sink,
             stop,
@@ -246,12 +294,13 @@ fn work(
     rx: Receiver<Envelope>,
     sink: Sink,
     stop: Arc<AtomicBool>,
+    mut warned: bool,
 ) {
     let mut last = Instant::now();
     let mut loss = Loss::default();
     loop {
         if writer.is_none() && last.elapsed() >= Duration::from_secs(1) {
-            writer = dir.as_ref().and_then(|p| Writer::open(p).ok());
+            writer = Writer::try_open(dir.as_deref(), &mut warned);
             *sink.active.write().unwrap() = writer.as_ref().map(|w| w.keys.clone());
             last = Instant::now();
         }
@@ -276,13 +325,13 @@ fn work(
             }
             env = rx.try_recv().ok();
         }
-        let missed = std::mem::take(&mut *sink.loss.lock().unwrap());
-        if missed.count > 0 {
-            if loss.count == 0 {
-                loss = missed
-            } else {
-                loss.add(missed.count, missed.end)
-            }
+        if let Some(missed) = sink.loss.lock().unwrap().take()
+            && writer.as_ref().is_some_and(|w| {
+                w.keys.generation == missed.generation && w.keys.session == missed.session
+            })
+        {
+            loss.add(missed.loss.count, missed.loss.start);
+            loss.end = loss.end.max(missed.loss.end);
         }
         if let Some(w) = &mut writer {
             match w.flush(&batch, &mut loss) {
@@ -292,7 +341,9 @@ fn work(
                     loss = Loss::default();
                 }
                 Err(_) => {
-                    loss.add(batch.len().max(1) as i64, now_ms());
+                    if !batch.is_empty() {
+                        loss.add(batch.len() as i64, now_ms());
+                    }
                 }
                 Ok(()) => {}
             }
