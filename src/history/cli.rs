@@ -24,6 +24,17 @@ enum Action {
     },
     /// Preview or explicitly import a selected normalized fixture or Codex OTLP logs file.
     Import(super::import::Selection),
+    /// Register an exact recorded workspace root, optionally linking a renamed root by project ID.
+    Workspace {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        alias: String,
+        #[arg(long)]
+        same_as: Option<String>,
+    },
+    /// List registered project IDs and display aliases.
+    Workspaces,
     Status,
     Disable,
     /// Erase saved records, rotate the store identity and disable capture.
@@ -51,6 +62,20 @@ pub fn run(args: Args) -> Result<()> {
         Action::Enable { days, mib } => db.enable(days, mib)?,
         Action::Disable => db.disable()?,
         Action::Purge => db.purge()?,
+        Action::Workspace {
+            path,
+            alias,
+            same_as,
+        } => {
+            let id = db.register(&path, &alias, same_as.as_deref())?;
+            println!("{}", serde_json::json!({"id":id,"alias":alias}));
+            return Ok(());
+        }
+        Action::Workspaces => {
+            let projects: std::collections::BTreeMap<_, _> = db.registry()?.into_values().collect();
+            println!("{}", serde_json::json!({"projects":projects}));
+            return Ok(());
+        }
         Action::Status => db.maintain(crate::mcp::time::now_ms())?,
         Action::Preview | Action::Import(_) => unreachable!(),
     }

@@ -55,6 +55,7 @@ impl Selection<'_> {
         let keys = Keys {
             generation: generation.clone(),
             session: 0,
+            workspaces: Default::default(),
             key: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret),
         };
         let frame: Option<Vec<u8>> = tx

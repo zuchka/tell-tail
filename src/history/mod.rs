@@ -17,6 +17,7 @@ mod import;
 #[cfg(feature = "web")]
 pub(crate) mod reader;
 pub(crate) mod storage;
+pub mod workspace;
 const MIB: u64 = 1024 * 1024;
 const DAY: i64 = 86_400_000;
 type Result<T> = std::result::Result<T, Error>;
@@ -80,6 +81,7 @@ pub struct Keys {
     pub generation: String,
     session: i64,
     key: hmac::Key,
+    workspaces: std::sync::Arc<workspace::Registry>,
 }
 impl Keys {
     pub fn digest(&self, domain: &str, parts: &[&[u8]]) -> String {
@@ -194,7 +196,7 @@ impl Db {
                 tx.execute("INSERT INTO state(singleton,enabled,generation,secret,days,mib) VALUES(1,0,lower(hex(randomblob(16))),randomblob(32),7,100)",[])?;
             }
             tx.commit()?;
-        } else if version != 1 && version != 2 {
+        } else if !(1..=3).contains(&version) {
             return Err(Error::Storage);
         }
         if version < 2 {
@@ -205,6 +207,13 @@ impl Db {
                    CREATE INDEX aliases_record ON aliases(id);
                    CREATE TABLE gaps(seq INTEGER PRIMARY KEY,saved INTEGER NOT NULL,start INTEGER,end INTEGER);
                    PRAGMA user_version=2;")?;
+            }
+            tx.commit()?;
+        }
+        if version < 3 {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 2 {
+                tx.execute_batch("CREATE TABLE workspaces(path TEXT PRIMARY KEY,project TEXT NOT NULL,alias TEXT NOT NULL); PRAGMA user_version=3;")?;
             }
             tx.commit()?;
         }
@@ -223,6 +232,7 @@ impl Db {
         Ok(())
     }
     fn keys(&self) -> Result<Keys> {
+        let registry = self.registry()?;
         self.conn
             .query_row(
                 "SELECT generation,session,secret FROM state WHERE enabled=1",
@@ -230,6 +240,7 @@ impl Db {
                 |r| {
                     let secret: Vec<u8> = r.get(2)?;
                     Ok(Keys {
+                        workspaces: registry.into(),
                         generation: r.get(0)?,
                         session: r.get(1)?,
                         key: hmac::Key::new(hmac::HMAC_SHA256, &secret),
@@ -263,7 +274,7 @@ impl Db {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        tx.execute_batch("DELETE FROM gaps; DELETE FROM versions; DELETE FROM records; DELETE FROM coverage; DELETE FROM imports;
+        tx.execute_batch("DELETE FROM workspaces; DELETE FROM gaps; DELETE FROM versions; DELETE FROM records; DELETE FROM coverage; DELETE FROM imports;
         UPDATE state SET enabled=0,generation=lower(hex(randomblob(16))),secret=randomblob(32),session=session+1,
         seq=0,floor=0,active=NULL,last_commit=NULL,gaps=0,gap_start=NULL,gap_end=NULL;")?;
         tx.commit()?;

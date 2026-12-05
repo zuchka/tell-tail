@@ -40,7 +40,7 @@ pub fn inspect(dir: &Path) -> Result<Health> {
         "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;",
     )?;
     let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 1 | 2) {
+    if !matches!(version, 1..=3) {
         return Err(Error::Storage);
     }
     Ok(conn.query_row(
