@@ -127,3 +127,31 @@ fn preview_is_read_only_and_replay_import_reconciles_only_verified_calls() {
         1
     );
 }
+
+#[test]
+fn preview_and_import_errors_emit_only_safe_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("history");
+    let file = tmp.path().join("PRIVATE_LOCATION.ndjson");
+    fs::write(&file, b"PRIVATE_PAYLOAD\n").unwrap();
+    let path = file.to_str().unwrap();
+    let preview = run(&dir, &["history", "import", "--file", path, "--dry-run"]);
+    let json: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(json["sources"][0]["invalid"], 1);
+    assert!(!dir.exists());
+    run(&dir, &["history", "enable"]);
+    let invalid = command(&dir, &["history", "import", "--file", path, "--apply"])
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert_eq!(status(&dir)["records"], 0);
+    let alias = tmp.path().join("PRIVATE_ALIAS");
+    std::os::unix::fs::symlink(&dir, &alias).unwrap();
+    let unsafe_dir = command(&alias, &["history", "status"]).output().unwrap();
+    assert!(!unsafe_dir.status.success());
+    for result in [preview, invalid, unsafe_dir] {
+        for bytes in [result.stdout, result.stderr] {
+            assert!(!String::from_utf8_lossy(&bytes).contains("PRIVATE_"));
+        }
+    }
+}
