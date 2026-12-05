@@ -33,10 +33,23 @@ pub struct Evidence {
 pub const MAX_WITNESSES: usize = 24;
 impl Evidence {
     fn bound(&mut self) {
-        while self.witnesses.len() > MAX_WITNESSES {
-            self.witnesses.pop_last();
-            self.limited = true;
+        if self.witnesses.len() <= MAX_WITNESSES {
+            return;
         }
+        // Presence of each observed shape is evidence for the reliability verdict.
+        let all = std::mem::take(&mut self.witnesses);
+        for shape in [Shape::Request, Shape::Result, Shape::Output] {
+            if let Some(w) = all.iter().find(|w| w.shape == shape) {
+                self.witnesses.insert(w.clone());
+            }
+        }
+        for w in all {
+            if self.witnesses.len() == MAX_WITNESSES {
+                break;
+            }
+            self.witnesses.insert(w);
+        }
+        self.limited = true;
     }
     fn combine(&mut self, old: &Self) {
         self.received_ms = self.received_ms.min(old.received_ms);
@@ -287,7 +300,21 @@ mod tests {
         let item = forward.item(4, 5);
         assert_eq!(item.execution_success, Some(true));
         assert_eq!(item.inspection.unwrap().exit_code, Some(0));
-        assert_eq!(item.rollout.unwrap().witnesses.len(), 3);
+        let mut evidence = item.rollout.unwrap();
+        assert_eq!(evidence.witnesses.len(), 3);
+        for offset in 0..40 {
+            evidence.witnesses.insert(Witness {
+                file: "a".into(),
+                offset,
+                shape: Shape::Request,
+            });
+        }
+        evidence.bound();
+        assert!(evidence.limited);
+        assert_eq!(evidence.witnesses.len(), MAX_WITNESSES);
+        for shape in [Shape::Request, Shape::Result, Shape::Output] {
+            assert!(evidence.witnesses.iter().any(|w| w.shape == shape));
+        }
         assert!(!serde_json::to_string(&forward).unwrap().contains("PRIVATE"));
     }
 }
