@@ -181,3 +181,42 @@ test('live counts stay responsive during a locked archive and the next commit di
   assert.ok(status.records<386);
   assert.ok(status.last_gap_start_ms<=status.last_gap_end_ms);
 });
+
+for(const limit of ['age','size']) {
+  test(`saved count and witness bookmarks expire together after ${limit} pruning`,async t=>{
+    const {tmp,dir,cli,start}=await fixture(t);
+    cli('history','enable','--days','1','--mib','1');
+    const file=join(tmp,'selected.ndjson');
+    const writeRows=async(first,n)=>writeFile(file,Array.from({length:n},(_,i)=>JSON.stringify({
+      schema_version:1, source:'fixture',source_epoch:'original',execution_id:'PRIVATE_CHAT',
+      call_id:'PRIVATE_'+(first+i),tool:'docs.search',phase:'completed',duration_ms:first+i,
+      timestamp_ms:first+i,execution_success:true,
+    })).join('\n'));
+    const apply=()=>cli('history','import','--file',file,'--apply');
+    await writeRows(1,8); apply();
+    const server=await start(),url='/api/activity/reliability?dataset=saved&range=all';
+    const summary=await json(server,url),row=summary.rows[0], members=await json(server,row.metrics.calls.href);
+    const dist=await json(server,row.percentiles.p95.href);
+    assert.equal(members.rows.length,8);
+    if(limit==='age'){
+      const db=new DatabaseSync(join(dir,'history.sqlite3'));
+      try{db.exec('UPDATE versions SET saved=1');}finally{db.close();}
+    }else{
+      await writeRows(9,1600);apply();
+    }
+    const current=await json(server,url);
+    for(const href of [summary.href,row.metrics.calls.href,members.rows[0].href,dist.selection.witness.href]){
+      assert.equal((await fetch(new URL(href,server.url))).status,410,href);
+    }
+    if(limit==='age'){assert.deepEqual(current.rows,[]);return;}
+    const retained=current.rows[0].metrics.calls;
+    assert.ok(retained.value>0 && retained.value<1608);
+    let href=retained.href;const ids=new Set();
+    while(href){
+      const page=await json(server,href);
+      for(const record of page.rows){assert.ok(!ids.has(record.id));ids.add(record.id);}
+      href=page.next_href;
+    }
+    assert.equal(ids.size,retained.value);
+  });
+}
