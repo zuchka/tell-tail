@@ -125,3 +125,46 @@ test('passive MCP drill preserves the failure, matching ready and frozen counts 
   assert.equal(await page.locator('td > a[data-metric=recovered]').textContent(),'0');
   assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE_/);
 });
+
+test('mirrored Claude failures count once, retain both provenance references, and expire explicitly', async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'tell-tail-reliability-mirror-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const serverLog=join(dir,'mcp-server-docs.log'), aggregate=join(dir,'mcp.log');
+  const prefix='2026-11-19T12:00:';
+  const ready=prefix+'03.000Z [docs] [info] Server started and connected successfully\n';
+  await writeFile(serverLog,prefix+'00.000Z [docs] [info] Initializing server...\n'+
+    prefix+'01.000Z [docs] [error] Server transport closed unexpectedly\n'+ready);
+  await writeFile(aggregate,'');
+  const server=await monitorDesktop(['--source','claude-desktop','--log-dir',dir]);t.after(()=>server.close());
+  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
+  await page.goto(server.url+'activity/reliability?range=all&by=mcp');
+  await page.locator('td > a[data-metric=failures]').click();
+  await page.getByRole('link',{name:/^Record /}).click();
+  await page.getByRole('heading',{name:'Source references'}).waitFor();
+  const frozen=page.url();
+  assert.equal(await page.locator('tbody tr').count(),1);
+  await appendFile(aggregate,prefix+'01.031Z [error] [docs] Server transport closed unexpectedly\n');
+  await page.waitForFunction(async()=>{
+    const current=await (await fetch('/api/activity/reliability?by=mcp&range=all')).json();
+    const members=await (await fetch(current.rows[0].metrics.failures.href)).json();
+    const detail=await (await fetch(members.rows[0].href)).json();
+    return detail.evidence.length===2;
+  });
+  await page.reload();await page.getByRole('heading',{name:'Source references'}).waitFor();
+  assert.equal(await page.locator('tbody tr').count(),1);
+  await page.getByRole('link',{name:'Refresh to current evidence'}).click();
+  const failures=page.locator('td > a[data-metric=failures]');
+  await failures.waitFor();assert.equal(await failures.textContent(),'1');
+  await failures.click();await page.getByRole('link',{name:/^Record /}).click();
+  await page.getByRole('heading',{name:'Source references'}).waitFor();
+  const sources=await page.locator('tbody tr td:first-child').allTextContents();
+  assert.equal(new Set(sources).size,2);
+  assert.equal(new URL(frozen).searchParams.get('id'),new URL(page.url()).searchParams.get('id'));
+  await appendFile(serverLog,ready.repeat(1010));
+  await page.getByText(/This snapshot expired/).waitFor();
+  assert.equal(await page.locator('#results a, #results tbody tr').count(),0);
+  await page.goto(frozen);
+  await page.getByText(/This snapshot expired/).waitFor();
+  await page.getByRole('link',{name:'Refresh to current evidence'}).click();
+  await page.locator('td > a[data-metric=failures]').waitFor();
+  assert.equal(await page.locator('td > a[data-metric=failures]').textContent(),'0');
+});

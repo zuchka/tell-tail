@@ -94,6 +94,19 @@ test('Activity resolves exact chat titles and reveals private command input only
   await page.getByRole('button',{name:'Show calls in this chat'}).click();
   await page.waitForFunction(()=>document.querySelectorAll('.event-row').length===1);
   assert.match(await page.locator('.event-row').textContent(),/Release checklist/);
+  await page.goto(server.url+'activity/reliability?range=all');
+  await page.locator('td > a[data-metric=reported_failure]').waitFor();
+  assert.equal(await page.locator('td > a[data-metric=reported_failure]').textContent(),'2');
+  await page.locator('#results summary').click();
+  await page.locator('details [data-metric=exit_failed]').click();
+  await page.locator('#results tbody tr').first().waitFor();
+  assert.equal(await page.locator('#results tbody tr').count(),2);
+  assert.match(await page.locator('#results tbody').innerText(),/Host success · Exit 7/);
+  await page.getByRole('link',{name:'Record '+id,exact:true}).click();
+  await page.getByText('Captured process exit',{exact:true}).waitFor();
+  assert.equal(await page.locator('dt').filter({hasText:/^Captured process exit$/}).locator('+ dd').textContent(),'7');
+  assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE_|Release checklist/);
+
 });
 
 test('selecting a wrapper shows its own request, nested manifest and turn failures', async t => {
