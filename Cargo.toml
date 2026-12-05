@@ -39,6 +39,8 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["std
 hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"], optional = true }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "service"], optional = true }
 toml_edit = { version = "=0.22.27", default-features = false, features = ["parse", "display"], optional = true }
+rusqlite = { version = "0.37", features = ["bundled"] }
+ring = "0.17"
 
 [profile.release]
 lto = "thin"
@@ -46,7 +48,7 @@ codegen-units = 1
 strip = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["event", "fs", "net"] }
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
 signal-hook = "0.3"
 
 [dev-dependencies]

@@ -1,0 +1,57 @@
+use super::*;
+use clap::{Parser, Subcommand};
+#[derive(Parser)]
+#[command(
+    name = "tell-tail history",
+    about = "Manage saved local tool and MCP evidence"
+)]
+pub struct Args {
+    #[arg(long, global = true)]
+    dir: Option<PathBuf>,
+    #[command(subcommand)]
+    action: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// Preview saved fields and retention without creating a store.
+    Preview,
+    /// Enable local history (days and MiB include all retained evidence).
+    Enable {
+        #[arg(long,default_value_t=7,value_parser=clap::value_parser!(u32).range(1..=365))]
+        days: u32,
+        #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u32).range(1..=1024))]
+        mib: u32,
+    },
+    Status,
+    Disable,
+    /// Erase saved records, rotate the store identity and disable capture.
+    Purge,
+}
+pub fn run(args: Args) -> Result<()> {
+    if matches!(args.action, Action::Preview) {
+        println!(
+            "Default retention: 7 days, 100 MiB. Saved: tool/server/provider labels, adapter, observed outcome, duration and basis, optional numeric exit, source/receipt times, opaque scope and file references, revisions and coverage. Excluded: commands, prompts, outputs, titles, paths, credentials and native conversation IDs."
+        );
+        return Ok(());
+    }
+    let dir = args.dir.map(Ok).unwrap_or_else(directory)?;
+    let mut db = match Db::open(&dir, matches!(args.action, Action::Enable { .. })) {
+        Err(Error::Disabled) => {
+            println!("{{\"enabled\":false,\"records\":0}}");
+            return Ok(());
+        }
+        other => other?,
+    };
+    match args.action {
+        Action::Enable { days, mib } => db.enable(days, mib)?,
+        Action::Disable => db.disable()?,
+        Action::Purge => db.purge()?,
+        Action::Status => (),
+        Action::Preview => unreachable!(),
+    }
+    println!(
+        "{}",
+        serde_json::to_string(&db.status()?).map_err(|_| Error::Storage)?
+    );
+    Ok(())
+}

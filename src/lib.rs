@@ -46,3 +46,5 @@ pub mod activity;
 
 #[cfg(feature = "web")]
 pub mod log_sources;
+
+pub mod history;

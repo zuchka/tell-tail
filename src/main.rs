@@ -98,6 +98,20 @@ fn run(args: &Args) -> io::Result<i32> {
 fn main() {
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|arg| arg == "history")
+    {
+        let args = tell_tail::history::cli::Args::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail history"))
+                .chain(std::env::args_os().skip(2)),
+        );
+        if let Err(e) = tell_tail::history::cli::run(args) {
+            eprintln!("tell-tail: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|arg| arg == "tracing")
     {
         #[cfg(feature = "web")]
