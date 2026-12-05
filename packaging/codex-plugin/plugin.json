@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tell-tail",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Inspect local desktop logs and trace Codex tool results on Apple Silicon Macs.",
   "author": { "name": "Matt Abrams", "url": "https://tell-tail.dev/" },
   "license": "MIT",
