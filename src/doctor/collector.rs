@@ -8,7 +8,7 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct Target {
+pub(crate) struct Target {
     pub web: u16,
     pub trace: Option<u16>,
 }

@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod health;
 mod lifecycle;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";

@@ -1,5 +1,5 @@
 //! Read-only, allowlisted collection diagnostics suitable for support output.
-mod collector;
+pub(crate) mod collector;
 use crate::{history, mcp::time::now_ms};
 use clap::{Parser, ValueEnum};
 use serde::Serialize;
@@ -26,6 +26,8 @@ pub struct Args {
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Capability {
+    Service,
+    Exporter,
     Collector,
     Receiver,
     ToolResults,
@@ -34,6 +36,8 @@ enum Capability {
 impl Capability {
     fn code(self) -> &'static str {
         match self {
+            Self::Service => "managed.service",
+            Self::Exporter => "exporter.config",
             Self::Collector => "collector.local",
             Self::Receiver => "tools.receiver",
             Self::ToolResults => "tools.result",
@@ -43,7 +47,7 @@ impl Capability {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub(crate) enum Status {
     Ok,
     Quiet,
     Waiting,
@@ -66,7 +70,7 @@ impl Status {
     }
 }
 #[derive(Serialize)]
-struct Check {
+pub(crate) struct Check {
     code: &'static str,
     status: Status,
     source: &'static str,
@@ -80,22 +84,22 @@ struct Check {
     interval_start_ms: Option<i64>,
 }
 #[derive(Serialize)]
-struct Report {
+pub(crate) struct Report {
     schema_version: u8,
     checked_at_ms: i64,
     checks: Vec<Check>,
 }
-const NONE: &str = "No action needed.";
+pub(crate) const NONE: &str = "No action needed.";
 const DAY: i64 = 86_400_000;
 impl Report {
-    fn new(now: i64) -> Self {
+    pub(crate) fn new(now: i64) -> Self {
         Self {
             schema_version: 1,
             checked_at_ms: now,
             checks: vec![],
         }
     }
-    fn check(
+    pub(crate) fn check(
         &mut self,
         code: &'static str,
         status: Status,
@@ -121,6 +125,22 @@ impl Report {
         self.checks
             .iter()
             .any(|c| c.code == cap.code() && matches!(c.status, Status::Ok | Status::Quiet))
+    }
+    #[cfg(feature = "web")]
+    pub(crate) fn checked_at_ms(&self) -> i64 {
+        self.checked_at_ms
+    }
+    fn unsupported_manager(&mut self) {
+        for code in ["managed.install", "managed.service", "exporter.config"] {
+            self.check(
+                code,
+                Status::Unsupported,
+                "managed_setup",
+                None,
+                "Managed tracing inspection requires macOS and the web feature.",
+                "Select a manual collector with --web-port.",
+            );
+        }
     }
     fn history(&mut self) {
         use Status::*;
@@ -211,10 +231,25 @@ impl Report {
 }
 pub fn run(args: Args) -> io::Result<i32> {
     let mut report = Report::new(now_ms());
-    let target = args.web_port.map(|web| collector::Target {
-        web,
-        trace: args.trace_port,
-    });
+    #[cfg(feature = "web")]
+    let managed = if cfg!(target_os = "macos") {
+        crate::tool_trace::service::health::inspect(&mut report)
+    } else {
+        report.unsupported_manager();
+        None
+    };
+    #[cfg(not(feature = "web"))]
+    let managed = {
+        report.unsupported_manager();
+        None
+    };
+    let target = args
+        .web_port
+        .map(|web| collector::Target {
+            web,
+            trace: args.trace_port,
+        })
+        .or(managed);
     collector::inspect(&mut report, target);
     report.history();
     report.render(&mut io::stdout().lock(), args.json)?;
