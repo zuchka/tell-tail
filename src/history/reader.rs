@@ -35,7 +35,7 @@ impl Selection<'_> {
         let start = Instant::now();
         let budget = Duration::from_secs(5);
         db.conn
-            .progress_handler(2048, Some(move || start.elapsed() > budget));
+            .progress_handler(2048, Some(move || start.elapsed() > budget))?;
         db.maintain(crate::mcp::time::now_ms())?;
         let tx = db.conn.transaction()?;
         let (generation, seq, floor, secret): (String, u64, u64, Vec<u8>) =

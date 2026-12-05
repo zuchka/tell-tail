@@ -35,7 +35,7 @@ pub fn inspect(dir: &Path) -> Result<Health> {
     conn.progress_handler(
         1000,
         Some(move || start.elapsed() > Duration::from_millis(500)),
-    );
+    )?;
     conn.execute_batch(
         "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;",
     )?;
