@@ -1,0 +1,22 @@
+//! Bounded reads from a configured local dashboard.
+use std::time::Duration;
+pub(crate) fn response_json(port: u16, path: &str) -> Option<serde_json::Value> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(1)))
+        .proxy(None)
+        .max_redirects(0)
+        .max_response_header_size(8192)
+        .build()
+        .into();
+    let mut response = agent
+        .get(format!("http://127.0.0.1:{port}{path}"))
+        .call()
+        .ok()?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_string()
+        .ok()?;
+    serde_json::from_str(&body).ok()
+}

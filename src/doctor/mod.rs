@@ -1,4 +1,5 @@
 //! Read-only, allowlisted collection diagnostics suitable for support output.
+mod collector;
 use crate::{history, mcp::time::now_ms};
 use clap::{Parser, ValueEnum};
 use serde::Serialize;
@@ -10,6 +11,12 @@ use std::io::{self, Write};
     about = "Inspect collection health and evidence without changing settings"
 )]
 pub struct Args {
+    /// Inspect this explicitly selected Tell-Tail dashboard on IPv4 loopback.
+    #[arg(long,value_parser=clap::value_parser!(u16).range(1..))]
+    web_port: Option<u16>,
+    /// Check the matching receiver socket without sending an OTLP batch.
+    #[arg(long,requires="web_port",value_parser=clap::value_parser!(u16).range(1..))]
+    trace_port: Option<u16>,
     /// Emit the versioned support report.
     #[arg(long)]
     json: bool,
@@ -19,11 +26,17 @@ pub struct Args {
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Capability {
+    Collector,
+    Receiver,
+    ToolResults,
     History,
 }
 impl Capability {
     fn code(self) -> &'static str {
         match self {
+            Self::Collector => "collector.local",
+            Self::Receiver => "tools.receiver",
+            Self::ToolResults => "tools.result",
             Self::History => "history.commit",
         }
     }
@@ -37,6 +50,7 @@ enum Status {
     Disabled,
     Degraded,
     Broken,
+    Unsupported,
 }
 impl Status {
     fn label(self) -> &'static str {
@@ -46,6 +60,7 @@ impl Status {
             Self::Waiting => "waiting",
             Self::Disabled => "disabled",
             Self::Degraded => "degraded",
+            Self::Unsupported => "unsupported",
             Self::Broken => "broken",
         }
     }
@@ -196,6 +211,11 @@ impl Report {
 }
 pub fn run(args: Args) -> io::Result<i32> {
     let mut report = Report::new(now_ms());
+    let target = args.web_port.map(|web| collector::Target {
+        web,
+        trace: args.trace_port,
+    });
+    collector::inspect(&mut report, target);
     report.history();
     report.render(&mut io::stdout().lock(), args.json)?;
     Ok(i32::from(

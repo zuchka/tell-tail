@@ -50,3 +50,5 @@ pub mod log_sources;
 pub mod history;
 
 pub mod doctor;
+
+mod loopback;
