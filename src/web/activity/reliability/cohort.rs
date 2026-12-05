@@ -78,7 +78,7 @@ impl<'a> Filter<'a> {
             && self.historical.is_none_or(|v| v == i.historical)
             && self.client.is_none_or(|v| v == i.client)
     }
-    fn in_range(&self, i: &Item) -> bool {
+    pub(super) fn in_range(&self, i: &Item) -> bool {
         let t = if self.clock == "receipt" {
             Some(i.received_ms)
         } else {

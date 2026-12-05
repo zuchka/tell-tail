@@ -33,6 +33,8 @@ const PARAMS: &[&str] = &[
     "metric",
     "issue",
     "cursor",
+    "dataset",
+    "floor",
 ];
 type Params = BTreeMap<String, String>;
 
@@ -225,6 +227,49 @@ fn evidence(
     Ok((ids.len(), rows, metadata))
 }
 
+fn archive_error(e: crate::history::Error) -> &'static str {
+    use crate::history::Error::*;
+    match e {
+        Disabled => "Saved history unavailable",
+        Expired => "Saved evidence expired",
+        Invalid => "Invalid history selection",
+        Busy => "History reader busy",
+        Storage | Full | Privacy => "History storage error",
+    }
+}
+pub(super) fn selection(p: &Params) -> Result<crate::history::reader::Selection<'_>, &'static str> {
+    let number = |key| {
+        p.get(key)
+            .map(|s| s.parse::<u64>().map_err(|_| "Invalid history pin"))
+            .transpose()
+    };
+    Ok(crate::history::reader::Selection {
+        dataset: p.get("dataset").ok_or("Missing history selection")?,
+        epoch: p.get("epoch").map(String::as_str),
+        at: number("as_of")?,
+        floor: number("floor")?,
+    })
+}
+pub(super) fn saved_item(p: &Params, id: u64) -> Result<Item, &'static str> {
+    if !p.contains_key("as_of") || p.contains_key("input") {
+        return Err("Expected a pinned saved record");
+    }
+    selection(p)?
+        .read("", Some(id), |_| true)
+        .map_err(archive_error)?
+        .items
+        .pop()
+        .ok_or("Saved evidence expired")
+}
+pub(super) fn error_response(e: &'static str) -> Response {
+    match e {
+        "History reader busy" => (StatusCode::SERVICE_UNAVAILABLE, e).into_response(),
+        "Collector unavailable" | "History storage error" => {
+            (StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
+        }
+        _ => failure(e),
+    }
+}
 fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> {
     let cursor = p.remove("cursor");
     let pinned = p.contains_key("epoch") && p.contains_key("as_of");
@@ -241,26 +286,44 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         return Err("Unexpected summary filter");
     }
     let f = Filter::parse(&p, pinned)?;
-    let (epoch, at, items, sources, evicted) = {
+    let (epoch, at, items, coverage, archive_keys, extension) = if p.contains_key("dataset") {
+        let select = selection(&p)?;
+        let page = select
+            .read(if f.by == "mcp" { "mcp" } else { "tool" }, None, |i| {
+                f.source_matches(i) && (f.in_range(i) || i.occurred_ms.is_none())
+            })
+            .map_err(archive_error)?;
+        (
+            page.generation,
+            page.at,
+            page.items,
+            page.coverage,
+            Some(page.keys),
+            format!("&dataset={}&floor={}", select.dataset, page.floor),
+        )
+    } else {
+        if p.contains_key("floor") {
+            return Err("Unexpected retention floor");
+        }
         let s = app.shared.lock().map_err(|_| "Collector unavailable")?;
         let at = watermark(&s, &p)?;
-        let items: Vec<Item> = s
+        let items = s
             .view(at)?
             .into_iter()
             .filter(|i| f.source_matches(i))
             .cloned()
             .collect();
-        (
-            s.epoch.clone(),
-            at,
-            items,
-            s.sources_at(at)?,
-            s.has_evicted_items(),
-        )
+        let sources = s.sources_at(at)?;
+        let mut coverage =
+            serde_json::to_value(crate::history::storage::Coverage::from_live(&sources))
+                .expect("coverage fields");
+        coverage["trace"] = sources.trace.status.into();
+        coverage["evicted"] = s.has_evicted_items().into();
+        (s.epoch.clone(), at, items, coverage, None, String::new())
     };
     let links = Links {
-        base: f.base(&epoch, at),
-        pin: format!("epoch={epoch}&as_of={at}"),
+        base: f.base(&epoch, at) + &extension,
+        pin: format!("epoch={epoch}&as_of={at}{extension}"),
     };
     let mut href = format!(
         "{BASE}{}?{}",
@@ -276,6 +339,15 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         }
     }
     let token = |offset: usize| -> Result<String, &'static str> {
+        if let Some(k) = &archive_keys {
+            return Ok(format!(
+                "{offset}.{}",
+                k.digest(
+                    "history-cursor-v1",
+                    &[href.as_bytes(), &(offset as u64).to_be_bytes()]
+                )
+            ));
+        }
         Ok(format!(
             "{offset}.{}",
             app.shared
@@ -335,29 +407,36 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
     Ok(
         json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
         "total":total,"offset":offset,"rows":rows,"next_href":next,"selection":metadata,
-        "coverage":{"demo":sources.demo,"evicted":evicted,"trace_enabled":sources.trace.enabled,"trace":sources.trace.status,"result_only":sources.trace.result_only,"projection_gap":sources.projection_gaps>0,
-        "limited_discovery":sources.discovery_limited,"missing_roots":sources.roots.iter().any(|r|r.status!="watching"),
-        "limited_history":sources.files.iter().any(|f|f.0.history_omitted_bytes>0),
-        "unread_sources":sources.open_failures>0 || sources.rejected_files>0,
-        "unsupported":sources.unsupported_records>0 || sources.trace.ignored_records>0,
-        "rejected_trace":sources.trace.rejected_batches>0}}),
+        "coverage":coverage}),
     )
 }
 
-fn read(app: App, req: Request, drill: bool) -> Response {
+async fn read(app: App, req: Request, drill: bool) -> Response {
     let p = match super::super::trace::query(&req, PARAMS) {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    match result(&app, p, drill) {
+    let response = if p.contains_key("dataset") {
+        let Ok(slot) = app.archive_readers.clone().try_acquire_owned() else {
+            return error_response("History reader busy");
+        };
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            result(&app, p, drill)
+        })
+        .await
+        .unwrap_or(Err("History storage error"))
+    } else {
+        result(&app, p, drill)
+    };
+    match response {
         Ok(v) => json(&v, 64 * 1024),
-        Err("Collector unavailable") => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-        Err(e) => failure(e),
+        Err(e) => error_response(e),
     }
 }
 pub(super) async fn summary(State(app): State<App>, req: Request) -> Response {
-    read(app, req, false)
+    read(app, req, false).await
 }
 pub(super) async fn members(State(app): State<App>, req: Request) -> Response {
-    read(app, req, true)
+    read(app, req, true).await
 }

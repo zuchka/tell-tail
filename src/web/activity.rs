@@ -24,6 +24,7 @@ use tokio::sync::Semaphore;
 struct App {
     shared: Shared,
     streams: Arc<Semaphore>,
+    archive_readers: Arc<Semaphore>,
 }
 const QUERY: &[&str] = &[
     "epoch",
@@ -234,13 +235,29 @@ async fn sources(State(app): State<App>, req: Request) -> Response {
     read(&app, &req, Query::Sources)
 }
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
-    let p = match super::trace::query(&req, &["epoch", "as_of", "input"]) {
+    let p = match super::trace::query(&req, &["epoch", "as_of", "input", "floor", "dataset"]) {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let item = match app.shared.lock() {
-        Ok(s) => watermark(&s, &p).and_then(|at| s.detail(id, at)),
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let item = if p.contains_key("dataset") {
+        let Ok(slot) = app.archive_readers.try_acquire_owned() else {
+            return reliability::error_response("History reader busy");
+        };
+        let params = p.clone();
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            reliability::saved_item(&params, id)
+        })
+        .await
+        .unwrap_or(Err("History storage error"))
+    } else {
+        if p.contains_key("floor") {
+            return failure("Unexpected retention floor");
+        }
+        match app.shared.lock() {
+            Ok(s) => watermark(&s, &p).and_then(|at| s.detail(id, at)),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
     };
     match item {
         Ok(item) if p.contains_key("input") => {
@@ -262,7 +279,31 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
                 16 * 1024,
             )
         }
-        Err(e) => failure(e),
+        Err(e) => reliability::error_response(e),
+    }
+}
+async fn history_status(State(app): State<App>, req: Request) -> Response {
+    if let Err(e) = super::trace::query(&req, &[]) {
+        return e.into_response();
+    }
+    let Ok(slot) = app.archive_readers.try_acquire_owned() else {
+        return reliability::error_response("History reader busy");
+    };
+    let answer=tokio::task::spawn_blocking(move||{
+        let _slot=slot;
+        let mut db=crate::history::Db::open(&crate::history::directory()?,false)?;
+        db.maintain(crate::mcp::time::now_ms())?;
+        let s=db.status()?;
+        Ok::<_,crate::history::Error>(serde_json::json!({"enabled":s.enabled,"generation":s.generation,"watermark":s.watermark.to_string(),"floor":s.floor.to_string(),"days":s.days,"mib":s.mib}))
+    }).await;
+    match answer {
+        Ok(Ok(v)) => json(&v, 4096),
+        Ok(Err(crate::history::Error::Disabled)) => json(
+            &serde_json::json!({"enabled":false,"generation":null}),
+            4096,
+        ),
+        Ok(Err(crate::history::Error::Busy)) => reliability::error_response("History reader busy"),
+        _ => reliability::error_response("History storage error"),
     }
 }
 async fn events(State(app): State<App>, req: Request) -> Response {
@@ -407,9 +448,11 @@ pub(super) fn router(shared: Shared) -> Router {
         .route("/api/activity/problems", get(problems))
         .route("/api/activity/sources", get(sources))
         .route("/api/activity/item/{id}", get(detail))
+        .route("/api/activity/history", get(history_status))
         .route("/api/activity/events", get(events))
         .with_state(App {
             shared,
+            archive_readers: Arc::new(Semaphore::new(2)),
             streams: Arc::new(Semaphore::new(super::STREAMS)),
         })
 }

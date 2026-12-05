@@ -315,6 +315,12 @@ impl Db {
         loop {
             let pages: u64 = self.conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
             let pressure = pages > soft;
+            if !pressure {
+                let expired:bool=self.conn.query_row("SELECT EXISTS(SELECT 1 FROM versions WHERE saved<?1) OR EXISTS(SELECT 1 FROM coverage WHERE saved<?1) OR EXISTS(SELECT 1 FROM gaps WHERE saved<?1) OR EXISTS(SELECT 1 FROM imports WHERE saved<?1)",[cut],|r|r.get(0))?;
+                if !expired {
+                    break;
+                }
+            }
             let tx = self
                 .conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;

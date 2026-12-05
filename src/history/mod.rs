@@ -13,6 +13,8 @@ pub mod capture;
 pub mod cli;
 pub mod fact;
 mod import;
+#[cfg(feature = "web")]
+pub(crate) mod reader;
 pub(crate) mod storage;
 const MIB: u64 = 1024 * 1024;
 const DAY: i64 = 86_400_000;
@@ -45,7 +47,7 @@ impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         use rusqlite::ErrorCode::*;
         match e.sqlite_error_code() {
-            Some(DatabaseBusy | DatabaseLocked) => Self::Busy,
+            Some(DatabaseBusy | DatabaseLocked | OperationInterrupted) => Self::Busy,
             Some(DiskFull) => Self::Full,
             _ => Self::Storage,
         }
