@@ -101,6 +101,8 @@ struct Report<'a> {
     evidence: Option<EvidencePage>,
     adapter: &'static str,
     position_unit: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_ref: Option<String>,
     ignored: usize,
     available: bool,
     observations: u64,
@@ -329,6 +331,10 @@ impl Selection {
             return Err(Error::Invalid);
         }
         let keys = db.keys()?;
+        if let Data::Rollout(_) = &input.data {
+            report.source_ref =
+                Some(keys.digest("rollout-file-v1", &[&input.file_id, input.hash.as_ref()]));
+        }
         let ledger = keys.digest(
             "file-import-ledger-v1",
             &[
@@ -358,7 +364,7 @@ impl Selection {
             return Ok(());
         }
         if let Data::Rollout(r) = &input.data {
-            let file = keys.digest("rollout-file-v1", &[&input.file_id, input.hash.as_ref()]);
+            let file = report.source_ref.as_deref().ok_or(Error::Invalid)?;
             for chunk in r.calls[pos as usize..].chunks(16) {
                 if cancel() {
                     return Ok(());
@@ -368,7 +374,7 @@ impl Selection {
                     .iter()
                     .map(|c| Write {
                         change: self.matches(c.occurred()).then(|| {
-                            Change::Fact(Box::new(c.entry(r, &keys, &file, &input.file_id, now)))
+                            Change::Fact(Box::new(c.entry(r, &keys, file, &input.file_id, now)))
                         }),
                         position: None,
                     })

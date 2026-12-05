@@ -48,7 +48,7 @@ enum Action {
 pub fn run(args: Args) -> Result<()> {
     if matches!(args.action, Action::Preview) {
         println!(
-            "Default retention: 7 days, 100 MiB. Saved: tool/server/provider labels, adapter, observed outcome, duration and basis, optional numeric exit, source/receipt times, opaque scope and file references, revisions and coverage. Excluded: commands, prompts, outputs, titles, paths, credentials and native conversation IDs."
+            "Default retention: 7 days, 100 MiB. Saved: tool/server/provider labels, adapter, observed outcome, duration and basis, optional numeric exit, source/receipt times, opaque scope and file references, revisions and coverage. Registered workspaces add a project alias and ID with available branch/revision. A selected Codex CLI rollout adds a turn reference, field presence and source byte offsets. Excluded: commands, prompts, outputs, titles, paths, credentials and native conversation IDs."
         );
         return Ok(());
     }

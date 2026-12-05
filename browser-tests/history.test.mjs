@@ -239,7 +239,7 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   assert.equal(run('--dry-run').selected,125);
   cli('history','enable');
   const project=JSON.parse(cli('history','workspace','--path','/PRIVATE/worktree','--alias','Demo')).id;
-  assert.equal(run('--apply').committed_through,125);
+  const applied=run('--apply');assert.equal(applied.committed_through,125);
   const {server,post}=await receiver(tmp,start);
   const base='/api/activity/reliability?dataset=saved&range=all&by=tool&client=codex_cli&project='+project;
   const summary=await json(server,base);assert.equal(summary.projects[project],'Demo');
@@ -250,7 +250,7 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   const original=await json(server,first.href);
   assert.equal(original.client,'codex_cli');assert.equal(original.workspace.alias,'Demo');assert.equal(original.rollout.witnesses.length,3);
   const raw=Buffer.from(contents);
-  for(const w of original.rollout.witnesses){const record=JSON.parse(raw.subarray(w.offset).toString().split('\n')[0]);assert.equal(record.payload.item?.id??record.payload.call_id,'native_0');}
+  for(const w of original.rollout.witnesses){assert.equal(w.file,applied.source_ref);const record=JSON.parse(raw.subarray(w.offset).toString().split('\n')[0]);assert.equal(record.payload.item?.id??record.payload.call_id,'native_0');}
   assert.equal((await json(server,base.replace(project,'unknown'))).rows.length,0);
   const before=JSON.parse(cli('history','status')).watermark;run('--apply');assert.equal(JSON.parse(cli('history','status')).watermark,before);
 
@@ -289,4 +289,3 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
   assert.equal(new URL(page.url()).searchParams.get('project'),project);
   for(const f of await readdir(dir))assert.ok(!(await readFile(join(dir,f))).includes('PRIVATE_'));
 });
-
