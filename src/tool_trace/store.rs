@@ -98,6 +98,7 @@ pub struct Snapshot {
 }
 
 pub struct Store {
+    pub history: Option<(crate::history::Keys, bool)>,
     identity: Identity,
     epoch: String,
     calls: BTreeMap<u64, Tracked>,
@@ -119,6 +120,7 @@ impl Default for Store {
         let identity = Identity::default();
         let epoch = identity.label("collector", 0);
         Self {
+            history: None,
             identity,
             epoch,
             calls: BTreeMap::new(),
@@ -264,6 +266,9 @@ impl Store {
             }
         }
         let tracked = self.calls.get_mut(&id).expect("inserted or retained call");
+        if let Some((keys, replay)) = &self.history {
+            tracked.call.history_key = keys.call_key(&o, *replay);
+        }
         let before = tracked.call.clone();
         self.counts.accepted_observations += 1;
         if !tracked.observe(&o) {

@@ -10,6 +10,7 @@ use std::{
 };
 
 pub mod cli;
+pub mod fact;
 const MIB: u64 = 1024 * 1024;
 const DAY: i64 = 86_400_000;
 type Result<T> = std::result::Result<T, Error>;

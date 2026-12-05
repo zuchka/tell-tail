@@ -28,6 +28,7 @@ pub struct SourceView {
     pub boundaries: u64,
 }
 pub struct Record<'a> {
+    pub file_identity: (u64, u64),
     pub source_id: u64,
     pub generation: u64,
     pub offset: u64,
@@ -279,7 +280,9 @@ impl Source {
                 view.oversized += 1;
                 return;
             }
+            use std::os::unix::fs::MetadataExt;
             emit(Record {
+                file_identity: (metadata.dev(), metadata.ino()),
                 source_id: view.id,
                 generation: view.generation,
                 offset,

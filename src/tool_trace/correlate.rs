@@ -25,6 +25,7 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                history_key: None,
                 inspection: observation.inspection.clone(),
                 id,
                 revision: 0,

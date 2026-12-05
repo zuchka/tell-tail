@@ -72,6 +72,7 @@ pub struct Snapshot {
     pub view_omitted: usize,
 }
 pub struct Store {
+    pub history: Option<crate::history::Keys>,
     pub demo: bool,
     pub events: VecDeque<Event>,
     pub issues: VecDeque<Issue>,
@@ -91,6 +92,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Self {
         Self {
+            history: None,
             demo: false,
             events: VecDeque::new(),
             issues: VecDeque::new(),
@@ -120,6 +122,7 @@ impl Store {
             return None;
         };
         let evidence = Evidence {
+            archive: self.history.as_ref().map(|k| k.edge(&r)),
             source_id: r.source_id,
             generation: r.generation,
             offset: r.offset,
@@ -189,7 +192,24 @@ impl Store {
             Some(reason) => format!("{}: {}", p.kind.label(), reason.label()),
             None => p.kind.label().into(),
         };
+        let saved_scope = self.history.as_ref().filter(|_| scope_known).and_then(|k| {
+            if let Some(native) = p.scope.as_ref() {
+                Some(k.digest(
+                    "mcp-scope-v1",
+                    &[
+                        p.host.label().as_bytes(),
+                        p.server.as_bytes(),
+                        native.as_bytes(),
+                    ],
+                ))
+            } else if p.kind == Kind::Starting {
+                evidence.archive.as_ref().map(|e| e.key.clone())
+            } else {
+                prior_start.and_then(|e| e.saved_scope.clone())
+            }
+        });
         let event = Event {
+            saved_scope,
             id,
             host: p.host,
             server: p.server,
@@ -376,6 +396,7 @@ mod tests {
     use super::*;
     fn put(s: &mut Store, source: u64, host: Host, line: &str) {
         s.accept(Record {
+            file_identity: (0, 1),
             source_id: source,
             generation: 0,
             offset: 0,
@@ -507,6 +528,7 @@ mod tests {
         );
         assert!(!s.events[1].scope_known);
         s.accept(Record {
+            file_identity: (0, 1),
             source_id: 1,
             generation: 1,
             offset: 0,

@@ -98,7 +98,7 @@ impl Observation {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Eq, PartialEq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Running,
@@ -110,7 +110,7 @@ pub enum Status {
     Conflict,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum DurationBasis {
     SourceReported,
@@ -119,6 +119,8 @@ pub enum DurationBasis {
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Call {
+    #[serde(skip)]
+    pub history_key: Option<crate::history::fact::CallKey>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<Arc<Inspection>>,
     #[serde(serialize_with = "decimal")]
