@@ -20,6 +20,8 @@ use std::{
 pub type Shared = Arc<Mutex<Store>>;
 pub struct Bridge {
     pub shared: Shared,
+    history: Option<crate::history::capture::Sink>,
+    epoch: String,
     trace_sequence: u64,
     unsupported: u64,
     ignored: u64,
@@ -27,9 +29,12 @@ pub struct Bridge {
     source_tick: Instant,
 }
 impl Bridge {
-    pub fn new(shared: Shared) -> Self {
+    pub fn new(shared: Shared, history: Option<crate::history::capture::Sink>) -> Self {
+        let epoch = shared.lock().unwrap().epoch.clone();
         Self {
             shared,
+            history,
+            epoch,
             trace_sequence: 0,
             unsupported: 0,
             ignored: 0,
@@ -52,7 +57,15 @@ impl Bridge {
             "file-{}-{}-{}",
             record.source_id, record.generation, record.offset
         );
-        let event = mcp.lock().ok().and_then(|mut s| s.accept_delta(record));
+        let keys = self.history.as_ref().and_then(|h| h.keys());
+        let event = mcp.lock().ok().and_then(|mut s| {
+            s.history = keys.clone();
+            let event = s.accept_delta(record)?;
+            if let (Some(sink), Some(k)) = (&self.history, &keys) {
+                sink.mcp(k, &self.epoch, &event, s.sequence);
+            }
+            Some(event)
+        });
         if let Some(event) = event {
             self.accept(format!("mcp-{}", event.id), project::mcp(&event));
         } else {
@@ -119,6 +132,11 @@ impl Bridge {
             projection_gaps: self.gaps,
             trace,
         };
+        if let Some(h) = &self.history
+            && h.keys().is_some()
+        {
+            h.coverage(crate::history::storage::Coverage::from_live(&sources));
+        }
         if self
             .shared
             .lock()

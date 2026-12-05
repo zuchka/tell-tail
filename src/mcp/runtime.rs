@@ -22,6 +22,7 @@ pub struct Running {
     pub activity: Option<crate::activity::runtime::Shared>,
     pub logs: Option<super::log_metrics::Shared>,
     pub traces: crate::tool_trace::live::Shared,
+    _history: Option<crate::history::capture::Capture>,
     #[cfg(feature = "web")]
     trace_receiver: Option<crate::tool_trace::receiver::Running>,
     stop: Arc<AtomicUsize>,
@@ -38,6 +39,14 @@ impl Running {
             .desktop
             .then(|| Arc::new(Mutex::new(crate::activity::store::Store::default())));
         let traces = Arc::new(Mutex::new(crate::tool_trace::live::State::default()));
+        let history = args
+            .desktop
+            .then(crate::history::capture::Capture::start)
+            .transpose()?;
+        let sink = history.as_ref().map(|h| h.sink.clone());
+        traces.lock().unwrap().store.history = sink
+            .clone()
+            .map(|s| (s, args.trace_replay.is_some() || args.demo));
         #[cfg(feature = "web")]
         let trace_receiver = args
             .trace_port
@@ -75,7 +84,8 @@ impl Running {
             let worker = thread::Builder::new()
                 .name("tell-tail-trace-replay".into())
                 .spawn(move || {
-                    let mut bridge = projection.map(crate::activity::runtime::Bridge::new);
+                    let mut bridge =
+                        projection.map(|p| crate::activity::runtime::Bridge::new(p, sink));
                     if crate::tool_trace::replay::load_web(file, &trace_slot, &cancel).is_err() {
                         let mut t = trace_slot.lock().unwrap();
                         t.rejected_records += 1;
@@ -102,6 +112,7 @@ impl Running {
                 logs,
                 activity,
                 traces,
+                _history: history,
                 #[cfg(feature = "web")]
                 trace_receiver,
                 stop,
@@ -131,7 +142,7 @@ impl Running {
         let worker = thread::Builder::new()
             .name("tell-tail-mcp".into())
             .spawn(move || {
-                let mut bridge = projection.map(crate::activity::runtime::Bridge::new);
+                let mut bridge = projection.map(|p| crate::activity::runtime::Bridge::new(p, sink));
                 let mut collector = Collector::new(roots);
                 loop {
                     if let Some(demo) = &mut demo {
@@ -198,6 +209,7 @@ impl Running {
             logs,
             activity,
             traces,
+            _history: history,
             #[cfg(feature = "web")]
             trace_receiver,
             stop,

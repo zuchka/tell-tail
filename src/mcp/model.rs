@@ -139,6 +139,8 @@ pub struct Evidence {
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
     #[serde(skip)]
+    pub saved_generation: Option<String>,
+    #[serde(skip)]
     pub saved_scope: Option<String>,
     pub id: u64,
     pub host: Host,

@@ -1,0 +1,92 @@
+use serde_json::Value;
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_tell-tail"));
+    c.env("TELL_TAIL_HISTORY_DIR", dir).args(args);
+    c
+}
+fn run(dir: &Path, args: &[&str]) -> Output {
+    let out = command(dir, args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out
+}
+fn status(dir: &Path) -> Value {
+    serde_json::from_slice(&run(dir, &["history", "status"]).stdout).unwrap()
+}
+const REPLAY: &str = "tests/fixtures/tool-trace/reliability.ndjson";
+#[test]
+fn opted_in_collector_commits_before_clean_exit_and_discloses_a_crash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("history");
+    run(
+        &dir,
+        &[
+            "desktop",
+            "--trace-replay",
+            REPLAY,
+            "--once",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(!dir.exists());
+    run(&dir, &["history", "enable"]);
+    run(
+        &dir,
+        &[
+            "desktop",
+            "--trace-replay",
+            REPLAY,
+            "--once",
+            "--output",
+            "json",
+        ],
+    );
+    let a = status(&dir);
+    assert_eq!(a["records"], 5);
+    assert!(a["active_since_ms"].is_null());
+    let mut live = command(
+        &dir,
+        &["desktop", "--trace-replay", REPLAY, "--output", "json"],
+    )
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while status(&dir)["records"] != 6 {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(25));
+    }
+    live.kill().unwrap();
+    live.wait().unwrap();
+    run(
+        &dir,
+        &[
+            "desktop",
+            "--trace-replay",
+            REPLAY,
+            "--once",
+            "--output",
+            "json",
+        ],
+    );
+    let b = status(&dir);
+    assert_eq!(b["records"], 7);
+    assert_eq!(b["gaps"], 1);
+    assert!(b["active_since_ms"].is_null());
+    for f in fs::read_dir(&dir).unwrap().flatten() {
+        let bytes = fs::read(f.path()).unwrap();
+        assert!(!bytes.windows(7).any(|v| v == b"PRIVATE"));
+    }
+}

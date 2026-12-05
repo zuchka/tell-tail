@@ -246,6 +246,7 @@ impl Fact {
                 edges,
             } => {
                 let mut i = project::mcp(&Event {
+                    saved_generation: None,
                     id,
                     host: *host,
                     server: server.clone(),
@@ -298,7 +299,7 @@ mod tests {
         db.enable(7, 100).unwrap();
         let keys = db.keys().unwrap();
         let mut store = crate::tool_trace::store::Store::default();
-        store.history = Some((keys.clone(), true));
+        store.fixture_keys = Some(keys.clone());
         let mut o=Observation::parse(br#"{"schema_version":1,"source":"PRIVATE_SOURCE","source_epoch":"PRIVATE_EPOCH","execution_id":"PRIVATE_CHAT","call_id":"PRIVATE_CALL","tool":"functions.exec","phase":"completed","timestamp_ms":33}"#).unwrap();
         o.inspection = Some(Arc::new(Inspection {
             chat: Some("PRIVATE_TITLE".into()),

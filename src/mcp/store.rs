@@ -209,6 +209,7 @@ impl Store {
             }
         });
         let event = Event {
+            saved_generation: self.history.as_ref().map(|k| k.generation.clone()),
             saved_scope,
             id,
             host: p.host,

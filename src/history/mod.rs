@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+pub mod capture;
 pub mod cli;
 pub mod fact;
 pub(crate) mod storage;
@@ -239,7 +240,7 @@ impl Db {
             return Err(Error::Invalid);
         }
         self.conn.execute(
-            "UPDATE state SET enabled=1,days=?1,mib=?2",
+            "UPDATE state SET session=session+(days!=?1 OR mib!=?2),enabled=1,days=?1,mib=?2",
             params![days, mib],
         )?;
         self.maintain(crate::mcp::time::now_ms())

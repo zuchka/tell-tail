@@ -98,7 +98,8 @@ pub struct Snapshot {
 }
 
 pub struct Store {
-    pub history: Option<(crate::history::Keys, bool)>,
+    pub history: Option<(crate::history::capture::Sink, bool)>,
+    pub(crate) fixture_keys: Option<crate::history::Keys>,
     identity: Identity,
     epoch: String,
     calls: BTreeMap<u64, Tracked>,
@@ -121,6 +122,7 @@ impl Default for Store {
         let epoch = identity.label("collector", 0);
         Self {
             history: None,
+            fixture_keys: None,
             identity,
             epoch,
             calls: BTreeMap::new(),
@@ -266,9 +268,16 @@ impl Store {
             }
         }
         let tracked = self.calls.get_mut(&id).expect("inserted or retained call");
-        if let Some((keys, replay)) = &self.history {
+        let active = self
+            .history
+            .as_ref()
+            .and_then(|(sink, replay)| Some((sink, sink.keys()?, *replay)));
+        if let Some((_, keys, replay)) = &active {
             tracked.call.history_key = keys.call_key(&o, *replay);
+        } else if let Some(keys) = &self.fixture_keys {
+            tracked.call.history_key = keys.call_key(&o, true);
         }
+
         let before = tracked.call.clone();
         self.counts.accepted_observations += 1;
         if !tracked.observe(&o) {
@@ -279,6 +288,9 @@ impl Store {
         self.sequence += 1;
         tracked.call.revision = self.sequence;
         let updated = tracked.call.clone();
+        if let Some((sink, keys, replay)) = active {
+            sink.call(&keys, &self.epoch, &updated, replay);
+        }
         if existing.is_some() {
             self.revisions.push_back(before);
         }
@@ -311,6 +323,11 @@ impl Store {
         if tracked.gap() {
             self.sequence = next;
             tracked.call.revision = next;
+            if let Some((sink, replay)) = &self.history
+                && let Some(keys) = sink.keys()
+            {
+                sink.call(&keys, &self.epoch, &tracked.call, *replay);
+            }
             self.revisions.push_back(before);
             self.revisions.push_back(tracked.call.clone());
             self.counts.incomplete_calls += 1;
