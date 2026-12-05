@@ -11,6 +11,7 @@ use std::{
 
 pub mod cli;
 pub mod fact;
+pub(crate) mod storage;
 const MIB: u64 = 1024 * 1024;
 const DAY: i64 = 86_400_000;
 type Result<T> = std::result::Result<T, Error>;
@@ -185,8 +186,19 @@ impl Db {
                 tx.execute("INSERT INTO state(singleton,enabled,generation,secret,days,mib) VALUES(1,0,lower(hex(randomblob(16))),randomblob(32),7,100)",[])?;
             }
             tx.commit()?;
-        } else if version != 1 {
+        } else if version != 1 && version != 2 {
             return Err(Error::Storage);
+        }
+        if version < 2 {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
+                tx.execute_batch("ALTER TABLE records ADD COLUMN domain TEXT NOT NULL DEFAULT 'tool';
+                   CREATE TABLE aliases(alias TEXT PRIMARY KEY,id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE);
+                   CREATE INDEX aliases_record ON aliases(id);
+                   CREATE TABLE gaps(seq INTEGER PRIMARY KEY,saved INTEGER NOT NULL,start INTEGER,end INTEGER);
+                   PRAGMA user_version=2;")?;
+            }
+            tx.commit()?;
         }
         let db = Self { conn };
         let mib = db
@@ -230,7 +242,7 @@ impl Db {
             "UPDATE state SET enabled=1,days=?1,mib=?2",
             params![days, mib],
         )?;
-        self.ceiling(mib)
+        self.maintain(crate::mcp::time::now_ms())
     }
     fn disable(&self) -> Result<()> {
         self.conn.execute(
@@ -243,7 +255,7 @@ impl Db {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        tx.execute_batch("DELETE FROM versions; DELETE FROM records; DELETE FROM coverage; DELETE FROM imports;
+        tx.execute_batch("DELETE FROM gaps; DELETE FROM versions; DELETE FROM records; DELETE FROM coverage; DELETE FROM imports;
         UPDATE state SET enabled=0,generation=lower(hex(randomblob(16))),secret=randomblob(32),session=session+1,
         seq=0,floor=0,active=NULL,last_commit=NULL,gaps=0,gap_start=NULL,gap_end=NULL;")?;
         tx.commit()?;
