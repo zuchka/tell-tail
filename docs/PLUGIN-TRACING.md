@@ -240,7 +240,7 @@ Use a private directory and a stable loopback port:
 ```sh
 mkdir -p "$HOME/.config/tell-tail"
 chmod 700 "$HOME/.config/tell-tail"
-cargo run --locked -- mcp --trace-port 4318 \
+cargo run --locked -- ai --trace-port 4318 \
   --trace-token-file "$HOME/.config/tell-tail/trace.key" \
   --trace-config-out "$HOME/.config/tell-tail/otel.toml" --open
 ```
@@ -255,9 +255,8 @@ do not paste their contents into issues, chats, URLs, or command arguments.
    configuration. Do not append a second `[otel]` table. Preserve an existing or
    managed exporter; where required, use an approved collector routing setup.
 3. Restart the desktop app so the relevant execution engine loads the exporter.
-4. Invoke a harmless plugin lookup. Check **Receiving tool results**, then filter
-   Plugin to `railway` and inspect the call. An unrelated telemetry batch alone
-   does not prove plugin coverage.
+4. Invoke a read-only plugin tool. Open **Tools & MCP** and check for the
+   tool’s name, outcome and duration.
 
 The generated fragment disables prompt and agent-response logging. The exporter
 may still send tool arguments/output in a batch. The default receiver discards
@@ -269,11 +268,10 @@ On later collector starts, reuse `--trace-port` and `--trace-token-file`, and om
 an available port, useful for tests, but the exporter must use that chosen port.
 The dashboard runs on a **separate** loopback port printed at startup.
 
-For headless live output, replace `--open` with `--output json`. Tool envelopes
-are `call_update`, `trace_source`, and `trace_gap`; ordinary MCP envelopes retain
-their meaning. Update by call ID/revision rather than counting revisions as calls.
-Identifiers, revision watermarks and cumulative counters serialize as decimal
-strings. Collector-local labels change when Tell-Tail restarts.
+For headless AI Activity, replace `--open` with `--output json`. The stream
+emits `activity_item`, `activity_sources` and `activity_gap` envelopes. Scripts
+that consume `call_update`, `trace_source` and `trace_gap` can use the `mcp`
+command with the same receiver options.
 
 ## Disable and restore
 
@@ -304,7 +302,7 @@ No-default-features builds retain passive and finite replay modes and reject
 network intake explicitly. Synthetic fixtures use no client logs/settings:
 
 ```sh
-cargo run --locked -- mcp --trace-replay \
+cargo run --locked -- ai --trace-replay \
   tests/fixtures/tool-trace/lifecycle.ndjson --output json --once
 ```
 

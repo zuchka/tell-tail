@@ -1,6 +1,7 @@
 # Tell-Tail · AI Activity
 
-Available in Tell-Tail 0.5.0 and later.
+Run `tell-tail ai --open` with a build from this checkout. The published 0.5.0
+release called this workspace `tell-tail desktop`.
 The AI Activity workspace combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
 databases or claim to observe every ChatGPT cloud operation.
@@ -30,11 +31,11 @@ See [workspaces](WORKSPACES.md) for the full entry-point contract.
 ## Start with Activity
 
 ```sh
-cargo run --locked -- desktop --open
+tell-tail ai --open
 # Synthetic desktop events, connections, MCP failures and tool results:
-cargo run --locked -- desktop --demo --open
+tell-tail ai --demo --open
 # Finite metadata-only NDJSON inspection:
-cargo run --locked -- desktop --once --output json
+tell-tail ai --once --output json
 ```
 
 `--open` opens the default browser once at startup. `--output web` prints the
@@ -44,16 +45,18 @@ when you request the dashboard. The root page is **Activity**; **Tools & MCP** i
 one destination within it. `/mcp` keeps the existing detailed MCP dashboard.
 The independent `tell-tail mcp` command and APIs remain compatible.
 
-On macOS, discovery uses the existing Codex Desktop log roots. Default discovery
-also includes supported Claude MCP logs; it does not implement a general Claude
-activity adapter. To select a specific source or directory:
+On macOS, Tell-Tail checks both clients’ log directories. Codex Desktop supplies
+supported desktop events and MCP diagnostics. Claude Desktop supplies MCP
+diagnostics. Use `--source` to watch just one client, and `--log-dir` to select
+a directory containing that client's log format.
 
 ```sh
-cargo run --locked -- desktop --source codex-desktop --log-dir /absolute/log/directory --open
+tell-tail ai --source claude-desktop --open
+tell-tail ai --source codex-desktop --log-dir /absolute/log/directory --open
 ```
 
 Other platforms can use explicit directories containing supported log formats.
-Files literally named `desktop` remain accessible as `./desktop` or after `--`.
+To follow a file named `ai`, use `tell-tail ./ai` or `tell-tail -- ai`.
 Headless text and JSON work without the `web` feature; the dashboard and receiver
 require it. Demo and trace replay read no client logs and cannot enable an intake.
 
@@ -123,8 +126,8 @@ API or proof of support for every ChatGPT app version or surface. See the
 
 ## Persistent capture and migration
 
-New `tracing enable` installations run the `desktop` collector. Existing owned
-MCP installations migrate with the **new executable's** `tracing upgrade`:
+New `tracing enable` installations run the `ai` collector. To migrate an owned
+installation, run the new executable from this checkout.
 
 ```sh
 cargo run --release --locked -- tracing upgrade

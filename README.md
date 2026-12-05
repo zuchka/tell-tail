@@ -59,7 +59,8 @@ provides native archives for Apple Silicon on macOS 14+ and static Linux binarie
 for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node,
 or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
 
-The examples below target **0.5.0 or later**. Upgrade an existing Homebrew
+The released examples below target **0.5.0 or later**. The new `ai` and
+`desktop` commands described below require a build from this checkout. Upgrade an existing Homebrew
 installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
 Check `tell-tail --version` before trying the demo or parser profiles.
 
@@ -67,6 +68,31 @@ Read [Understanding a live log stream](docs/MONITORING.md) for a complete guide
 to interpreting coverage, history, activity ages, controls, and their limits.
 The [documentation index](docs/README.md) links all user guides, API contracts,
 troubleshooting, and validation procedures.
+
+### AI Activity
+
+Open one timeline for desktop connections, tool results and MCP diagnostics.
+On macOS, Tell-Tail automatically watches supported Codex Desktop events and
+Claude Desktop MCP logs. Codex tool results appear when tracing is enabled.
+
+```sh
+tell-tail ai --open
+tell-tail ai --source claude-desktop --open
+tell-tail ai --demo --open
+```
+
+In the published 0.5.0 release, AI Activity used the name `tell-tail desktop`.
+See the [AI Activity guide](docs/DESKTOP-ACTIVITY.md) for source coverage and filters.
+
+### Desktop system logs
+
+```sh
+tell-tail desktop         # Terminal monitor
+tell-tail desktop --open  # Logs dashboard in the browser
+```
+
+Tell-Tail selects Apple Unified Logs on macOS and the systemd system journal
+on Linux. Linux capture requires `journalctl` and access to the journal.
 
 ### MCP diagnostics
 
@@ -84,21 +110,6 @@ freshness. No server configuration change, plugin, or account is needed.
 See [MCP diagnostics](docs/MCP.md) for sources, headless output, and coverage limits.
 Read the [hosted MCP guide](https://tell-tail.dev/docs/mcp/) for installation
 and usage. MCP diagnostics require 0.4.0 or later; no source build is needed.
-
-### AI Activity for ChatGPT and Codex
-
-The new desktop workspace brings general desktop events, connections, plugin
-results and MCP diagnostics into one Activity timeline. Compact rows, a time
-navigator and an evidence inspector keep activity visible immediately.
-
-```sh
-tell-tail desktop --demo --open
-tell-tail desktop --open
-```
-
-Use Activity, Tools & MCP, Problems and Sources to inspect supported local
-observations. Pause freezes the evidence; filters search all retained history.
-See [Desktop activity](docs/DESKTOP-ACTIVITY.md) for coverage, controls and API.
 
 ### Tool-call tracing
 
@@ -272,16 +283,16 @@ stdout snapshots. Normal stdin EOF keeps final metrics available until Ctrl+C;
 tabs show a capacity message and a retry button. JSON and SSE are also available
 at `/api/snapshot` and `/api/events`.
 
-On macOS, stream real system activity directly into the dashboard:
+Stream live operating-system logs into the dashboard with a build from this checkout.
 
 ```sh
-tell-tail --apple-unified --output web --open
+tell-tail desktop --open
 ```
 
-Tell-Tail starts `/usr/bin/log stream` at info level, maps Apple's message types,
-and skips stream metadata. No pipe, `jq`, or saved log file is required. Ctrl+C
-stops the capture process and dashboard. Omit `--output web --open` for the
-terminal dashboard, or use `--output json` for metrics snapshots.
+macOS capture uses `/usr/bin/log stream` at info level. Linux capture follows
+new system journal entries and maps their `PRIORITY` to severity. Ctrl+C stops
+the capture process and dashboard. Use `tell-tail desktop --output json` for
+metrics snapshots.
 
 For an existing Apple NDJSON capture, select its format explicitly:
 
