@@ -3,6 +3,8 @@ use crate::{mcp::time::timestamp_ms, tool_trace::jsonl};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod evidence;
+pub use evidence::{Evidence, Witness};
 #[derive(Default, Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Host {

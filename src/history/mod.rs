@@ -16,7 +16,7 @@ pub mod fact;
 mod import;
 #[cfg(feature = "web")]
 pub(crate) mod reader;
-pub(crate) mod rollout;
+pub mod rollout;
 pub(crate) mod storage;
 pub mod workspace;
 const MIB: u64 = 1024 * 1024;

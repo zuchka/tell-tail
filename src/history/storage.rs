@@ -149,6 +149,9 @@ fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
 }
 impl Fact {
     fn merge(&mut self, old: &Fact) {
+        if self.merge_rollout(old) {
+            return;
+        }
         if old.workspace.is_some() {
             self.workspace.clone_from(&old.workspace);
         }
@@ -396,6 +399,7 @@ mod tests {
                 unmatched: false,
                 fact: Fact {
                     workspace: None,
+                    rollout: None,
                     scope: None,
                     occurred: Some(3),
                     received: 4,

@@ -38,6 +38,14 @@ pub struct CallKey {
     pub scope: String,
 }
 impl Keys {
+    pub(super) fn native_call_key(&self, session: &str, call: &str) -> CallKey {
+        let scope = self.digest("codex-execution-v1", &[session.as_bytes()]);
+        CallKey {
+            generation: self.generation.clone(),
+            call: self.digest("tool-call-v1", &[scope.as_bytes(), call.as_bytes()]),
+            scope,
+        }
+    }
     pub fn call_key(&self, o: &Observation, replay: bool) -> Option<CallKey> {
         let call = o.call_id.as_deref()?;
         if [&o.execution_id, call].iter().any(|v| {
@@ -48,18 +56,17 @@ impl Keys {
         }) {
             return None;
         }
-        let scope = if replay {
-            self.digest(
-                "fixture-execution-v1",
-                &[
-                    o.source.as_bytes(),
-                    o.source_epoch.as_bytes(),
-                    o.execution_id.as_bytes(),
-                ],
-            )
-        } else {
-            self.digest("codex-execution-v1", &[o.execution_id.as_bytes()])
-        };
+        if !replay {
+            return Some(self.native_call_key(&o.execution_id, call));
+        }
+        let scope = self.digest(
+            "fixture-execution-v1",
+            &[
+                o.source.as_bytes(),
+                o.source_epoch.as_bytes(),
+                o.execution_id.as_bytes(),
+            ],
+        );
         Some(CallKey {
             generation: self.generation.clone(),
             call: self.digest("tool-call-v1", &[scope.as_bytes(), call.as_bytes()]),
@@ -106,6 +113,8 @@ impl Keys {
 pub(crate) struct Fact {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<super::workspace::Workspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<super::rollout::Evidence>,
     #[serde(default)]
     pub occurred: Option<i64>,
     pub received: i64,
@@ -179,6 +188,7 @@ impl Fact {
             })
         };
         Self {
+            rollout: None,
             workspace: c.workspace.clone(),
             occurred: c.started_ms.or(c.completed_ms),
             received: c.received_ms,
@@ -209,6 +219,7 @@ impl Fact {
     }
     pub fn mcp(e: &Event) -> Self {
         Self {
+            rollout: None,
             workspace: None,
             occurred: e.timestamp_ms,
             received: e.observed_ms,
@@ -232,7 +243,18 @@ impl Fact {
     }
     #[cfg(any(feature = "web", test))]
     pub fn item(&self, id: u64, revision: u64) -> Item {
-        let mut i = match &self.domain {
+        let enriched;
+        let domain = if let Some(r) = &self.rollout
+            && r.exporter
+        {
+            let mut d = self.domain.clone();
+            r.supplement(&mut d);
+            enriched = d;
+            &enriched
+        } else {
+            &self.domain
+        };
+        let mut i = match domain {
             Domain::Tool {
                 replay,
                 tool,
@@ -346,6 +368,14 @@ impl Fact {
             Domain::Tool { replay: false, .. } => "codex-otlp-tool-result-v1",
             Domain::Mcp { .. } => "mcp-log-v1",
         };
+        if let Some(r) = &self.rollout {
+            i.rollout = Some(r.clone());
+            if !r.exporter {
+                i.client = "codex_cli";
+                i.adapter = "codex-rollout-v1";
+                i.source = "codex_rollout";
+            }
+        }
         i.occurred_ms = self.occurred;
         i.id = id;
         i.ordinal = id;

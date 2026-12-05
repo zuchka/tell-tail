@@ -375,6 +375,7 @@ mod tests {
             i.workspace = Some(crate::history::workspace::Workspace {
                 id: project.clone(),
                 alias: "backend".into(),
+                checkout_ms: None,
                 branch: None,
                 revision: None,
             });

@@ -16,6 +16,8 @@ pub struct Workspace {
     pub branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_ms: Option<i64>,
 }
 /// Event-supplied context. This type cannot be serialized or persisted.
 #[derive(Clone, Deserialize)]
@@ -71,6 +73,7 @@ impl Keys {
         }
         let (id, alias) = self.workspaces.get(&path_key(self, path)?)?;
         Some(Workspace {
+            checkout_ms: None,
             id: id.clone(),
             alias: alias.clone(),
             branch: branch.filter(|s| valid_branch(s)).map(str::to_owned),

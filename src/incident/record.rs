@@ -119,6 +119,7 @@ impl Names {
             revision,
             source,
             fact: Fact {
+                rollout: None,
                 workspace: i.workspace.as_ref().map(|w| {
                     let mut w = w.clone();
                     w.id = format!("project-{}", alias(&mut self.projects, w.id));
@@ -169,6 +170,7 @@ impl Record {
             && f.workspace.as_ref().is_none_or(|w| {
                 use crate::history::workspace::{valid_alias, valid_branch, valid_revision};
                 alias_ok(&w.id, "project-")
+                    && w.checkout_ms.is_none_or(time)
                     && valid_alias(&w.alias)
                     && w.branch.as_deref().is_none_or(valid_branch)
                     && w.revision.as_deref().is_none_or(valid_revision)
