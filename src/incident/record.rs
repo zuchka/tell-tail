@@ -69,7 +69,8 @@ impl Names {
                 status,
                 phase: terminal_phase,
                 start: None,
-                end: None,
+                end: i.completed_ms,
+                terminal_received: i.terminal_received_ms,
                 start_seen: i.start_observed,
                 end_seen: i.completion_observed,
                 duration: i.duration_ms,
@@ -166,6 +167,8 @@ impl Record {
                     provider,
                     start,
                     end,
+                    terminal_received,
+                    end_seen,
                     duration,
                     basis,
                     gap,
@@ -176,7 +179,8 @@ impl Record {
                         && server.as_deref().is_none_or(label)
                         && provider.as_deref().is_none_or(label)
                         && start.is_none()
-                        && end.is_none()
+                        && end.is_none_or(|t| *end_seen && time(t))
+                        && terminal_received.is_none_or(|t| *end_seen && time(t))
                         && duration.is_none_or(|ms| ms <= 86_400_000)
                         && duration.is_some() == basis.is_some()
                         && gap_ms.is_none_or(|ms| *gap && time(ms))

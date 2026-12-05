@@ -98,6 +98,7 @@ export function evidence(target,data,link) {
     const h=s.highlights,dl=el('dl');target.append(el('h3','','Highlights'),dl);
     const witness=(w,empty='Unavailable')=>w?link('Record '+w.id,w.href):empty;
     field(dl,'First dated failure',witness(h.first_failure));
+    if(h.first_failure)field(dl,'Failure observed at',stamp(h.first_failure.at_ms));
     if(h.undated_failure) field(dl,'Failure with unknown ordering',witness(h.undated_failure));
     field(dl,'Slowest timed call',witness(h.slowest));
     field(dl,'First dated per-call gap',witness(h.first_gap));
@@ -159,6 +160,7 @@ export function record(target,r) {
   };
   if (r.facts?.domain==='tool') Object.assign(fields,{
     'Local call ID':r.facts.call_id,'Correlated':r.facts.correlated,'Terminal phase':r.facts.terminal_phase,
+    'Completion source time':stamp(r.completed_ms),'First terminal receipt':stamp(r.terminal_received_ms),
     'Start observed':r.start_observed,'Completion observed':r.completion_observed,'Host success':r.execution_success,
     'Tool error':r.tool_error,'Execution verdict used in counts':r.reliability_verdict.execution==null?null:(r.reliability_verdict.execution?'Succeeded':'Failed'),
     'Execution verdict basis':r.reliability_verdict.execution_basis?.replaceAll('_',' '),

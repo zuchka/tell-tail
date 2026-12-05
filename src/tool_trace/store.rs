@@ -280,7 +280,7 @@ impl Store {
 
         let before = tracked.call.clone();
         self.counts.accepted_observations += 1;
-        if !tracked.observe(&o) {
+        if !tracked.observe(&o, received_ms) {
             self.counts.duplicate_observations += 1;
             self.enforce_limits();
             return Ok(None);

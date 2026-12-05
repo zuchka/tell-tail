@@ -140,6 +140,8 @@ pub struct Call {
     pub terminal_phase: Option<Phase>,
     pub started_ms: Option<i64>,
     pub completed_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_received_ms: Option<i64>,
     pub received_ms: i64,
     pub duration_ms: Option<u64>,
     pub duration_basis: Option<DurationBasis>,

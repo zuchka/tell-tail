@@ -124,6 +124,8 @@ pub fn call(call: &Call, replay: bool) -> Item {
     });
     item.start_observed = call.start_observed;
     item.completion_observed = call.completion_observed;
+    item.completed_ms = call.completed_ms;
+    item.terminal_received_ms = call.terminal_received_ms;
     item.execution_success = call.execution_success;
     item.tool_error = call.tool_error;
     item.gap_observed = call.gap_observed;

@@ -92,6 +92,10 @@ pub struct Item {
     pub attempt: Option<u32>,
     pub start_observed: bool,
     pub completion_observed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_received_ms: Option<i64>,
     pub execution_success: Option<bool>,
     pub tool_error: Option<bool>,
     pub gap_observed: bool,
@@ -145,6 +149,8 @@ impl Item {
             attempt: None,
             start_observed: false,
             completion_observed: false,
+            completed_ms: None,
+            terminal_received_ms: None,
             execution_success: None,
             tool_error: None,
             gap_observed: false,

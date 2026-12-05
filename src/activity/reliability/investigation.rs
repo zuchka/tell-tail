@@ -7,6 +7,20 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub fn failure_time(i: &Item, receipt: bool) -> Option<i64> {
+    if matches!(i.facts, Some(super::Facts::Tool { .. })) {
+        if receipt {
+            i.terminal_received_ms
+        } else {
+            i.completed_ms
+        }
+    } else if receipt {
+        Some(i.received_ms)
+    } else {
+        i.occurred_ms
+    }
+}
+
 pub struct Metrics {
     pub members: Members,
     pub issues: BTreeMap<u64, FailureGroup>,
@@ -28,13 +42,7 @@ impl Metrics {
     }
     pub fn highlights(&self, rows: &[&Item], receipt: bool) -> Highlights {
         let index: BTreeMap<_, _> = rows.iter().map(|i| (i.id, *i)).collect();
-        let clock = |i: &Item| {
-            if receipt {
-                Some(i.received_ms)
-            } else {
-                i.occurred_ms
-            }
-        };
+        let clock = |i: &Item| failure_time(i, receipt);
         let failures = self
             .members
             .get("reported_failure")
@@ -166,7 +174,9 @@ mod tests {
         .map(|(id, time, receipt, gap)| {
             let mut i = Item::observation(Category::Tools, "tool_call", "test");
             i.id = id;
-            i.occurred_ms = time;
+            i.occurred_ms = Some(0);
+            i.completed_ms = time;
+            i.terminal_received_ms = Some(receipt);
             i.received_ms = receipt;
             i.duration_ms = Some(20);
             i.duration_basis = Some("source_reported");

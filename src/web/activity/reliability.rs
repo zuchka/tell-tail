@@ -2,7 +2,12 @@
 use super::{App, boolean, failure, json, time, watermark};
 use crate::activity::{
     model::Item,
-    reliability::{Members, investigation::Metrics, mcp::Recovery, tool_verdict},
+    reliability::{
+        Members,
+        investigation::{Metrics, failure_time},
+        mcp::Recovery,
+        tool_verdict,
+    },
 };
 use axum::{
     extract::{Request, State},
@@ -173,9 +178,12 @@ fn evidence(
     let ids = match metric {
         "investigation" => {
             let h = m.highlights(&g.selected, f.clock == "receipt");
-            let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id),"at_ms":index[&id].gap_observed_ms});
-            metadata["highlights"] = json!({"first_failure":h.first_failure.map(record),"undated_failure":h.undated_failure.map(record),
-                "slowest":h.slowest.map(record),"first_gap":h.first_gap.map(record),"undated_gap":h.undated_gap.map(record),
+            let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id)});
+            let dated = |id: u64, at: Option<i64>| json!({"id":id.to_string(),"href":links.item(id),"at_ms":at});
+            metadata["highlights"] = json!({
+                "first_failure":h.first_failure.map(|id|dated(id,failure_time(index[&id],f.clock=="receipt"))),
+                "undated_failure":h.undated_failure.map(record),"slowest":h.slowest.map(record),
+                "first_gap":h.first_gap.map(|id|dated(id,index[&id].gap_observed_ms)),"undated_gap":h.undated_gap.map(record),
                 "recovery":h.recovery.map(|r|json!({"ready":record(r.ready),"failures_href":format!("{}&metric=group_members&issue={}",links.evidence(id),r.group)}))});
             timeline = g.selected.iter().map(|i| i.id).collect::<Vec<_>>();
             timeline.as_slice()

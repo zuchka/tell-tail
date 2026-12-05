@@ -178,6 +178,7 @@ impl Fact {
                     start,
                     start_seen,
                     end_seen,
+                    terminal_received,
                     end,
                     phase,
                     success,
@@ -197,6 +198,7 @@ impl Fact {
                     start: a,
                     start_seen: s,
                     end_seen: t,
+                    terminal_received: prior_receipt,
                     end: b,
                     phase: p,
                     success: h,
@@ -234,6 +236,7 @@ impl Fact {
                     *start_seen = true;
                 }
                 if *t {
+                    *terminal_received = *prior_receipt;
                     *end = *b;
                     *end_seen = true;
                     *phase = *p;
@@ -405,6 +408,7 @@ mod tests {
                         end: Some(3),
                         start_seen: false,
                         end_seen: true,
+                        terminal_received: None,
                         duration: Some(1),
                         basis: None,
                         success: Some(true),
