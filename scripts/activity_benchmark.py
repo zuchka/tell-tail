@@ -30,7 +30,7 @@ def main():
         active = logs/'activity.log'
         active.write_text('2026-11-19T12:00:00Z info [AppServerConnection] mcp_server_startup_status_updated server=quiet-demo status=ready threadId=synthetic hostId=demo\n')
         with (d/'server.log').open('w+') as log:
-            proc = subprocess.Popen([str(args.binary.resolve()), 'desktop', '--output', 'web',
+            proc = subprocess.Popen([str(args.binary.resolve()), 'ai', '--output', 'web',
                                      '--source', 'codex-desktop', '--log-dir', str(logs),
                                      '--trace-port', '0', '--trace-token-file', str(key),
                                      '--trace-config-out', str(config)], stdout=subprocess.DEVNULL, stderr=log)
@@ -38,7 +38,7 @@ def main():
                 deadline = time.monotonic()+5
                 while time.monotonic()<deadline:
                     log.seek(0)
-                    match = re.search(r'Desktop web (http://127\.0\.0\.1:\d+/)', log.read())
+                    match = re.search(r'AI Activity web (http://127\.0\.0\.1:\d+/)', log.read())
                     if match:
                         break
                     time.sleep(.02)

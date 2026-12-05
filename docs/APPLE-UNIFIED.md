@@ -1,13 +1,13 @@
 # Apple unified log input
 
-On macOS, monitor live system activity with one command:
+On macOS, a build from this checkout follows Apple Unified Logs with one command.
 
 ```sh
-tell-tail --apple-unified --output web --open
+tell-tail desktop --open
 ```
 
-For the terminal dashboard use `tell-tail --apple-unified`; JSON/text/Prometheus
-outputs and alerts also accept this source. Traffic follows actual system
+Use `tell-tail desktop` for the terminal monitor. The explicit macOS flag
+`--apple-unified` also works. JSON, text, Prometheus and alerts accept this source. Traffic follows actual system
 activity. No `jq`, shell pipeline, saved raw log, or extra dependency is required.
 
 ## Source and lifecycle

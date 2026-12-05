@@ -2,27 +2,29 @@
 
 Tell-Tail is the product. Logs and AI Activity are complementary workspaces;
 ChatGPT and Codex are integrations. The workspace switch and shared appearance
-are available in Tell-Tail 0.5.0 and later.
+are available in Tell-Tail 0.5.0 and later. The commands below apply to builds
+from this checkout. In the published 0.5.0 release, `desktop` opened AI Activity.
 
 | Entry point | Opens first | What switching does |
 | --- | --- | --- |
-| `tell-tail app.log --output web --open` | Logs | AI Activity explains how to open the plugin's collector or start a desktop session |
+| `tell-tail app.log --output web --open` | Logs | AI Activity explains how to open the plugin's collector or start an AI Activity session |
 | `tell-tail --demo --output web --open` | Logs | Keeps the existing log demo, charts and error review |
-| `tell-tail desktop --open` | AI Activity | Logs offers desktop aggregate metrics and user-selected application logs |
+| `tell-tail desktop --open` | Logs | Follows macOS unified logs or the Linux system journal |
+| `tell-tail ai --open` | AI Activity | Logs offers desktop aggregate metrics and user-selected application logs |
 | Managed plugin collector | AI Activity | Same two workspaces; application log sources are saved across collector restarts |
 | `tell-tail mcp --open` | Focused MCP diagnostics | Logs shows aggregate followed-log metrics; the AI Activity link retains this focused MCP session |
 
 The root URL preserves the collector's entry point. `/logs` is the metrics
 workspace; `/activity` is AI Activity or its explicit entry page when this
 process is only monitoring a file/stdin stream. `/mcp` retains focused diagnostics
-in desktop mode. Explicit application-file selection is available through the
+in AI Activity sessions. Explicit application-file selection is available through the
 protected [source-management API](LOG-SOURCES.md); no directory browsing, automatic
 port scanning or extra automatic log discovery is introduced.
 
 Switching pages leaves the collector running. Opening AI Activity in a file
 monitor does not reinterpret arbitrary application logs as AI events. The entry
 page explains how to use an existing managed collector or open a temporary
-`desktop --open` session in a separate local dashboard. This preserves the
+`tell-tail ai --open` session in a separate local dashboard. This preserves the
 original file/stdin input and process lifecycle.
 
 ## Logs stays first-class
@@ -32,7 +34,7 @@ history, parsing guidance, exact values, source freshness, error previews, freez
 controls, terminal output, Prometheus and HTTP/SSE contract. Header styling and
 navigation change; file/stdin counting and parsing do not.
 
-For desktop collectors, complete records from the existing follower also feed
+For AI Activity collectors, complete records from the existing follower also feed
 bounded `Stats` counters. The original metrics renderer and frame/SSE contract
 are reused. This aggregate stream counts record content bytes, excludes oversized
 and unfinished records, and includes bounded imported history when received.

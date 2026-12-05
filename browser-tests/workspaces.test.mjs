@@ -47,7 +47,7 @@ test('file and stdin monitoring keep the original dashboard first and collection
  assert.match(await page.locator('#recent-errors').textContent(),/Cache unavailable/);
  await page.getByRole('link',{name:'AI Activity',exact:true}).click();
  assert.match(await page.locator('main').textContent(),/This session is monitoring a log stream/);
- assert.match(await page.locator('main').textContent(),/tell-tail desktop --open/);
+ assert.deepEqual(await page.locator('main pre code').allTextContents(),['tell-tail ai --open','tell-tail ai --demo --open']);
  server.child.stdin.write('WARN retry\n');
  await page.getByRole('link',{name:'Logs',exact:true}).click();
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='3');

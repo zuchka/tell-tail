@@ -29,6 +29,8 @@ impl Engine {
                     "demo (synthetic · 40s cycle)".into()
                 } else if args.apple_unified {
                     "macOS unified log".into()
+                } else if args.journal {
+                    "Linux system journal".into()
                 } else {
                     args.path()
                         .map(|p| p.display().to_string())

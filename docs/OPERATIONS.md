@@ -11,19 +11,27 @@ coverage, severity history, and activity ages. The [built-in demo](DEMO.md) give
 a predictable first session without external logs. Those features require
 0.3.0 or later.
 
-## Apple unified log input
+## Desktop system logs
 
-On macOS, `tell-tail --apple-unified --output web --open` starts native live
-capture without a shell pipeline or `jq`. Tell-Tail owns and reaps the capture
-process on normal shutdown; a capture exit is a runtime failure. Saved NDJSON
-captures use `--format apple-unified` on macOS or Linux. See the
-[source and parsing contract](APPLE-UNIFIED.md).
+With a build from this checkout, run `tell-tail desktop` in a terminal or
+`tell-tail desktop --open` for the browser dashboard. The command follows new
+entries from the current OS using the privileges of the account running Tell-Tail.
+
+| Host | Live source | Saved capture |
+| --- | --- | --- |
+| macOS | Apple Unified Logs via `/usr/bin/log stream` | `tell-tail capture.ndjson --format apple-unified --once` |
+| Linux with systemd | System journal via `journalctl --system --follow --lines=0 --output=json --no-pager` | `tell-tail capture.ndjson --format journal --once` |
+
+If `journalctl` is unavailable, follow a local log file with `tell-tail /path/to/log`.
+Ctrl+C stops the monitor and its capture process. An unexpected capture exit
+reports a runtime error. See [Apple capture details](APPLE-UNIFIED.md) and
+the [journalctl manual](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html).
 
 ## Tell-Tail's own diagnostics
 
 Runtime errors, capture failures, webhook delivery failures, and web startup/opening
 messages go to **stderr**, separate from stdout metrics. For a web session, capture
-them with `tell-tail --apple-unified --output web --open 2>tell-tail.stderr.log`.
+them with `tell-tail desktop --open 2>tell-tail.stderr.log`.
 There is no persistent internal log file or configurable log level. Runtime stderr
 writes have a 250 ms budget so blocked diagnostic output cannot hold up shutdown.
 Argument validation errors go directly to stderr before startup. Web bind errors

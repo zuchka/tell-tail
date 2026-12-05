@@ -18,7 +18,7 @@ impl Monitor {
         drop(listener);
         fs::create_dir_all(root.join("desktop")).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
-            .args(["desktop", "--source", "codex-desktop", "--log-dir"])
+            .args(["ai", "--source", "codex-desktop", "--log-dir"])
             .arg(root.join("desktop"))
             .arg("--sources-file")
             .arg(root.join("sources.json"))

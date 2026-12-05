@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tell_tail::{
-    cli::{Args, Output},
+    cli::{Args, DesktopArgs, Output},
     output,
     platform::StdoutWriter,
     prometheus::MetricsFile,
@@ -15,7 +15,12 @@ use tell_tail::{
 };
 
 fn run(args: &Args) -> io::Result<i32> {
-    if !args.demo && !args.apple_unified && args.path().is_none() && io::stdin().is_terminal() {
+    if !args.demo
+        && !args.apple_unified
+        && !args.journal
+        && args.path().is_none()
+        && io::stdin().is_terminal()
+    {
         Args::command().print_help()?;
         return Ok(0);
     }
@@ -125,27 +130,18 @@ fn main() {
     if tell_tail::writer::is_helper() {
         std::process::exit(tell_tail::writer::run_helper());
     }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "mcp" || arg == "desktop")
-    {
-        let desktop = std::env::args_os()
-            .nth(1)
-            .is_some_and(|arg| arg == "desktop");
-        let command = tell_tail::mcp::cli::Args::command();
-        let command = if desktop {
-            command.name("tell-tail desktop").about("Observe local ChatGPT and Codex desktop activity, MCP diagnostics and opt-in tool telemetry.")
-        } else {
-            command
-        };
-        let matches = command.get_matches_from(
-            std::iter::once(std::ffi::OsString::from(if desktop {
-                "tell-tail desktop"
-            } else {
-                "tell-tail mcp"
-            }))
-            .chain(std::env::args_os().skip(2)),
-        );
+    let entry = std::env::args_os().nth(1);
+    if let Some(name @ ("ai" | "mcp")) = entry.as_deref().and_then(|arg| arg.to_str()) {
+        let desktop = name == "ai";
+        let mut command = tell_tail::mcp::cli::Args::command();
+        if desktop {
+            command = command.name("tell-tail ai").about(
+                "Watch AI activity from supported desktop logs and opt-in Codex tool results.",
+            );
+        }
+        let matches = command
+            .no_binary_name(true)
+            .get_matches_from(std::env::args_os().skip(2));
         let mut args =
             tell_tail::mcp::cli::Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
         args.desktop = desktop;
@@ -162,7 +158,19 @@ fn main() {
             }
         }
     }
-    let args = Args::parse();
+    let args = if entry.as_deref() == Some(std::ffi::OsStr::new("desktop")) {
+        DesktopArgs::parse_from(
+            std::iter::once(std::ffi::OsString::from("tell-tail desktop"))
+                .chain(std::env::args_os().skip(2)),
+        )
+        .into_log_args()
+        .unwrap_or_else(|message| {
+            eprintln!("tell-tail: {message}");
+            std::process::exit(2);
+        })
+    } else {
+        Args::parse()
+    };
     if let Err(message) = args.validate() {
         eprintln!("tell-tail: {message}");
         std::process::exit(2);

@@ -146,7 +146,7 @@ impl Classifier {
         } else if self.profile.is_some() {
             ParserKind::Profile
         } else if self.path.is_some()
-            || self.format == Format::Json
+            || matches!(self.format, Format::Json | Format::Journal)
             || (self.format == Format::Auto && line.first() == Some(&b'{'))
         {
             ParserKind::Json
@@ -193,15 +193,16 @@ impl Classifier {
         let selection = if std::str::from_utf8(line).is_ok() && valid_unicode_escapes(line) {
             json_selected(
                 line,
-                if apple {
-                    Some("messageType")
-                } else {
-                    self.field
+                match self.format {
+                    Format::AppleUnified => Some("messageType"),
+                    Format::Journal => Some("PRIORITY"),
+                    _ => self
+                        .field
                         .as_deref()
-                        .or_else(|| self.profile.map(Profile::field))
+                        .or_else(|| self.profile.map(Profile::field)),
                 },
                 self.path.as_deref(),
-                apple,
+                self.format,
                 self.profile,
                 self.profile == Some(Profile::Serilog)
                     && self.field.is_none()
@@ -319,7 +320,7 @@ fn field_index(key: &str, field: Option<&str>) -> Option<usize> {
 struct LevelSeed<'a> {
     field: Option<&'a str>,
     path: Option<&'a [String]>,
-    apple: bool,
+    format: Format,
     profile: Option<Profile>,
     clef_default: bool,
 }
@@ -360,7 +361,7 @@ impl<'de> Visitor<'de> for LevelSeed<'_> {
                             raw.get().as_bytes(),
                             None,
                             Some(&path[1..]),
-                            false,
+                            self.format,
                             self.profile,
                             false,
                         )
@@ -370,15 +371,16 @@ impl<'de> Visitor<'de> for LevelSeed<'_> {
                     } else {
                         Level::Unknown
                     })
-                } else if self.apple && raw.get() == "null" {
+                } else if self.format == Format::AppleUnified && raw.get() == "null" {
                     None
                 } else {
-                    let decode = |s: &str| {
-                        if self.apple {
-                            apple_level(s.as_bytes())
-                        } else {
-                            profiles::text(self.profile, s.as_bytes())
-                        }
+                    let decode = |s: &str| match self.format {
+                        Format::AppleUnified => apple_level(s.as_bytes()),
+                        Format::Journal => match s.as_bytes() {
+                            [n @ b'0'..=b'7'] => syslog::severity(n - b'0'),
+                            _ => Level::Unknown,
+                        },
+                        _ => profiles::text(self.profile, s.as_bytes()),
                     };
                     Some(if let Ok(s) = serde_json::from_str::<&str>(raw.get()) {
                         decode(s)
@@ -454,7 +456,7 @@ fn json_selected(
     line: &[u8],
     field: Option<&str>,
     path: Option<&[String]>,
-    apple: bool,
+    format: Format,
     profile: Option<Profile>,
     clef_default: bool,
 ) -> Result<Selection, serde_json::Error> {
@@ -462,7 +464,7 @@ fn json_selected(
     let level = LevelSeed {
         field,
         path,
-        apple,
+        format,
         profile,
         clef_default,
     }
@@ -474,6 +476,41 @@ fn json_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn journal_uses_only_the_top_level_native_priority() {
+        let classifier = Classifier::new(Format::Journal, String::new());
+        for (priority, expected) in [
+            ("0", Level::Fatal),
+            ("1", Level::Fatal),
+            ("2", Level::Fatal),
+            ("3", Level::Error),
+            ("4", Level::Warn),
+            ("5", Level::Info),
+            ("6", Level::Info),
+            ("7", Level::Debug),
+            ("8", Level::Unknown),
+            ("03", Level::Unknown),
+        ] {
+            let record = format!(r#"{{"PRIORITY":"{priority}","MESSAGE":"ERROR","level":"info"}}"#);
+            assert_eq!(classifier.classify(record.as_bytes()).level, expected);
+        }
+        for record in [
+            r#"{"PRIORITY":3}"#,
+            r#"{"PRIORITY":["3"]}"#,
+            r#"{"MESSAGE":"ERROR"}"#,
+        ] {
+            assert_eq!(
+                classifier.classify(record.as_bytes()),
+                Classification::unknown()
+            );
+        }
+        assert!(
+            classifier
+                .classify(br#"{"PRIORITY":"3","PRIORITY":"4"}"#)
+                .parse_failure
+        );
+    }
+
     #[test]
     fn only_prefixes_set_text_severity() {
         for (line, expected) in [

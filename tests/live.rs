@@ -231,18 +231,12 @@ fn apple_child(parent: u32) -> u32 {
 #[cfg(target_os = "macos")]
 #[test]
 fn native_apple_capture_maps_real_events_ignores_stdin_eof_and_reaps_on_signals() {
-    for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
+    for (source, signal, code) in [("--apple-unified", "-TERM", 143), ("desktop", "-INT", 130)] {
         let dir = tempfile::tempdir().unwrap();
         let reports = dir.path().join("reports.ndjson");
         let mut child = Process(
             Command::new(env!("CARGO_BIN_EXE_tell-tail"))
-                .args([
-                    "--apple-unified",
-                    "--output",
-                    "json",
-                    "--interval-ms",
-                    "100",
-                ])
+                .args([source, "--output", "json", "--interval-ms", "100"])
                 .stdin(Stdio::null())
                 .stdout(File::create(&reports).unwrap())
                 .spawn()
@@ -321,4 +315,45 @@ fn native_apple_capture_failure_is_reported_instead_of_completion() {
         .read_to_string(&mut diagnostic)
         .unwrap();
     assert!(diagnostic.contains("Apple unified log stream ended unexpectedly"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn desktop_follows_new_system_journal_records_and_maps_priority() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let journalctl = dir.path().join("journalctl");
+    std::fs::write(
+        &journalctl,
+        r#"#!/bin/sh
+[ "$*" = "--system --follow --lines=0 --output=json --no-pager" ] || exit 2
+printf '%s\n' '{"PRIORITY":"3","MESSAGE":"probe"}'
+exec /bin/sleep 30
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&journalctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let reports = dir.path().join("reports.ndjson");
+    let mut child = Process(
+        Command::new(env!("CARGO_BIN_EXE_tell-tail"))
+            .env("PATH", dir.path())
+            .args(["desktop", "--output", "json", "--interval-ms", "100"])
+            .stdin(Stdio::null())
+            .stdout(File::create(&reports).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let frame = wait_report(&reports, |s| s["totals"]["records"] == 1);
+    assert_eq!(frame["source"], "Linux system journal");
+    assert_eq!(frame["totals"]["levels"]["error"], 1);
+    stop(&mut child.0, "-TERM", 143);
+
+    std::fs::remove_file(journalctl).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
+        .env("PATH", dir.path())
+        .args(["desktop", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Cannot start journalctl"));
 }
