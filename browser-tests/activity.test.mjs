@@ -113,15 +113,24 @@ test('empty, expired and restarted views stay explicit; exact times and narrow i
   await page.locator('#feed').evaluate(n=>n.scrollTop=120);
   await page.waitForFunction(()=>document.getElementById('display-note').textContent.includes('fixed view'));
   const anchor=await page.locator('#rows .event-row').first().getAttribute('data-id');
+  const snapshot=async()=>(await fetch(server.url+'api/activity/snapshot')).json();
+  const before=await snapshot();
+  const burst=300;
   const stamp=new Date().toISOString();
-  await appendFile(file,Array.from({length:300},()=>`${stamp} info [AppServerConnection] response_routed method=thread/read durationMs=12\n`).join(''));
-  await until(async()=>Number((await(await fetch(server.url+'api/activity/snapshot')).json()).evicted_items)>0);
+  await appendFile(file,Array.from({length:burst},()=>`${stamp} info [AppServerConnection] response_routed method=thread/read durationMs=12\n`).join(''));
+  await until(async()=>{
+    const current=await snapshot();
+    return current.retained_items+Number(current.evicted_items)===before.retained_items+Number(before.evicted_items)+burst;
+  });
+  const {evicted_items:evicted}=await snapshot();
+  assert.ok(Number(evicted)>0);
   assert.equal(await page.locator('#rows .event-row').first().getAttribute('data-id'),anchor);
   await page.locator('#rows .event-row').first().click();
   await page.waitForFunction(()=>!document.getElementById('detail-content').textContent.includes('Loading evidence'));
   assert.match(await page.locator('#detail-content').textContent(),/no longer retained/);
   await page.keyboard.press('Escape');await page.locator('#pending').click();
-  await page.waitForFunction(()=>!document.getElementById('display-note').textContent.includes('no longer retained'));
+  // The status note clears when refresh starts. Wait for the replacement page to render.
+  await page.waitForFunction(count=>document.getElementById('retention').textContent.includes(` · ${count} items evicted`),evicted);
   // A 640px CSS viewport models the reflow required at 200% on a 1280px display.
   await page.setViewportSize({width:640,height:400});await page.locator('#rows .event-row').first().click();
   await page.waitForFunction(()=>!document.getElementById('copy').disabled);
