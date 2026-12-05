@@ -191,3 +191,68 @@ for(const domain of ['tool','mcp']){
   });
 }
 
+
+test('over-limit exports stay complete by offering a smaller pinned interval',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'tell-tail-limits-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const env={...process.env,TELL_TAIL_HISTORY_DIR:join(dir,'history')},logs=join(dir,'logs');await mkdir(logs);
+  const cli=(...args)=>execFileSync(resolve(root,process.env.TELL_TAIL_BIN||'target/debug/tell-tail'),args,{cwd:root,env});
+  const sample=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]),first=Date.UTC(2026,9,3);
+  const file=join(dir,'calls.ndjson');
+  const rows=Array.from({length:2050},(_,i)=>JSON.stringify({...sample,timestamp_ms:first+i*1000,
+    tool:'tool'+('x'.repeat(119)),server:'server'+('s'.repeat(115)),plugin:'provider'+('p'.repeat(115)),event_id:'e'+i,call_id:'c'+i}));
+  await writeFile(file,rows.join('\n'));cli('history','enable');cli('history','import','--file',file,'--apply');
+  const live=await monitorDesktop(['--source','codex-desktop','--log-dir',logs],env);t.after(()=>live.close());
+  const base='dataset=saved&by=tool&clock=source';
+  const all=await investigation(live.url,base+'&range=all');
+  assert.equal(all.row.metrics.calls.value,2050);
+  const overBytes=await investigation(live.url,base+'&since='+first+'&until='+(first+1980*1000));
+  assert.equal(overBytes.row.metrics.calls.value,1980);
+  for(const {detail} of [all,overBytes]){
+    for(const action of ['preview','download']){
+      const r=await fetch(new URL(detail.selection.preview_href.replace('/preview?','/'+action+'?'),live.url));
+      assert.equal(r.status,413);assert.match(await r.text(),/narrow the time range/);
+    }
+  }
+  const browser=await chromium.launch();t.after(()=>browser.close());
+  const page=await browser.newPage({timezoneId:'UTC'});
+  await page.goto(new URL('/activity/reliability'+new URL(all.detail.href,live.url).search,live.url).href);
+  await page.getByRole('button',{name:'Preview incident export'}).click();
+  await page.getByLabel('From (local time)').fill('2026-10-03T00:00');
+  await page.getByLabel('Until (exclusive, local time)').fill('2026-10-03T00:00:10');
+  await page.getByRole('button',{name:'Show narrower selection'}).click();
+  await page.getByRole('link',{name:'Investigate'}).click();
+  await page.getByRole('button',{name:'Preview incident export'}).click();
+  await page.getByText(/^10 records ·/).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('as_of'),all.detail.as_of);
+  await page.getByRole('button',{name:'Save selected incident'}).waitFor();
+  const narrow=await read(live.url,'/api/activity/reliability/evidence'+new URL(page.url()).search);
+  const ok=await read(live.url,narrow.selection.preview_href);
+  cli('history','purge');
+  assert.equal((await fetch(new URL(ok.download_href,live.url))).status,410);
+});
+
+test('per-call gap, failure with missing terminal time and undated members survive offline',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'tell-tail-gap-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const input=join(dir,'input.ndjson'),template=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]);
+  const line=(id,phase,time)=>({...template,call_id:id,event_id:id+phase,phase,timestamp_ms:time,
+    execution_success:phase==='completed'?false:undefined,tool_error:undefined,duration_ms:undefined});
+  const rows=[line('gap','started',12),line('late','started',10),line('late','completed',undefined),
+    line('observed','completed',17),line('undated','completed',undefined)];
+  await writeFile(input,rows.map(r=>JSON.stringify(r)).join('\n'));
+  const live=await monitorDesktop(['--trace-replay',input]);t.after(()=>live.close());
+  const {row,detail}=await investigation(live.url,'by=execution&since=10&until=20');
+  const g=await evidenceGraph(live.url,row);
+  assert.equal(g.members.undated.length,1);assert.equal(g.timeline.length,3);
+  assert.equal(g.highlights.first_failure.time,17);
+  assert.ok(g.highlights.undated_failure);
+  assert.equal(g.highlights.first_gap.time,g.records[g.highlights.first_gap.id-1].gap_observed_ms);
+  assert.ok(g.highlights.first_gap.time>20);
+  const preview=await read(live.url,detail.selection.preview_href);
+  assert.equal(preview.records,4);
+  const file=join(dir,'incident.json');const r=await fetch(new URL(preview.download_href,live.url));
+  await writeFile(file,Buffer.from(await r.arrayBuffer()));await live.close();await rm(input);
+  const offline=await openIncident(file);t.after(()=>offline.close());
+  const opened=await read(offline.url,'/api/activity/reliability');
+  assert.deepEqual(await evidenceGraph(offline.url,opened.rows[0]),g);
+});
+
