@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in local reliability history. Saved tool and MCP counts open their
+  committed records and witnesses across collector restarts. The CLI supports
+  retention limits, preview, disable, purge and resumable file imports.
+
 - Add per-tool, transport-server and passive MCP reliability analytics to AI
   Activity. Each count links to its retained records, each rate exposes both
   sets, and latency and recovery link to their individual witnesses.

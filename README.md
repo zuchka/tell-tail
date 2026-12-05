@@ -99,6 +99,9 @@ tell-tail desktop --open
 Use Activity, Tools & MCP, Problems and Sources to inspect supported local
 observations. Pause freezes the evidence; filters search all retained history.
 See [Desktop activity](docs/DESKTOP-ACTIVITY.md) for coverage, controls and API.
+To reopen reliability counts and their evidence after a collector restart, use
+`tell-tail history preview` and `tell-tail history enable`, then select
+**Saved history** in Reliability. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
 
 ### Tool-call tracing
 

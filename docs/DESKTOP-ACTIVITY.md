@@ -121,7 +121,7 @@ Tool and server rows keep the reported provider and transport distinct. A passiv
 startup failure can exist without any observed call. Coverage describes the
 retained collection, including evictions, source limitations and projection gaps.
 
-The first response pins a collector epoch, watermark and absolute bounds.
+In **This collector**, the first response pins a collector epoch, watermark and absolute bounds.
 Following links, reloading or using browser Back preserves them. When new
 evidence arrives, **Refresh to current evidence** opens a fresh summary. If the
 collector restarts or drops the required history, the page closes the expired
@@ -135,6 +135,76 @@ records. The p50 and p95 witnesses have durations of 90 ms and 240 ms.
 ```sh
 cargo run --locked -- desktop --trace-replay tests/fixtures/tool-trace/reliability.ndjson --open
 ```
+
+### Saved reliability history
+
+Use saved history to reopen a reliability count, rate, percentile sample or MCP
+recovery witness after restarting the desktop collector. Capture is off by default.
+Preview the fields, enable capture, then select **Saved history** in Reliability.
+An already running desktop collector picks up the setting.
+
+```sh
+tell-tail history preview
+tell-tail history enable --days 7 --mib 100
+tell-tail history status
+```
+
+The default limits are **7 days and 100 MiB**. Age is measured from when a
+revision was committed. Metric time filters still use the record's source or
+first receipt clock. SQLite reserves roughly half the byte budget for its
+rollback journal. The writer prunes old revisions in batches as it approaches
+the limit. One desktop collector writes each store. Intake uses a 256-entry
+queue and commits up to 16 changes at once. The dashboard shows committed
+evidence and the latest recorded gap interval. A gap can represent dropped
+changes or an interrupted collector, so it cannot tell you how many tool calls
+took place during that interval.
+
+Every saved count uses the live dashboard's selection rules. Its member links
+pin the store generation, committed revision and retention floor. Each record
+opens its exact revision, including opaque file references for MCP mirrors.
+Bookmarks work across collector restarts at the same dashboard address. A purge
+or an advance in the retention floor expires older bookmarks with HTTP 410.
+Refresh to query the remaining evidence. The archive allows two simultaneous
+read requests with a five-second SQLite query budget.
+
+**Local data.** The archive saves adapter version, tool/server/provider labels,
+scope and correlation quality, observed outcomes, duration and basis, optional
+numeric exit code, source and receipt times, evidence relationships and coverage.
+Native conversation and call identifiers become store-local keyed digests.
+Commands, prompts, output, chat titles, paths, credentials and raw OTLP batches
+are excluded from saved records. The SQLite file uses owner-only permissions
+and is readable by that OS user. On macOS the default directory is
+`~/Library/Application Support/Tell-Tail/history`. On Linux it is
+`$XDG_DATA_HOME/tell-tail/history`, with `~/.local/share` as the data-home
+fallback. Set `TELL_TAIL_HISTORY_DIR` for both the collector and CLI to select
+another private directory.
+
+**Import from a selected file.** The normalized adapter accepts diagnostic
+NDJSON fixtures up to 16 MiB. The OTLP adapter accepts one uncompressed Codex
+OTLP logs protobuf request up to 1 MiB. Previewing only reads the source.
+With `--apply`, facts and progress commit together. Rerun the same command to
+resume. Use `--since` (inclusive) and `--until` (exclusive) in UTC epoch
+milliseconds to filter on source time. A bounded time selection skips undated
+records. Directory preview checks up to 256 entries and reports at most 16
+eligible files. Apply takes one explicit file.
+
+```sh
+tell-tail history import --file tests/fixtures/tool-trace/reliability.ndjson --dry-run
+tell-tail history import --file tests/fixtures/tool-trace/reliability.ndjson --apply
+tell-tail history import --format otlp --file tool-results.pb --dry-run
+tell-tail history import --format otlp --file tool-results.pb --apply
+```
+
+An imported OTLP result can share a saved live record only when its native
+execution and call identifiers match. Fixture identifiers have their own scope.
+Open **Unmatched imports** to inspect imported observations that lack a reliable
+identity. They have separate counts. File imports write directly to the archive
+and never trigger live alerts.
+
+`tell-tail history disable` stops capture and leaves the retained evidence
+available for review. Opening or querying history enforces retention again
+after downtime. `tell-tail history purge` erases the saved evidence and import
+positions, rotates the store identity and disables capture.
 
 ## What the desktop adapter recognizes
 
@@ -235,8 +305,11 @@ the values that qualified for the counts.
 Use the server-provided `next_href` for summary and member pages. Group handles
 are local to the selected dimensions and frozen cohort. Record IDs are local to
 the epoch. Cursors bind the complete query and offset. A malformed or reused
-cursor on a different predicate receives HTTP 400. A restart or expired pin
-receives HTTP 410, including on individual record links.
+cursor on a different predicate receives HTTP 400. An expired pin receives
+HTTP 410, including on individual record links. A collector restart expires
+live pins. For saved pins use `dataset=saved` or `dataset=unmatched` and keep
+the `epoch`, `as_of` and `floor` values in the returned links.
+`GET /api/activity/history` reports archive availability, limits and watermarks.
 
 Run the Rust feature matrix and browser tests described in
 [dashboard validation](TESTING-DASHBOARDS.md). The finite
