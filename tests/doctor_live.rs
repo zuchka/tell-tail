@@ -148,6 +148,27 @@ fn a_listening_receiver_and_an_empty_batch_do_not_verify_a_tool_result() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(20));
     }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let invalid = agent
+        .post(format!("http://127.0.0.1:{}/v1/logs", server.trace))
+        .header("Content-Type", "application/x-protobuf")
+        .header("x-tell-tail-probe-key", "PRIVATE_WRONG_KEY")
+        .send(b"")
+        .unwrap();
+    assert_eq!(invalid.status(), 403);
+    let (rc, rejected) = server.doctor("tool-results");
+    assert_eq!(rc, 1);
+    assert_eq!(check(&rejected, "tools.result")["status"], "degraded");
+    assert!(
+        check(&rejected, "tools.batch")["action"]
+            .as_str()
+            .unwrap()
+            .contains("credential")
+    );
     server.post(include_bytes!("fixtures/tool-trace/codex-result.pb"));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

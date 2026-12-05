@@ -22,6 +22,7 @@ struct Trace {
     last_received_ms: Option<i64>,
     last_result_ms: Option<i64>,
     last_rejected_ms: Option<i64>,
+    last_rejection: Option<String>,
     ignored_records: String,
 }
 impl Trace {
@@ -141,12 +142,30 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
         a,
     );
     let rejected = t.last_rejected_ms.is_some() && t.last_rejected_ms > t.last_received_ms;
+    let (why, remedy) = match t.last_rejection.as_deref() {
+        Some("access_denied") => (
+            "Receiver access checks rejected a request.",
+            "Compare the exporter credential and request origin with the receiver configuration.",
+        ),
+        Some("malformed_protobuf" | "unsupported_encoding") => (
+            "The receiver rejected the telemetry format.",
+            "Check that the exporter sends supported uncompressed OTLP protobuf.",
+        ),
+        Some("queue_full") => (
+            "The receiver queue could not accept a batch.",
+            "Check collector load and exporter retries.",
+        ),
+        Some("body_limit") => (
+            "An exporter batch exceeded the receiver limit.",
+            "Reduce the exporter batch size.",
+        ),
+        _ => (
+            "The receiver rejected an intake attempt.",
+            "Review the exporter settings and collector diagnostics.",
+        ),
+    };
     let (s, f, a) = if rejected {
-        (
-            Degraded,
-            "The most recent intake attempt was rejected.",
-            "Check the exporter credential, encoding and collector diagnostics.",
-        )
+        (Degraded, why, remedy)
     } else if t.last_received_ms.is_some() {
         (Ok, "The receiver accepted an OTLP batch.", NONE)
     } else {
@@ -179,11 +198,9 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
             "Live tool intake is unreachable.",
             "Restore the configured receiver.",
         ),
-        _ if rejected => (
-            Degraded,
-            "A newer intake attempt was rejected.",
-            "Review the exporter and retry a tool call.",
-        ),
+        _ if t.last_rejected_ms.is_some() && t.last_rejected_ms > t.last_result_ms => {
+            (Degraded, why, remedy)
+        }
         Some(at) if r.checked_at_ms.saturating_sub(at) > 30_000 => (
             Quiet,
             "A tool result was verified earlier; the receiver is quiet.",

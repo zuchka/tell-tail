@@ -136,6 +136,7 @@ impl Running {
                             Ok(_) => s.last_result_ms = Some(now),
                             Err(_) => {
                                 s.rejected_records += 1;
+                                s.last_rejection = Some("invalid_observation");
                                 s.last_rejected_ms = Some(now);
                             }
                         }
