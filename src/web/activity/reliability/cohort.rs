@@ -136,3 +136,74 @@ pub(super) fn cohorts<'a>(f: &Filter, items: &'a [Item]) -> BTreeMap<Dimensions<
     }
     groups
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::activity::model::Facts;
+    use crate::tool_trace::model::Status;
+
+    #[test]
+    fn dimensions_are_exact_and_source_time_never_falls_back_to_receipt() {
+        let rows: Vec<_> = [
+            (Some("A"), Some("p"), "search", Some(10)),
+            (Some("A"), Some("q"), "search", Some(11)),
+            (None, Some("p"), "search", Some(12)),
+            (Some("B"), Some("p"), "search", Some(19)),
+            (Some("A"), Some("p"), "search", Some(20)),
+            (Some("A"), Some("p"), "other", None),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (server, provider, tool, at))| {
+            let mut item = Item::observation(Category::Tools, "tool_call", "test");
+            item.id = n as u64 + 1;
+            item.facts = Some(Facts::Tool {
+                call_id: item.id,
+                correlated: true,
+                status: Status::Completed,
+                terminal_phase: None,
+            });
+            item.subject = tool.into();
+            item.server = server.map(str::to_owned);
+            item.plugin = provider.map(str::to_owned);
+            item.occurred_ms = at;
+            item.received_ms = 10 + n as i64;
+            item.historical = n % 2 == 0;
+            item
+        })
+        .collect();
+        let mut params =
+            Params::from([("since".into(), "10".into()), ("until".into(), "20".into())]);
+        let by_tool = Filter::parse(&params, true).unwrap();
+        let groups = cohorts(&by_tool, &rows);
+        assert_eq!(groups.len(), 5);
+        let undated = groups.values().find(|g| !g.undated.is_empty()).unwrap();
+        assert_eq!(undated.undated, [6]);
+        assert!(undated.selected.is_empty());
+        params.insert("by".into(), "transport".into());
+        let g = cohorts(&Filter::parse(&params, true).unwrap(), &rows);
+        assert_eq!(g.len(), 3);
+        let server_a = g.iter().find(|(key, _)| key.server == Some("A")).unwrap().1;
+        assert_eq!(
+            server_a.selected.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(server_a.undated, [6]);
+        params.insert("clock".into(), "receipt".into());
+        params.insert("historical".into(), "false".into());
+        let f = Filter::parse(&params, true).unwrap();
+        let live: Vec<_> = rows.into_iter().filter(|i| f.source_matches(i)).collect();
+        let groups = cohorts(&f, &live);
+        let server_a = groups
+            .iter()
+            .find(|(key, _)| key.server == Some("A"))
+            .unwrap()
+            .1;
+        assert_eq!(
+            server_a.selected.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [2, 6]
+        );
+        assert_eq!(server_a.undated, [6]);
+    }
+}
