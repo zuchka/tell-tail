@@ -238,3 +238,5 @@ mod tests {
         assert_eq!(tools([]).percentile(95), None);
     }
 }
+
+pub mod mcp;
