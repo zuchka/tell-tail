@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 pub(super) struct Filter<'a> {
     pub(super) by: &'a str,
-    clock: &'a str,
+    pub(super) clock: &'a str,
     bounds: Option<(i64, i64)>,
     historical: Option<bool>,
     client: Option<&'a str>,
@@ -15,8 +15,10 @@ impl<'a> Filter<'a> {
         let by = p.get("by").map_or("tool", String::as_str);
         let clock = p.get("clock").map_or("source", String::as_str);
         let client = p.get("client").map(String::as_str);
-        if !matches!(by, "tool" | "transport" | "mcp")
-            || !matches!(clock, "source" | "receipt")
+        if !matches!(
+            by,
+            "tool" | "transport" | "mcp" | "execution" | "mcp_execution"
+        ) || !matches!(clock, "source" | "receipt")
             || !matches!(
                 client,
                 None | Some(
@@ -68,7 +70,7 @@ impl<'a> Filter<'a> {
         q
     }
     pub(super) fn source_matches(&self, i: &Item) -> bool {
-        let category = if self.by == "mcp" {
+        let category = if is_mcp(self.by) {
             Category::Mcp
         } else {
             Category::Tools
@@ -89,12 +91,25 @@ impl<'a> Filter<'a> {
     }
 }
 
+pub(super) fn is_mcp(by: &str) -> bool {
+    matches!(by, "mcp" | "mcp_execution")
+}
+fn optional_id<S: serde::Serializer>(id: &Option<u64>, s: S) -> Result<S::Ok, S::Error> {
+    id.map(|v| v.to_string()).serialize(s)
+}
 #[derive(PartialOrd, Ord, PartialEq, Eq, Serialize)]
 pub(super) struct Dimensions<'a> {
     client: &'a str,
     adapter: &'a str,
     server: Option<&'a str>,
     tool: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<&'a str>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "optional_id"
+    )]
+    unscoped_record: Option<u64>,
     provider: Option<&'a str>,
 }
 #[derive(Default)]
@@ -112,10 +127,21 @@ pub(super) fn cohorts<'a>(f: &Filter, items: &'a [Item]) -> BTreeMap<Dimensions<
         if !selected && !undated {
             continue;
         }
+        let execution = matches!(f.by, "execution" | "mcp_execution");
         let key = Dimensions {
             client: i.client,
             adapter: i.adapter,
-            server: i.server.as_deref(),
+            server: if f.by == "execution" {
+                None
+            } else {
+                i.server.as_deref()
+            },
+            scope: if execution {
+                i.scope_ref.as_deref()
+            } else {
+                None
+            },
+            unscoped_record: (execution && i.scope_ref.is_none()).then_some(i.id),
             tool: (f.by == "tool").then_some(i.subject.as_str()),
             provider: if f.by == "tool" {
                 i.plugin.as_deref()

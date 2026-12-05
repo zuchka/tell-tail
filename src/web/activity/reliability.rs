@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 mod cohort;
-use cohort::{Cohort, Dimensions, Filter, cohorts};
+use cohort::{Cohort, Dimensions, Filter, cohorts, is_mcp};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -43,7 +43,7 @@ fn group_metric(metric: &str) -> bool {
 fn cell(metric: &str, n: usize, href: &str, by: &str) -> Value {
     let unit = if group_metric(metric) {
         "failure groups"
-    } else if by == "mcp" || matches!(metric, "uncorrelated" | "undated") {
+    } else if is_mcp(by) || matches!(metric, "uncorrelated" | "undated") {
         "observations"
     } else {
         "calls"
@@ -82,7 +82,7 @@ fn summary_row(
     links: &Links,
     index: &BTreeMap<u64, &Item>,
 ) -> Value {
-    let m = Metrics::new(by == "mcp", &g.selected);
+    let m = Metrics::new(is_mcp(by), &g.selected);
     let href = links.evidence(g.id);
     let mut cells: BTreeMap<_, _> = m
         .members
@@ -91,7 +91,7 @@ fn summary_row(
         .collect();
     cells.insert("undated", cell("undated", g.undated.len(), &href, by));
     let mut ranks = BTreeMap::new();
-    if by != "mcp" {
+    if !is_mcp(by) {
         for p in [50, 95] {
             let metric = format!("p{p}");
             let witness = witness(&m.members, p, links, index);
@@ -101,7 +101,7 @@ fn summary_row(
             );
         }
     }
-    let rates = if by == "mcp" {
+    let rates = if is_mcp(by) {
         json!({})
     } else {
         json!({
@@ -110,7 +110,7 @@ fn summary_row(
             "timing":{"numerator":"timed","denominator":"timing_eligible"}
         })
     };
-    json!({"group":g.id.to_string(),"dimensions":d,"metrics":cells,"percentiles":ranks,"rates":rates})
+    json!({"group":g.id.to_string(),"dimensions":d,"investigation_href":format!("{href}&metric=investigation"),"metrics":cells,"percentiles":ranks,"rates":rates})
 }
 
 // Page only after membership is complete. The byte budget includes per-row links.
@@ -163,12 +163,22 @@ fn evidence(
         .get("metric")
         .ok_or("Missing reliability metric")?
         .as_str();
-    let m = Metrics::new(f.by == "mcp", &g.selected);
+    let m = Metrics::new(is_mcp(f.by), &g.selected);
     let mut metadata = json!({"dimensions":dims,"metric":metric,"group":id.to_string()});
     if params.contains_key("issue") != (metric == "group_members") {
         return Err("Unexpected failure group filter");
     }
+    let timeline;
     let ids = match metric {
+        "investigation" => {
+            let h = m.highlights(&g.selected, f.clock == "receipt");
+            let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id),"at_ms":index[&id].gap_observed_ms});
+            metadata["highlights"] = json!({"first_failure":h.first_failure.map(record),"undated_failure":h.undated_failure.map(record),
+                "slowest":h.slowest.map(record),"first_gap":h.first_gap.map(record),"undated_gap":h.undated_gap.map(record),
+                "recovery":h.recovery.map(|r|json!({"ready":record(r.ready),"failures_href":format!("{}&metric=group_members&issue={}",links.evidence(id),r.group)}))});
+            timeline = g.selected.iter().map(|i| i.id).collect::<Vec<_>>();
+            timeline.as_slice()
+        }
         "undated" => &g.undated[..],
         "group_members" => {
             let issue = m
@@ -177,7 +187,7 @@ fn evidence(
                 .ok_or("Unknown failure group")?;
             &issue.failures
         }
-        "p50" | "p95" if f.by != "mcp" => {
+        "p50" | "p95" if !is_mcp(f.by) => {
             let percent = if metric == "p50" { 50 } else { 95 };
             metadata["witness"] = witness(&m.members, percent, links, index).into();
             m.members.get("timed").expect("tool metric")
@@ -265,7 +275,7 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
     let (epoch, at, items, coverage, archive_keys, extension) = if p.contains_key("dataset") {
         let select = selection(&p)?;
         let page = select
-            .read(if f.by == "mcp" { "mcp" } else { "tool" }, None, |i| {
+            .read(if is_mcp(f.by) { "mcp" } else { "tool" }, None, |i| {
                 f.source_matches(i) && (f.in_range(i) || i.occurred_ms.is_none())
             })
             .map_err(archive_error)?;

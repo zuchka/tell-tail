@@ -180,3 +180,15 @@ test('mirrored Claude failures count once, retain both provenance references, an
   await page.locator('td > a[data-metric=failures]').waitFor();
   assert.equal(await page.locator('td > a[data-metric=failures]').textContent(),'0');
 });
+
+test('execution highlights resolve the failure-bearing revision and slowest eligible call',async t=>{
+  const server=await monitorDesktop(['--trace-replay','tests/fixtures/tool-trace/reliability.ndjson']);t.after(()=>server.close());
+  const data=await read(server.url,'/api/activity/reliability?by=execution&range=all');
+  const group=data.rows.find(r=>r.metrics.calls.value===4);
+  assert.ok(group.dimensions.scope);const detail=await read(server.url,group.investigation_href);
+  const h=detail.selection.highlights;
+  const failure=await read(server.url,h.first_failure.href),slow=await read(server.url,h.slowest.href);
+  assert.equal(failure.occurred_ms,20);assert.equal(failure.tool_error,true);
+  assert.equal(slow.duration_ms,240);assert.equal(failure.revision,slow.revision);
+  assert.equal(h.recovery,null);assert.equal(h.first_gap,null);
+});

@@ -10,11 +10,12 @@ const labels = {
   discovery_failed:'Discovery failures', diagnostic_failed:'Diagnostic failures', unexpected_close:'Unexpected closes',
   groups:'Failure groups', recovered:'Groups with evidenced recovery', no_ready:'Groups without a matching ready',
   indeterminate:'Groups with indeterminate recovery', undated:'Missing source time', group_members:'Failure observations in group',
-  p50:'Median duration', p95:'95th percentile duration',
+  investigation:'Investigation',p50:'Median duration', p95:'95th percentile duration',
 };
 const name = k => labels[k] || k;
 const statusLabel = {recovered:'Ready observed',no_ready:'No matching ready observed',indeterminate:'Recovery indeterminate'};
 export const stamp = ms => ms == null ? 'Unavailable' : new Date(ms).toISOString();
+function groupName(d) {return d.scope ?? (d.unscoped_record?'Unscoped record '+d.unscoped_record:d.tool ?? d.server ?? 'Unknown server');}
 function dimensions(d) {
   return [d.client,d.adapter,'Server '+(d.server ?? 'unknown'), ...(d.tool ? ['Provider '+(d.provider ?? 'unknown')] : [])].join(' · ');
 }
@@ -51,20 +52,21 @@ function rate(td,row,key,link) {
   td.append(note);
 }
 export function summary(target,data,by,link) {
-  const noun={tool:'Tool groups',transport:'Transport server groups',mcp:'MCP server groups'}[by];
+  const noun={tool:'Tool groups',transport:'Transport server groups',mcp:'MCP server groups',execution:'Tool executions',mcp_execution:'MCP server executions'}[by];
   const heading=el('h2'); heading.append(noun+' · ',link(data.total,data.summary_href)); target.append(heading);
   if (!data.rows.length) {
     target.append(el('p','','No retained observations match this selection. Try all retained evidence or a different source.'));
     return;
   }
-  const mcp=by==='mcp';
-  const headings=mcp ? ['Server','Observations','Failures','Ready','Failure groups','Recovered groups']
-    : [by==='tool'?'Qualified tool':'Transport server','Calls','Reported failure','Execution failed / known','Tool errors / known','Timed / eligible','p50','p95'];
+  const mcp=by==='mcp'||by==='mcp_execution', execution=by==='execution'||by==='mcp_execution';
+  const headings=mcp ? [execution?'Server execution':'Server','Observations','Failures','Ready','Failure groups','Recovered groups']
+    : [execution?'Execution':by==='tool'?'Qualified tool':'Transport server','Calls','Reported failure','Execution failed / known','Tool errors / known','Timed / eligible','p50','p95'];
   const body=table(target,headings);
   for (const row of data.rows) {
     const tr=body.insertRow(), first=tr.insertCell();
     const d=row.dimensions;
-    first.append(el('strong','',d.tool ?? d.server ?? 'Unknown server'),el('p','context',dimensions(d)));
+    first.append(el('strong','',groupName(d)),el('p','context',dimensions(d)));
+    first.append(link('Investigate',row.investigation_href));
     if (row.metrics.undated.value) {
       const missing=el('p','context');
       missing.append('Missing source time · ',metricLink(row,'undated',link));first.append(missing);
@@ -91,7 +93,20 @@ export function evidence(target,data,link) {
   const s=data.selection, heading=el('h2');
   const first=new URL(data.href,location.origin); first.searchParams.delete('cursor');
   heading.append(name(s.metric)+' · ',link(data.total,first.pathname+first.search)); target.append(heading);
-  target.append(el('p','context',(s.dimensions.tool ?? s.dimensions.server ?? 'Unknown server')+' · '+dimensions(s.dimensions)));
+  target.append(el('p','context',groupName(s.dimensions)+' · '+dimensions(s.dimensions)));
+  if(s.highlights){
+    const h=s.highlights,dl=el('dl');target.append(el('h3','','Highlights'),dl);
+    const witness=(w,empty='Unavailable')=>w?link('Record '+w.id,w.href):empty;
+    field(dl,'First dated failure',witness(h.first_failure));
+    if(h.undated_failure) field(dl,'Failure with unknown ordering',witness(h.undated_failure));
+    field(dl,'Slowest timed call',witness(h.slowest));
+    field(dl,'First dated per-call gap',witness(h.first_gap));
+    if(h.first_gap) field(dl,'Gap observed at',stamp(h.first_gap.at_ms));
+    if(h.undated_gap) field(dl,'Per-call gap with unknown time',witness(h.undated_gap));
+    field(dl,'First qualifying recovery',witness(h.recovery?.ready));
+    if(h.recovery) field(dl,'Recovered failure group',link('Failure records',h.recovery.failures_href));
+    if(data.coverage.projection_gap || data.coverage.archive_gap) target.append(el('p','context','Collector-wide coverage is uncertain. The first collector gap time is unavailable for this execution.'));
+  }
   if (s.metric==='undated') target.append(el('p','','These observations have no recorded source time.'));
   if (Object.hasOwn(s,'witness')) {
     const p=el('p');
