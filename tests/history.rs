@@ -155,3 +155,22 @@ fn preview_and_import_errors_emit_only_safe_metadata() {
         }
     }
 }
+
+#[test]
+fn reimport_after_offline_expiry_rebuilds_the_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("history");
+    run(&dir, &["history", "enable", "--days", "1"]);
+    let apply = ["history", "import", "--file", REPLAY, "--apply"];
+    run(&dir, &apply);
+    let original = status(&dir);
+    let db = rusqlite::Connection::open(dir.join("history.sqlite3")).unwrap();
+    db.execute_batch("BEGIN; UPDATE versions SET saved=1; UPDATE imports SET saved=1; COMMIT;")
+        .unwrap();
+    drop(db);
+    // Import is the first operation after the simulated period offline.
+    run(&dir, &apply);
+    let after = status(&dir);
+    assert_eq!(original["records"], after["records"]);
+    assert!(after["floor"].as_i64().unwrap() > original["watermark"].as_i64().unwrap());
+}

@@ -222,6 +222,7 @@ impl Selection {
                 &self.until.unwrap_or(-1).to_be_bytes(),
             ],
         );
+        db.maintain(crate::mcp::time::now_ms())?;
         let mut pos = db.position(&ledger)?;
         report.committed_through = pos;
         if pos == input.end() {
