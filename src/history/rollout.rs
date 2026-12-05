@@ -127,6 +127,7 @@ pub(super) struct Call {
     pub fields: Fields,
     pub witnesses: Vec<(Shape, u64)>,
     pub ambiguous: bool,
+    pub reused: bool,
     pub conflict: bool,
 }
 #[derive(Default, Clone, Serialize)]
@@ -395,8 +396,8 @@ impl Rollout {
             }
         }
         for c in &mut r.calls {
-            c.ambiguous |=
-                c.call.as_ref().is_some_and(|id| owners[id].len() != 1) || c.tool.is_none();
+            c.reused = c.call.as_ref().is_some_and(|id| owners[id].len() != 1);
+            c.ambiguous |= c.reused || c.tool.is_none();
             r.coverage.ambiguous_calls += usize::from(c.ambiguous);
             r.coverage.unfinished_calls +=
                 usize::from(!c.witnesses.iter().any(|(s, _)| *s != Shape::Request));

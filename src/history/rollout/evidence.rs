@@ -20,6 +20,7 @@ pub struct Witness {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
+    pub received_ms: i64,
     pub exporter: bool,
     pub turn: Option<String>,
     pub tool: String,
@@ -38,6 +39,7 @@ impl Evidence {
         }
     }
     fn combine(&mut self, old: &Self) {
+        self.received_ms = self.received_ms.min(old.received_ms);
         self.conflict |= old.conflict || self.tool != old.tool;
         self.limited |= old.limited;
         self.witnesses.extend(old.witnesses.iter().cloned());
@@ -53,7 +55,7 @@ impl Evidence {
             status
         );
     }
-    fn domain(&self, correlated: bool) -> Domain {
+    pub(in crate::history) fn domain(&self, correlated: bool) -> Domain {
         let f = &self.fields;
         let start = f.started_ms.or(f.request_ms);
         let end = f.ended_ms.or(f.output_ms);
@@ -141,7 +143,7 @@ impl Call {
             .session
             .as_ref()
             .zip(self.call.as_ref())
-            .filter(|_| !self.ambiguous)
+            .filter(|_| !self.ambiguous || (self.reused && self.turn.is_some()))
             .map(|(s, c)| k.native_call_key(s, c));
         let masked = |s: &str| {
             label(s).unwrap_or_else(|| {
@@ -154,6 +156,7 @@ impl Call {
             .zip(self.turn.as_ref())
             .map(|(s, t)| k.digest("codex-turn-v1", &[s.as_bytes(), t.as_bytes()]));
         let mut e = Evidence {
+            received_ms: now,
             exporter: false,
             turn,
             tool: self
@@ -193,7 +196,7 @@ impl Call {
                     &[file.as_bytes(), &self.witnesses[0].1.to_be_bytes()],
                 )
             }),
-            unmatched: key.is_none(),
+            unmatched: self.ambiguous,
             fact: Fact {
                 workspace,
                 scope: key.map(|k| k.scope),

@@ -185,7 +185,8 @@ impl Record {
         let label = |s: &str| displayable(s) || alias_ok(s, "~label-");
         let valid = f.occurred.is_none_or(time)
             && f.rollout.as_ref().is_none_or(|r| {
-                matches!(f.domain, Domain::Tool { replay: false, .. })
+                time(r.received_ms)
+                    && matches!(f.domain, Domain::Tool { replay: false, .. })
                     && label(&r.tool)
                     && r.server.as_deref().is_none_or(label)
                     && r.turn.as_deref().is_none_or(|t| alias_ok(t, "turn-"))

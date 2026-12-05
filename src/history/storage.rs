@@ -61,7 +61,102 @@ fn ensure(tx: &Transaction, k: &Keys) -> Result<()> {
     )?;
     if ok { Ok(()) } else { Err(Error::Disabled) }
 }
+// The exporter identifies a conversation/call pair. Two native turns claiming that
+// pair invalidate the cross-source match. Split old evidence in the same transaction.
 fn put(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
+    let Some(turn) = e
+        .fact
+        .rollout
+        .as_ref()
+        .and_then(|r| r.turn.as_ref())
+        .filter(|_| e.fact.scope.is_some())
+    else {
+        return store_entry(tx, e, now);
+    };
+    let prefix = format!("rollout-unmatched:{}:", e.identity);
+    let prior:Option<(i64,Vec<u8>)>=tx.query_row("SELECT r.id,v.fact FROM records r JOIN versions v ON v.id=r.id WHERE r.identity=? ORDER BY v.seq DESC LIMIT 1",[&e.identity],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let prior = prior
+        .map(|(id, bytes)| {
+            serde_json::from_slice::<Fact>(&bytes)
+                .map(|f| (id, f))
+                .map_err(|_| Error::Storage)
+        })
+        .transpose()?;
+    let prior_turn = prior
+        .as_ref()
+        .and_then(|(_, f)| f.rollout.as_ref()?.turn.as_ref());
+    if !e.unmatched
+        && prior_turn.is_none_or(|t| t == turn)
+        && !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM records WHERE identity GLOB ?)",
+            [format!("{prefix}*")],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return store_entry(tx, e, now);
+    }
+    if let Some((id, mut canonical)) = prior
+        && let Some(mut native) = canonical.rollout.take()
+    {
+        let old_turn = native.turn.as_ref().ok_or(Error::Storage)?;
+        let old_identity = format!("{prefix}{old_turn}");
+        let mixed = native.exporter;
+        native.exporter = false;
+        let old = Fact {
+            received: native.received_ms,
+            occurred: native
+                .fields
+                .request_ms
+                .or(native.fields.started_ms)
+                .or(native.fields.ended_ms)
+                .or(native.fields.output_ms),
+            domain: native.domain(false),
+            rollout: Some(native),
+            historical: true,
+            workspace: canonical.workspace.clone(),
+            scope: canonical.scope.clone(),
+        };
+        store_entry(
+            tx,
+            &Entry {
+                identity: old_identity,
+                unmatched: true,
+                fact: old,
+            },
+            now,
+        )?;
+        let seq = tick(tx)?;
+        if mixed {
+            canonical.workspace = None;
+            tx.execute(
+                "INSERT INTO versions(seq,id,saved,fact) VALUES(?,?,?,?)",
+                params![
+                    seq,
+                    id,
+                    now,
+                    serde_json::to_vec(&canonical).map_err(|_| Error::Storage)?
+                ],
+            )?;
+        } else {
+            tx.execute("DELETE FROM records WHERE id=?", [id])?;
+        }
+        tx.execute("UPDATE state SET floor=?", [seq])?;
+    }
+    let mut fact = e.fact.clone();
+    if let Domain::Tool { correlated, .. } = &mut fact.domain {
+        *correlated = false;
+    }
+    store_entry(
+        tx,
+        &Entry {
+            identity: format!("{prefix}{turn}"),
+            unmatched: true,
+            fact,
+        },
+        now,
+    )
+}
+fn store_entry(tx: &Transaction, e: &Entry, now: i64) -> Result<()> {
     let mut fact = e.fact.clone();
     let mut ids = std::collections::BTreeSet::new();
     let mut aliases = vec![e.identity.as_str()];
@@ -427,6 +522,47 @@ mod tests {
                     },
                 },
             }))),
+        }
+    }
+    #[test]
+    fn reused_call_in_another_turn_splits_cli_witnesses_from_the_exporter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&tmp.path().join("db"), true).unwrap();
+        db.enable(7, 100).unwrap();
+        let k = db.keys().unwrap();
+        let mut r = crate::history::rollout::Rollout::read(include_bytes!(
+            "../../tests/fixtures/codex-rollout/exec-0.171.jsonl"
+        ));
+        let entry = r.calls[0].entry(&r, &k, "file", 100);
+        let mut exporter = entry.clone();
+        exporter.fact.rollout = None;
+        let write = |db: &mut Db, e: Entry| {
+            db.commit(
+                Origin::Import,
+                &k,
+                &[Write {
+                    change: Some(Change::Fact(Box::new(e))),
+                    position: None,
+                }],
+                100,
+            )
+            .unwrap()
+        };
+        write(&mut db, exporter);
+        write(&mut db, entry.clone());
+        assert_eq!(db.status().unwrap().records, 1);
+        r.calls[0].turn = Some("another-turn".into());
+        let different = r.calls[0].entry(&r, &k, "file-two", 101);
+        write(&mut db, different.clone());
+        write(&mut db, entry);
+        write(&mut db, different);
+        assert_eq!(db.status().unwrap().records, 3);
+        let rows=db.conn.prepare("SELECT lane,fact FROM records r JOIN versions v ON v.seq=(SELECT MAX(seq) FROM versions WHERE id=r.id)").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Vec<u8>>(1)?))).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        assert_eq!(rows.iter().filter(|(l, _)| l == "saved").count(), 1);
+        for (lane, bytes) in rows {
+            let f: Fact = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(f.rollout.is_none(), lane == "saved");
+            assert!(matches!(f.domain,Domain::Tool{correlated,..} if correlated==(lane=="saved")));
         }
     }
     #[test]
