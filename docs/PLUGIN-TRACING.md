@@ -181,9 +181,11 @@ preservation, edited-exporter refusal, uninstall and interrupted cleanup recover
 
 ## Install the desktop plugin
 
-On an Apple Silicon Mac, download the [local marketplace ZIP](https://github.com/zuchka/tell-tail/releases/download/v0.5.0/tell-tail-macos-arm64.zip). It includes plugin 0.3.0 and Tell-Tail 0.5.0.
+For the tool activity panel, add `zuchka/tell-tail-plugins` in **Plugins → Add a marketplace** on an Apple Silicon Mac and install **Tell-Tail** 0.5.0 or later. In a local Codex chat, open the side-panel tab picker and choose **Tell-Tail**. The panel reads the existing managed collector and refreshes while visible. If it shows Offline, ask Tell-Tail to check tracing status. First-time persistent tracing requires setup and one Codex restart. Run a read-only tool in the adjacent chat and look for its name, outcome and duration. Turn on **All desktop activity** to include other local chats. Switch it off to return to this chat. Each newly opened panel starts with the switch off. If the panel asks for a collector upgrade, updating the managed collector clears its in-memory history.
 
-To build the same layout from source, use Python 3.11+ and the repository's Rust toolchain:
+For the older skill-based installation, download the [local marketplace ZIP](https://github.com/zuchka/tell-tail/releases/download/v0.5.0/tell-tail-macos-arm64.zip). It includes plugin 0.3.0 and Tell-Tail 0.5.0.
+
+To build the current plugin from source, use Python 3.11+ and the repository's Rust toolchain:
 
 ```sh
 python3 scripts/package-tracing-plugin.py
@@ -210,7 +212,7 @@ service. Automatic installed-plugin inventory, durable
 history, and guaranteed coverage of every Codex execution path remain outside
 this release.
 
-## Build the public directory ZIP
+## Build a standalone plugin ZIP
 
 On an Apple Silicon Mac, build from the release commit:
 
@@ -223,7 +225,9 @@ The command prints the path and SHA-256 of
 onboarding skill, native executable, privacy policy, icons, and license notices.
 The default packaging command still builds the local marketplace for desktop tests.
 
-In the [OpenAI publishing portal](https://platform.openai.com/plugins), select
+The current MCP-backed panel is distributed through the project's catalog. Public directory submission of a local MCP server requires [OpenAI partner approval](https://developers.openai.com/plugins/deploy/desktop-only).
+
+For an approved organization, in the [OpenAI publishing portal](https://platform.openai.com/plugins), select
 the verified publisher, choose a skills-only upload, and upload the plugin-only
 ZIP. Check the imported listing, [privacy link](https://tell-tail.dev/privacy),
 and Desktop only setting. Resolve automated findings, complete the policy
@@ -236,7 +240,7 @@ Use a private directory and a stable loopback port:
 ```sh
 mkdir -p "$HOME/.config/tell-tail"
 chmod 700 "$HOME/.config/tell-tail"
-cargo run --locked -- mcp --trace-port 4318 \
+cargo run --locked -- ai --trace-port 4318 \
   --trace-token-file "$HOME/.config/tell-tail/trace.key" \
   --trace-config-out "$HOME/.config/tell-tail/otel.toml" --open
 ```
@@ -251,9 +255,8 @@ do not paste their contents into issues, chats, URLs, or command arguments.
    configuration. Do not append a second `[otel]` table. Preserve an existing or
    managed exporter; where required, use an approved collector routing setup.
 3. Restart the desktop app so the relevant execution engine loads the exporter.
-4. Invoke a harmless plugin lookup. Check **Receiving tool results**, then filter
-   Plugin to `railway` and inspect the call. An unrelated telemetry batch alone
-   does not prove plugin coverage.
+4. Invoke a read-only plugin tool. Open **Tools & MCP** and check for the
+   tool’s name, outcome and duration.
 
 The generated fragment disables prompt and agent-response logging. The exporter
 may still send tool arguments/output in a batch. The default receiver discards
@@ -265,11 +268,10 @@ On later collector starts, reuse `--trace-port` and `--trace-token-file`, and om
 an available port, useful for tests, but the exporter must use that chosen port.
 The dashboard runs on a **separate** loopback port printed at startup.
 
-For headless live output, replace `--open` with `--output json`. Tool envelopes
-are `call_update`, `trace_source`, and `trace_gap`; ordinary MCP envelopes retain
-their meaning. Update by call ID/revision rather than counting revisions as calls.
-Identifiers, revision watermarks and cumulative counters serialize as decimal
-strings. Collector-local labels change when Tell-Tail restarts.
+For headless AI Activity, replace `--open` with `--output json`. The stream
+emits `activity_item`, `activity_sources` and `activity_gap` envelopes. Scripts
+that consume `call_update`, `trace_source` and `trace_gap` can use the `mcp`
+command with the same receiver options.
 
 ## Disable and restore
 
@@ -300,7 +302,7 @@ No-default-features builds retain passive and finite replay modes and reject
 network intake explicitly. Synthetic fixtures use no client logs/settings:
 
 ```sh
-cargo run --locked -- mcp --trace-replay \
+cargo run --locked -- ai --trace-replay \
   tests/fixtures/tool-trace/lifecycle.ndjson --output json --once
 ```
 

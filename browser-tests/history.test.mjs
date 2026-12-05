@@ -75,7 +75,7 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
     '2026-11-19T12:00:01.000Z [docs] [error] Server transport closed unexpectedly\n'+
     '2026-11-19T12:00:03.000Z [docs] [info] Server started and connected successfully\n');
   await writeFile(join(claude,'mcp.log'),'2026-11-19T12:00:01.025Z [error] [docs] Server transport closed unexpectedly\n');
-  const capture=()=>cli('desktop','--source','claude-desktop','--log-dir',claude,'--once','--output','json');
+  const capture=()=>cli('ai','--source','claude-desktop','--log-dir',claude,'--once','--output','json');
   // Process the aggregate before its authoritative per-server mirror, then reverse order.
   await utimes(join(claude,'mcp.log'),1700000002,1700000002);
   await utimes(join(claude,'mcp-server-docs.log'),1700000001,1700000001);

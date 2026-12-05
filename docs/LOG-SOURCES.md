@@ -57,11 +57,11 @@ stored locally with private file permissions and atomic replacement. Invalid
 registries fail explicitly and are preserved. A lock prevents two collectors from
 writing the same registry concurrently. A failed save leaves active sources unchanged.
 
-Standalone `desktop` or `mcp` web sessions keep sources only for that process unless
+Standalone `ai` or `mcp` web sessions keep sources only for that process unless
 a registry is selected explicitly:
 
 ```sh
-tell-tail desktop --open --sources-file "$HOME/.config/tell-tail/log-sources.json"
+tell-tail ai --open --sources-file "$HOME/.config/tell-tail/log-sources.json"
 ```
 
 The UI identifies whether settings persist. Demo/custom test collectors have no

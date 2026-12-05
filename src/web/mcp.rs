@@ -123,7 +123,7 @@ async fn serve(
     crate::writer::diagnostic(&format!(
         "tell-tail: {} web http://{host}/ (Ctrl+C to stop)\n",
         if running.activity.is_some() {
-            "Desktop"
+            "AI Activity"
         } else {
             "MCP"
         }

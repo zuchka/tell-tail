@@ -10,9 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-mod apple;
 mod demo;
-pub use apple::AppleStream;
+mod native;
+pub use native::{NativeStream, NativeStream as AppleStream};
 
 pub enum Event {
     Data { len: usize, skip: usize },
@@ -25,6 +25,7 @@ pub enum Input {
     Finite(File),
     Stdin(platform::Stdin),
     Apple(AppleStream),
+    Journal(NativeStream),
     Follow(Follower),
 }
 impl Input {
@@ -34,6 +35,9 @@ impl Input {
         }
         if args.apple_unified {
             return Ok(Self::Apple(AppleStream::open()?));
+        }
+        if args.journal {
+            return Ok(Self::Journal(NativeStream::journal()?));
         }
         match args.path() {
             Some(path) if args.once => Ok(Self::Finite(platform::open_regular(path)?)),
@@ -51,7 +55,7 @@ impl Input {
             Self::Stdin(file) if !file.readable()? => Ok(Event::Idle(State::Reading)),
             Self::Stdin(file) => read_event(file, buffer),
             Self::Finite(file) => read_event(file, buffer),
-            Self::Apple(stream) => stream.next(buffer),
+            Self::Apple(stream) | Self::Journal(stream) => stream.next(buffer),
         }
     }
     pub fn backlog(&self) -> Option<u64> {

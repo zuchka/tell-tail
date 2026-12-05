@@ -30,39 +30,22 @@ fn opted_in_collector_commits_before_clean_exit_and_discloses_a_crash() {
     let dir = tmp.path().join("history");
     run(
         &dir,
-        &[
-            "desktop",
-            "--trace-replay",
-            REPLAY,
-            "--once",
-            "--output",
-            "json",
-        ],
+        &["ai", "--trace-replay", REPLAY, "--once", "--output", "json"],
     );
     assert!(!dir.exists());
     run(&dir, &["history", "enable"]);
     run(
         &dir,
-        &[
-            "desktop",
-            "--trace-replay",
-            REPLAY,
-            "--once",
-            "--output",
-            "json",
-        ],
+        &["ai", "--trace-replay", REPLAY, "--once", "--output", "json"],
     );
     let a = status(&dir);
     assert_eq!(a["records"], 5);
     assert!(a["active_since_ms"].is_null());
-    let mut live = command(
-        &dir,
-        &["desktop", "--trace-replay", REPLAY, "--output", "json"],
-    )
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .spawn()
-    .unwrap();
+    let mut live = command(&dir, &["ai", "--trace-replay", REPLAY, "--output", "json"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(6);
     while status(&dir)["records"] != 6 {
         assert!(Instant::now() < deadline);
@@ -72,14 +55,7 @@ fn opted_in_collector_commits_before_clean_exit_and_discloses_a_crash() {
     live.wait().unwrap();
     run(
         &dir,
-        &[
-            "desktop",
-            "--trace-replay",
-            REPLAY,
-            "--once",
-            "--output",
-            "json",
-        ],
+        &["ai", "--trace-replay", REPLAY, "--once", "--output", "json"],
     );
     let b = status(&dir);
     assert_eq!(b["records"], 7);
@@ -102,14 +78,7 @@ fn preview_is_read_only_and_replay_import_reconciles_only_verified_calls() {
     run(&dir, &["history", "enable"]);
     run(
         &dir,
-        &[
-            "desktop",
-            "--trace-replay",
-            REPLAY,
-            "--once",
-            "--output",
-            "json",
-        ],
+        &["ai", "--trace-replay", REPLAY, "--once", "--output", "json"],
     );
     run(&dir, &["history", "import", "--apply", "--file", REPLAY]);
     let a = status(&dir);

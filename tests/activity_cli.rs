@@ -3,7 +3,7 @@ fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tell-tail"))
 }
 #[test]
-fn desktop_once_unifies_observations_without_private_values() {
+fn ai_once_unifies_observations_without_private_values() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("desktop.log"),
@@ -14,7 +14,7 @@ fn desktop_once_unifies_observations_without_private_values() {
     )
     .unwrap();
     let result = bin()
-        .args(["desktop", "--source", "codex-desktop", "--log-dir"])
+        .args(["ai", "--source", "codex-desktop", "--log-dir"])
         .arg(dir.path())
         .args(["--once", "--output", "json"])
         .output()
@@ -49,35 +49,40 @@ fn desktop_once_unifies_observations_without_private_values() {
     );
 }
 #[test]
-fn desktop_help_and_literal_filename_are_compatible() {
-    let help = bin().args(["desktop", "--help"]).output().unwrap();
+fn ai_help_names_the_command() {
+    let help = bin().arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout);
-    assert!(help.contains("tell-tail desktop"));
+    assert!(help.contains("tell-tail ai --open"));
+    let output = bin().args(["ai", "--help"]).output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: tell-tail ai [OPTIONS]"));
+}
+
+#[test]
+fn command_names_can_be_escaped_to_monitor_files() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("desktop"), "INFO example\n").unwrap();
+    for name in ["ai", "desktop"] {
+        fs::write(dir.path().join(name), "INFO example\n").unwrap();
+    }
     for args in [
         vec!["./desktop", "--once", "--output", "json"],
-        vec!["--once", "--output", "json", "--", "desktop"],
+        vec!["./ai", "--once", "--output", "json"],
+        vec!["--once", "--output", "json", "--", "ai"],
     ] {
-        assert!(
-            bin()
-                .current_dir(dir.path())
-                .args(args)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        let output = bin().current_dir(dir.path()).args(args).output().unwrap();
+        assert!(output.status.success());
+        let row: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(row["totals"]["records"], 1);
     }
 }
 
 #[test]
-fn desktop_demo_is_isolated_and_includes_every_category() {
+fn ai_demo_is_isolated_and_includes_every_category() {
     let dir = tempfile::tempdir().unwrap();
     let output = bin()
         .env("HOME", dir.path())
         .env_remove("CODEX_HOME")
-        .args(["desktop", "--demo", "--once", "--output", "json"])
+        .args(["ai", "--demo", "--once", "--output", "json"])
         .output()
         .unwrap();
     assert!(

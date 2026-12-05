@@ -10,9 +10,19 @@ Rust toolchain, or remote account is needed on the user's machine. If the
 executable is missing or incompatible, report an incomplete/wrong-platform
 package rather than downloading and executing an unverified replacement.
 
+When someone asks for the tool activity panel beside a chat, use the plugin's
+`open_tool_activity` tool. Users can also open **Tell-Tail** from the local
+chat's side-panel tab picker. Each new panel shows results from the adjacent chat.
+Turn on **All desktop activity** to include other local chats. When Codex omits
+the chat ID, the panel explains why the chat feed is unavailable. Older collectors
+require a tracing upgrade for the chat view. If
+this host has not yet loaded the plugin, offer the existing local dashboard in
+the in-app browser and identify it as the browser view. If the panel reports
+Offline, check tracing status and explain the normal setup below.
+
 When someone asks to open their Codex logs, run `tracing status`. Open the
 reported dashboard if the collector is healthy. Otherwise start the packaged
-executable with `desktop --open` in a background session and keep the session
+executable with `ai --open` in a background session and keep the session
 available while the user views the dashboard. This follows supported local logs
 immediately. No persistent setup or app restart is needed for this session.
 
@@ -26,7 +36,7 @@ Run `tracing status` to inspect health. Use its `dashboard` URL to open Activity
 with Tools & MCP, Problems and Sources alongside it. The login service never
 opens browser windows automatically. Open the URL when the user requests the
 dashboard; do not launch a second collector when the managed service is healthy.
-A temporary passive session is `desktop --open`; `desktop --demo --open` reads
+A temporary passive session is `ai --open`; `ai --demo --open` reads
 only synthetic data. Neither enables the exporter.
 The receiver must be healthy and `exporter_configured` and `service_loaded` must
 be true. `waiting_for_exporter` after first setup normally requires one Codex
@@ -62,8 +72,8 @@ bounded and in memory and resets when the collector restarts.
 
 When the user requests an update, run this packaged executable's `tracing upgrade`.
 It replaces the independent collector, preserves credentials and ports, and checks
-health. Owned older MCP launch definitions migrate to `desktop`; verify
-`collector_command=desktop` and `activity_healthy=true`. The previous executable
+health. Upgrade switches older owned launch definitions to `ai`. Verify
+`collector_command=ai` and `activity_healthy=true`. The previous executable
 and launch command are retained for `tracing rollback`; failed
 activation attempts restore it automatically. Report recovery failures without
 claiming the collector is healthy. A disabled installation stays disabled. Collector

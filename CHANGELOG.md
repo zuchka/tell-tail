@@ -21,6 +21,9 @@
   Activity. Each count links to its retained records, each rate exposes both
   sets, and latency and recovery link to their individual witnesses.
 
+- Rename the AI Activity command to `tell-tail ai`. Use `tell-tail mcp` for focused MCP diagnostics.
+- Repurpose `tell-tail desktop` for live operating-system logs. It selects Apple Unified Logs on macOS and the systemd journal on Linux. Add `--open` for the browser dashboard.
+
 ## 0.5.0
 
 - Add unified application log sources to the desktop/plugin dashboard: add, edit,

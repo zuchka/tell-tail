@@ -19,17 +19,17 @@ def main():
     if platform.system() != "Darwin":
         raise SystemExit("This plugin's managed service currently supports macOS only")
     repo = Path(__file__).resolve().parents[1]
-    subprocess.run(["cargo", "build", "--locked", "--release", "--bin", "tell-tail",
+    subprocess.run(["cargo", "build", "--locked", "--release", "--features", "desktop-panel", "--bin", "tell-tail",
                     "--target-dir", str(repo / "target")], cwd=repo, check=True)
     binary = repo / "target/release/tell-tail"
-    subprocess.run([str(binary), "tracing", "--help"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(binary), "tracing", "panel", "--help"], check=True, stdout=subprocess.DEVNULL)
     compiler = subprocess.check_output(["rustc", "-vV"], cwd=repo, text=True)
     target = next(line.removeprefix("host: ") for line in compiler.splitlines() if line.startswith("host: "))
     if args.submission and (target != "aarch64-apple-darwin" or
                             subprocess.check_output(["lipo", "-archs", binary], text=True).strip() != "arm64"):
         raise SystemExit("The directory listing requires an Apple Silicon binary")
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target], cwd=repo))
+        "cargo", "metadata", "--locked", "--format-version", "1", "--features", "desktop-panel", "--filter-platform", target], cwd=repo))
     notices, index = licenses(metadata)
     sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=repo, text=True).strip())
     notices["THIRD_PARTY_LICENSES/rust/COPYRIGHT-library.html"] = (

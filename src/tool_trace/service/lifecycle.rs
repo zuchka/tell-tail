@@ -220,7 +220,7 @@ pub(super) fn upgrade(paths: &Paths, source: &Path, inspecting: Option<bool>) ->
         paths,
         source,
         Some(env!("CARGO_PKG_VERSION").into()),
-        CollectorCommand::Desktop,
+        CollectorCommand::Ai,
         inspecting,
         inspecting,
     )
@@ -376,7 +376,7 @@ mod tests {
         );
         assert_eq!(fs::read(paths.root.join("trace.key")).unwrap(), key);
         assert_eq!(fs::read(&paths.config).unwrap(), config);
-        assert!(paths.install().unwrap().command == CollectorCommand::Desktop);
+        assert!(paths.install().unwrap().command == CollectorCommand::Ai);
         assert!(response_json(web, "/api/activity/snapshot").is_some());
         rollback(&paths).unwrap();
         assert!(paths.install().unwrap().command == CollectorCommand::Mcp);

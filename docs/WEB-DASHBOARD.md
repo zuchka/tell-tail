@@ -9,7 +9,7 @@ examples, time scopes, and limitations, or start with the [demo walkthrough](DEM
 
 ```sh
 tell-tail app.log --from start --output web --open
-tell-tail --apple-unified --output web --open  # macOS system activity
+tell-tail desktop --open  # System logs on macOS or systemd Linux (source build)
 my-app 2>&1 | tell-tail --output web
 ```
 

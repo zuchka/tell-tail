@@ -13,7 +13,7 @@ struct Monitor {
 impl Monitor {
     fn start(dir: &std::path::Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
-            .args(["desktop", "--source", "codex-desktop", "--log-dir"])
+            .args(["ai", "--source", "codex-desktop", "--log-dir"])
             .arg(dir)
             .args(["--output", "web"])
             .stdout(Stdio::null())
@@ -24,7 +24,7 @@ impl Monitor {
             .lines()
             .map(Result::unwrap)
             .find_map(|line| {
-                line.split_once("Desktop web http://")
+                line.split_once("AI Activity web http://")
                     .and_then(|(_, rest)| rest.split_once('/'))
                     .and_then(|(host, _)| host.parse().ok())
             })

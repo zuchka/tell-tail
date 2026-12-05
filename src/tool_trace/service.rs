@@ -16,6 +16,8 @@ use std::{
 
 pub(crate) mod health;
 mod lifecycle;
+#[cfg(feature = "desktop-panel")]
+mod panel;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
@@ -31,6 +33,9 @@ pub struct Args {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Serve the read-only Codex tool activity panel over MCP stdio.
+    #[cfg(feature = "desktop-panel")]
+    Panel,
     /// Install a login service and owned exporter settings; restart Codex once after first setup.
     Enable {
         #[arg(long, default_value_t = 63701)]
@@ -65,13 +70,16 @@ enum Action {
 enum CollectorCommand {
     #[default]
     Mcp,
+    // Saved launch argument for an older executable during upgrade or rollback.
     Desktop,
+    Ai,
 }
 impl CollectorCommand {
     fn argument(self) -> &'static str {
         match self {
             Self::Mcp => "mcp",
             Self::Desktop => "desktop",
+            Self::Ai => "ai",
         }
     }
 }
@@ -269,7 +277,7 @@ fn status(paths: &Paths) -> io::Result<()> {
         value["installed_version"] = install.version.clone().into();
         value["collector_command"] = install.command.argument().into();
         value["activity_healthy"] =
-            (install.command == CollectorCommand::Desktop && healthy(&install)).into();
+            (install.command != CollectorCommand::Mcp && healthy(&install)).into();
         value["manager_version"] = env!("CARGO_PKG_VERSION").into();
         value["rollback_available"] = paths.root.join("tell-tail.previous").is_file().into();
         value["receiver"] = snapshot(install.web_port).unwrap_or(serde_json::Value::Null);
@@ -362,7 +370,7 @@ fn enable(
     lifecycle::copy_binary(executable, &paths.root.join("tell-tail"))?;
     let install = Install {
         version: Some(env!("CARGO_PKG_VERSION").into()),
-        command: CollectorCommand::Desktop,
+        command: CollectorCommand::Ai,
         inspect_calls,
         trace_links: inspect_calls,
         config: paths.config.clone(),
@@ -475,6 +483,10 @@ pub fn run(args: Args) -> io::Result<()> {
         ));
     }
     let paths = Paths::discover()?;
+    #[cfg(feature = "desktop-panel")]
+    if matches!(args.command, Action::Panel) {
+        return panel::serve(paths);
+    }
     if matches!(args.command, Action::Status) {
         return status(&paths);
     }
@@ -526,6 +538,8 @@ pub fn run(args: Args) -> io::Result<()> {
         Action::Upgrade { inspect_calls } => lifecycle::upgrade(&paths, &executable, inspect_calls),
         Action::Rollback => lifecycle::rollback(&paths),
         Action::Uninstall => lifecycle::uninstall(&paths),
+        #[cfg(feature = "desktop-panel")]
+        Action::Panel => unreachable!(),
         Action::Status => unreachable!(),
     };
     drop(_lock);
@@ -569,7 +583,7 @@ mod tests {
             Path::new("/Users/test/A & B"),
             &Install {
                 version: None,
-                command: CollectorCommand::Desktop,
+                command: CollectorCommand::Ai,
                 config: PathBuf::new(),
                 inspect_calls: false,
                 trace_links: false,
@@ -578,7 +592,7 @@ mod tests {
             },
             LABEL,
         );
-        assert!(data.contains("A &amp; B/tell-tail"));
+        assert!(data.contains("A &amp; B/tell-tail</string><string>ai</string>"));
         assert!(data.contains("<key>KeepAlive</key><true/>"));
         assert!(!data.contains("/bin/sh"));
         assert!(!data.contains("x-tell-tail-probe-key"));

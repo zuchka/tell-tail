@@ -22,8 +22,19 @@ Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
 
 ## Install and try it
 
-Install Tell-Tail through Homebrew or
-[crates.io](https://crates.io/crates/tell-tail):
+On Apple Silicon Macs running macOS 14+ or on x86_64 or ARM64 Linux,
+install Tell-Tail and open the AI Activity demo in your browser. The demo shows synthetic tool calls.
+
+```sh
+curl -fsSL https://tell-tail.dev/install.sh | bash
+~/.local/bin/tell-tail ai --demo --open
+```
+
+Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
+for system logs. These command names are available on `main`. If you install
+0.5.0, use the demo command printed by its installer.
+
+You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
 ```sh
 brew install ding-labs/tap/tell-tail
@@ -59,7 +70,8 @@ provides native archives for Apple Silicon on macOS 14+ and static Linux binarie
 for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node,
 or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
 
-The examples below target **0.5.0 or later**. Upgrade an existing Homebrew
+The released examples below target **0.5.0 or later**. The new `ai` and
+`desktop` commands described below require a build from this checkout. Upgrade an existing Homebrew
 installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
 Check `tell-tail --version` before trying the demo or parser profiles.
 
@@ -67,6 +79,44 @@ Read [Understanding a live log stream](docs/MONITORING.md) for a complete guide
 to interpreting coverage, history, activity ages, controls, and their limits.
 The [documentation index](docs/README.md) links all user guides, API contracts,
 troubleshooting, and validation procedures.
+
+### AI Activity
+
+Open one timeline for desktop connections, tool results and MCP diagnostics.
+On macOS, Tell-Tail automatically watches supported Codex Desktop events and
+Claude Desktop MCP logs. Codex tool results appear when tracing is enabled.
+
+```sh
+tell-tail ai --open
+tell-tail ai --source claude-desktop --open
+tell-tail ai --demo --open
+```
+
+In builds from this checkout, open **Tools & MCP → Reliability** to drill from a
+tool or server count to the exact calls or events behind it. Follow a percentile
+to its ranked sample or an MCP recovery to the ready event that qualified it.
+[Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability-unreleased)
+
+- Run `tell-tail doctor` for a read-only check of collection and signal receipt.
+  [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
+- Run `tell-tail history preview` to review saved fields and limits before enabling
+  local history. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
+- To add a Codex CLI run, preview the selected file with
+  `tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run`.
+  Registered workspaces are available as filters. [Workspace and CLI history](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+- Choose **Investigate → Preview incident export → Save selected incident**.
+  Reopen it with `tell-tail incident open tell-tail-incident.json`.
+  [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
+
+### Desktop system logs
+
+```sh
+tell-tail desktop         # Terminal monitor
+tell-tail desktop --open  # Logs dashboard in the browser
+```
+
+Tell-Tail selects Apple Unified Logs on macOS and the systemd system journal
+on Linux. Linux capture requires `journalctl` and access to the journal.
 
 ### MCP diagnostics
 
@@ -84,38 +134,6 @@ freshness. No server configuration change, plugin, or account is needed.
 See [MCP diagnostics](docs/MCP.md) for sources, headless output, and coverage limits.
 Read the [hosted MCP guide](https://tell-tail.dev/docs/mcp/) for installation
 and usage. MCP diagnostics require 0.4.0 or later; no source build is needed.
-
-### AI Activity for ChatGPT and Codex
-
-The new desktop workspace brings general desktop events, connections, plugin
-results and MCP diagnostics into one Activity timeline. Compact rows, a time
-navigator and an evidence inspector keep activity visible immediately.
-
-```sh
-tell-tail desktop --demo --open
-tell-tail desktop --open
-```
-
-Use Activity, Tools & MCP, Problems and Sources to inspect supported local
-observations. Pause freezes the evidence; filters search all retained history.
-In Reliability, choose **Investigate → Preview incident export → Save selected
-incident**. Reopen the frozen counts and their witnesses offline with
-`tell-tail incident open tell-tail-incident.json`. [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
-
-Run `tell-tail doctor` to diagnose empty or stale activity. For scripts,
-`tell-tail doctor --json --require tool-results` checks whether the collector
-has received a recognizable tool result. [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
-
-See [Desktop activity](docs/DESKTOP-ACTIVITY.md) for coverage, controls and API.
-To reopen reliability counts and their evidence after a collector restart, use
-`tell-tail history preview` and `tell-tail history enable`, then select
-**Saved history** in Reliability. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
-
-To investigate a Codex CLI run, preview its rollout with
-`tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run`.
-After import, choose **Saved history → Codex CLI rollout** in Reliability. Each
-count opens the calls behind it. A call shows its native source offsets and any
-matching exporter result. [Workspace registration and CLI history](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
 
 ### Tool-call tracing
 
@@ -289,16 +307,16 @@ stdout snapshots. Normal stdin EOF keeps final metrics available until Ctrl+C;
 tabs show a capacity message and a retry button. JSON and SSE are also available
 at `/api/snapshot` and `/api/events`.
 
-On macOS, stream real system activity directly into the dashboard:
+Stream live operating-system logs into the dashboard with a build from this checkout.
 
 ```sh
-tell-tail --apple-unified --output web --open
+tell-tail desktop --open
 ```
 
-Tell-Tail starts `/usr/bin/log stream` at info level, maps Apple's message types,
-and skips stream metadata. No pipe, `jq`, or saved log file is required. Ctrl+C
-stops the capture process and dashboard. Omit `--output web --open` for the
-terminal dashboard, or use `--output json` for metrics snapshots.
+macOS capture uses `/usr/bin/log stream` at info level. Linux capture follows
+new system journal entries and maps their `PRIORITY` to severity. Ctrl+C stops
+the capture process and dashboard. Use `tell-tail desktop --output json` for
+metrics snapshots.
 
 For an existing Apple NDJSON capture, select its format explicitly:
 

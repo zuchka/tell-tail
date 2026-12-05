@@ -8,6 +8,9 @@ Cross-source chat correlation and complete cloud visibility remain unverified;
 the UI exposes those limits. Tool projection samples bounded accepted revisions
 and reports coalescing/loss instead of introducing a second queue.
 
+The original plan below uses the 0.5.0 command name. In the current checkout,
+use `tell-tail ai --open` for this workspace.
+
 This plan follows the working plugin tracing and collector lifecycle implementation. It does not authorize or
 require beta packaging, a release, a version bump, or new cloud infrastructure.
 

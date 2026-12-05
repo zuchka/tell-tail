@@ -11,14 +11,15 @@ use std::{
 
 const STDERR_BYTES: usize = 4096;
 
-pub struct AppleStream {
+pub struct NativeStream {
     child: Child,
+    label: &'static str,
     output: ChildStdout,
     errors: ChildStderr,
     diagnostic: Vec<u8>,
 }
 
-impl AppleStream {
+impl NativeStream {
     pub fn open() -> io::Result<Self> {
         if !cfg!(target_os = "macos") {
             return Err(io::Error::new(
@@ -30,10 +31,27 @@ impl AppleStream {
         command.args([
             "stream", "--style", "ndjson", "--level", "info", "--type", "log",
         ]);
-        Self::spawn(command)
+        Self::spawn(command, "Apple unified log")
     }
 
-    fn spawn(mut command: Command) -> io::Result<Self> {
+    pub(super) fn journal() -> io::Result<Self> {
+        let mut command = Command::new("journalctl");
+        command.args([
+            "--system",
+            "--follow",
+            "--lines=0",
+            "--output=json",
+            "--no-pager",
+        ]);
+        Self::spawn(command, "systemd journal").map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("Cannot start journalctl for Linux system logs: {error}"),
+            )
+        })
+    }
+
+    fn spawn(mut command: Command, label: &'static str) -> io::Result<Self> {
         let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -42,6 +60,7 @@ impl AppleStream {
             .process_group(0)
             .spawn()?;
         let stream = Self {
+            label,
             output: child.stdout.take().expect("piped log stdout"),
             errors: child.stderr.take().expect("piped log stderr"),
             child,
@@ -88,7 +107,8 @@ impl AppleStream {
             .filter(|c| !c.is_control() || *c == '\n')
             .collect();
         io::Error::other(format!(
-            "Apple unified log stream ended unexpectedly ({status}){}{}",
+            "{} stream ended unexpectedly ({status}){}{}",
+            self.label,
             if detail.trim().is_empty() { "" } else { ": " },
             detail.trim()
         ))
@@ -109,7 +129,7 @@ impl AppleStream {
     }
 }
 
-impl Drop for AppleStream {
+impl Drop for NativeStream {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -141,7 +161,7 @@ mod tests {
     #[test]
     fn drains_records_before_reporting_capture_exit_and_retains_bounded_errors() {
         let script = "i=0; while [ \"$i\" -lt 2048 ]; do printf 'native capture failure\n' >&2; i=$((i+1)); done; printf '{\"messageType\":\"Info\"}\n'; exit 7";
-        let mut stream = AppleStream::spawn(command(script)).unwrap();
+        let mut stream = NativeStream::spawn(command(script), "test log").unwrap();
         let pid = stream.child.id();
         let mut output = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -165,7 +185,7 @@ mod tests {
 
     #[test]
     fn idle_capture_can_be_stopped_and_reaped_promptly() {
-        let mut stream = AppleStream::spawn(command("exec /bin/sleep 30")).unwrap();
+        let mut stream = NativeStream::spawn(command("exec /bin/sleep 30"), "test log").unwrap();
         let pid = stream.child.id();
         let began = Instant::now();
         assert!(matches!(
@@ -179,7 +199,8 @@ mod tests {
 
     #[test]
     fn closed_stdout_is_a_failure_even_when_the_process_is_still_alive() {
-        let mut stream = AppleStream::spawn(command("exec 1>&-; exec /bin/sleep 30")).unwrap();
+        let mut stream =
+            NativeStream::spawn(command("exec 1>&-; exec /bin/sleep 30"), "test log").unwrap();
         let pid = stream.child.id();
         let began = Instant::now();
         assert!(
@@ -197,7 +218,7 @@ mod tests {
 
     #[test]
     fn successful_capture_exit_is_still_unexpected_for_a_live_source() {
-        let mut stream = AppleStream::spawn(command("exit 0")).unwrap();
+        let mut stream = NativeStream::spawn(command("exit 0"), "test log").unwrap();
         let error = stream
             .next(&mut [0; 64])
             .err()

@@ -5,6 +5,10 @@ implemented in 0.3.0. This plan defines the behavior, delivery increments, and
 acceptance checks needed for Linux monitoring to feel as direct as
 `tell-tail --apple-unified` on macOS.
 
+The source checkout now supports the system journal through `tell-tail desktop`
+and saved JSON through `--format journal`. The optional filters below are proposed.
+[Current usage](OPERATIONS.md#desktop-system-logs)
+
 ## Outcome and scope
 
 The first deliverable is a native `journalctl` source plus a portable parser for
@@ -274,7 +278,7 @@ and continuation policy. [dmesg manual](https://man7.org/linux/man-pages/man1/dm
 | Owner | Planned change |
 | --- | --- |
 | `src/cli.rs` | Native-source and format variants, bounded filters, explicit conflict matrix |
-| `src/input.rs`, `src/input/apple.rs` | Extract owned-child behavior with regression coverage; add journal adapter |
+| `src/input.rs`, `src/input/native.rs` | Extract owned-child behavior with regression coverage; add journal adapter |
 | New `src/input/journal.rs` | Command construction, scoped source label, native failure handling |
 | New `src/parse/journal.rs`, `src/parse.rs` | Portable journal parser and authority rules |
 | `src/engine.rs`, `src/runtime.rs` | Source selection/labels and lifecycle propagation without bypassing framing |

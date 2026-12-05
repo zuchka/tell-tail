@@ -34,7 +34,7 @@ impl Collector {
                 home.join("PRIVATE_COLLECTOR_HISTORY"),
             )
             .args([
-                "desktop",
+                "ai",
                 "--output",
                 "web",
                 "--source",
@@ -54,7 +54,7 @@ impl Collector {
             .lines()
             .map_while(Result::ok)
             .find_map(|s| {
-                s.split_once("Desktop web http://127.0.0.1:")?
+                s.split_once("AI Activity web http://127.0.0.1:")?
                     .1
                     .split('/')
                     .next()?
