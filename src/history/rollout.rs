@@ -1,0 +1,427 @@
+//! Bulk metadata reader. Private response bodies, commands and instructions have no fields here.
+use crate::{mcp::time::timestamp_ms, tool_trace::jsonl};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default, Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Host {
+    Cli,
+    Desktop,
+    #[default]
+    Unknown,
+}
+#[derive(Default, Deserialize)]
+struct Git {
+    branch: Option<String>,
+    commit_hash: Option<String>,
+}
+#[derive(Default, Deserialize)]
+struct Metadata {
+    id: Option<String>,
+    source: Option<serde_json::Value>,
+    originator: Option<String>,
+    cwd: Option<String>,
+    git: Option<Git>,
+}
+impl Metadata {
+    fn host(&self) -> Host {
+        let declared = match self.source.as_ref().and_then(|s| s.as_str()) {
+            Some("cli" | "exec") => Host::Cli,
+            Some("vscode" | "desktop" | "appServer" | "app_server") => Host::Desktop,
+            _ => Host::Unknown,
+        };
+        let named = match self.originator.as_deref() {
+            Some("codex_exec" | "codex_cli_rs") => Host::Cli,
+            Some("Codex Desktop" | "codex_desktop" | "Codex App") => Host::Desktop,
+            _ => Host::Unknown,
+        };
+        if declared == Host::Unknown && self.source.is_none() {
+            named
+        } else if named == Host::Unknown || named == declared {
+            declared
+        } else {
+            Host::Unknown
+        }
+    }
+}
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    timestamp: Option<&'a str>,
+    #[serde(borrow)]
+    payload: &'a serde_json::value::RawValue,
+}
+#[derive(Default, Deserialize)]
+struct Payload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    turn_id: Option<String>,
+    thread_id: Option<String>,
+    cwd: Option<String>,
+    call_id: Option<String>,
+    name: Option<String>,
+    namespace: Option<String>,
+    #[serde(default)]
+    internal_chat_message_metadata_passthrough: Option<Turn>,
+    started_at_ms: Option<i64>,
+    completed_at_ms: Option<i64>,
+    item: Option<NativeItem>,
+}
+#[derive(Deserialize)]
+struct Turn {
+    turn_id: Option<String>,
+}
+#[derive(Deserialize)]
+struct NativeItem {
+    #[serde(rename = "type")]
+    kind: String,
+    id: Option<String>,
+    source: Option<String>,
+    status: Option<String>,
+    exit_code: Option<i32>,
+    duration: Option<Duration>,
+    tool: Option<String>,
+    server: Option<String>,
+}
+#[derive(Deserialize)]
+struct Duration {
+    secs: u64,
+    nanos: u32,
+}
+impl Duration {
+    fn ms(&self) -> Option<u64> {
+        (self.secs <= 86400 && self.nanos < 1_000_000_000)
+            .then(|| self.secs * 1000 + u64::from(self.nanos / 1_000_000))
+            .filter(|v| *v <= 86_400_000)
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Request,
+    Result,
+    Output,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Fields {
+    pub request_ms: Option<i64>,
+    pub output_ms: Option<i64>,
+    pub started_ms: Option<i64>,
+    pub ended_ms: Option<i64>,
+    pub duration_ms: Option<u64>,
+    pub exit_code: Option<i32>,
+    pub status: Option<crate::tool_trace::model::Phase>,
+}
+#[derive(Default)]
+pub(super) struct Call {
+    pub turn: Option<String>,
+    pub call: Option<String>,
+    pub tool: Option<String>,
+    pub server: Option<String>,
+    pub cwd: Option<String>,
+    pub fields: Fields,
+    pub witnesses: Vec<(Shape, u64)>,
+    pub ambiguous: bool,
+    pub conflict: bool,
+}
+#[derive(Default, Serialize)]
+pub(super) struct Coverage {
+    pub origin: Host,
+    pub malformed: usize,
+    pub unsupported: usize,
+    pub interrupted_turns: usize,
+    pub unfinished_calls: usize,
+    pub ambiguous_calls: usize,
+    pub usage_present: bool,
+}
+pub(super) struct Rollout {
+    pub session: Option<String>,
+    pub calls: Vec<Call>,
+    pub coverage: Coverage,
+    pub root: Option<String>,
+    pub branch: Option<String>,
+    pub revision: Option<String>,
+    pub checkout_ms: Option<i64>,
+}
+pub(super) fn native_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && !s.chars().any(char::is_control)
+        && !matches!(
+            s.to_ascii_lowercase().as_str(),
+            "unknown" | "unscoped" | "redacted" | "[redacted]" | "****"
+        )
+}
+fn date(t: Option<i64>) -> Option<i64> {
+    t.filter(|t| (0..=253402300799999).contains(t))
+}
+fn set<T: PartialEq>(slot: &mut Option<T>, value: Option<T>, conflict: &mut bool) {
+    if let Some(v) = value {
+        if slot.as_ref().is_some_and(|s| *s != v) {
+            *conflict = true;
+        } else {
+            *slot = Some(v);
+        }
+    }
+}
+impl Rollout {
+    pub(super) fn read(bytes: &[u8]) -> Self {
+        let mut lines = jsonl::lines(bytes);
+        let header = lines.next().and_then(|(_, l)| serde_line(l));
+        let meta = header
+            .as_ref()
+            .filter(|e| e.kind == "session_meta")
+            .and_then(|e| serde_json::from_str::<Metadata>(e.payload.get()).ok());
+        let recognized = meta.is_some();
+        let m = meta.unwrap_or_default();
+        let mut r = Self {
+            coverage: Coverage {
+                origin: m.host(),
+                unsupported: usize::from(!recognized),
+                ..Default::default()
+            },
+            session: m.id.filter(|s| native_id(s)),
+            calls: Vec::new(),
+            root: m.cwd,
+            branch: m.git.as_ref().and_then(|g| g.branch.clone()),
+            revision: m.git.and_then(|g| g.commit_hash),
+            checkout_ms: header.and_then(|h| h.timestamp.and_then(timestamp_ms)),
+        };
+        if r.coverage.origin != Host::Cli {
+            return r;
+        }
+        let mut index = BTreeMap::new();
+        let mut active = None;
+        let mut roots = BTreeMap::new();
+        let mut open = BTreeSet::new();
+        for (offset, line) in lines.filter(|(_, l)| !l.is_empty()) {
+            let Some(e) = serde_line(line) else {
+                r.coverage.malformed += 1;
+                active = None;
+                continue;
+            };
+            match e.kind {
+                "token_usage_record" => {
+                    r.coverage.usage_present = true;
+                    continue;
+                }
+                "session_meta" => {
+                    r.coverage.malformed += 1;
+                    break;
+                }
+                "world_state" | "compacted" => continue,
+                "turn_context" | "response_item" | "event_msg" => (),
+                _ => {
+                    r.coverage.unsupported += 1;
+                    continue;
+                }
+            }
+            let Ok(p) = serde_json::from_str::<Payload>(e.payload.get()) else {
+                r.coverage.malformed += 1;
+                active = None;
+                continue;
+            };
+            let kind = p.kind.as_deref().unwrap_or("");
+            let explicit = p
+                .internal_chat_message_metadata_passthrough
+                .and_then(|t| t.turn_id)
+                .or(p.turn_id)
+                .filter(|s| native_id(s));
+            if e.kind == "turn_context" {
+                if let Some(t) = explicit {
+                    roots.insert(t, p.cwd);
+                }
+                continue;
+            }
+            if e.kind == "event_msg" {
+                if p.thread_id
+                    .as_ref()
+                    .is_some_and(|t| Some(t) != r.session.as_ref())
+                {
+                    r.coverage.unsupported += 1;
+                    continue;
+                }
+                match kind {
+                    "task_started" => {
+                        active = explicit.clone();
+                        if let Some(t) = explicit {
+                            open.insert(t);
+                        }
+                        continue;
+                    }
+                    "task_complete" | "turn_aborted" => {
+                        if let Some(t) = explicit.as_ref().or(active.as_ref()) {
+                            open.remove(t);
+                        }
+                        if kind == "turn_aborted" {
+                            r.coverage.interrupted_turns += 1;
+                        }
+                        if explicit.is_none() || explicit == active {
+                            active = None;
+                        }
+                        continue;
+                    }
+                    "item_completed" => (),
+                    _ => continue,
+                }
+            }
+            let turn = explicit.or_else(|| {
+                if open.len() == 1 {
+                    active.clone()
+                } else {
+                    None
+                }
+            });
+            let at = e.timestamp.and_then(timestamp_ms);
+            let (call, name, shape, item) = match (e.kind, kind) {
+                ("response_item", "function_call" | "custom_tool_call") => {
+                    let name = p
+                        .name
+                        .map(|n| p.namespace.map_or(n.clone(), |ns| format!("{ns}.{n}")));
+                    (p.call_id, name, Shape::Request, None)
+                }
+                ("response_item", "function_call_output" | "custom_tool_call_output") => {
+                    (p.call_id, None, Shape::Output, None)
+                }
+                ("event_msg", "item_completed") => {
+                    let Some(i) = p.item else {
+                        r.coverage.malformed += 1;
+                        continue;
+                    };
+                    let name = match i.kind.as_str() {
+                        "CommandExecution" if i.source.as_deref() == Some("user_shell") => continue,
+                        "CommandExecution" => Some(
+                            match i.source.as_deref() {
+                                Some("unified_exec_interaction") => "write_stdin",
+                                _ => "exec_command",
+                            }
+                            .to_owned(),
+                        ),
+                        "McpToolCall" | "MCPToolCall" => i.tool.clone(),
+                        "AgentMessage" | "UserMessage" | "Reasoning" | "Plan" => continue,
+                        _ => {
+                            r.coverage.unsupported += 1;
+                            continue;
+                        }
+                    };
+                    (i.id.clone(), name, Shape::Result, Some(i))
+                }
+                _ => continue,
+            };
+            let id = call.filter(|s| native_id(s));
+            let key = (turn.clone(), id.clone());
+            let unique = turn.is_some() && id.is_some();
+            let n = if unique {
+                *index.entry(key).or_insert(r.calls.len())
+            } else {
+                r.calls.len()
+            };
+            if n == r.calls.len() {
+                r.calls.push(Call {
+                    cwd: turn
+                        .as_ref()
+                        .and_then(|t| roots.get(t))
+                        .cloned()
+                        .unwrap_or_else(|| r.root.clone()),
+                    turn,
+                    call: id,
+                    ambiguous: !unique || r.session.is_none(),
+                    ..Default::default()
+                });
+            }
+            let c = &mut r.calls[n];
+            c.witnesses.push((shape, offset));
+            // Request spelling is authoritative. Native shell aliases vary by host.
+            if shape == Shape::Request || c.tool.is_none() {
+                if shape == Shape::Request
+                    && c.witnesses
+                        .iter()
+                        .filter(|(s, _)| *s == Shape::Request)
+                        .count()
+                        > 1
+                {
+                    set(&mut c.tool, name, &mut c.conflict);
+                } else if name.is_some() {
+                    c.tool = name;
+                }
+            }
+            match shape {
+                Shape::Request => set(&mut c.fields.request_ms, at, &mut c.conflict),
+                Shape::Output => set(&mut c.fields.output_ms, at, &mut c.conflict),
+                Shape::Result => {
+                    use crate::tool_trace::model::Phase;
+                    let i = item.unwrap();
+                    c.server = i.server;
+                    set(
+                        &mut c.fields.started_ms,
+                        date(p.started_at_ms),
+                        &mut c.conflict,
+                    );
+                    set(
+                        &mut c.fields.ended_ms,
+                        date(p.completed_at_ms).or(at),
+                        &mut c.conflict,
+                    );
+                    set(&mut c.fields.exit_code, i.exit_code, &mut c.conflict);
+                    set(
+                        &mut c.fields.duration_ms,
+                        i.duration.and_then(|v| v.ms()),
+                        &mut c.conflict,
+                    );
+                    set(
+                        &mut c.fields.status,
+                        match i.status.as_deref() {
+                            Some("completed") => Some(Phase::Completed),
+                            Some("failed") => Some(Phase::Failed),
+                            Some("declined") => Some(Phase::Denied),
+                            Some("interrupted" | "cancelled") => Some(Phase::Cancelled),
+                            _ => None,
+                        },
+                        &mut c.conflict,
+                    );
+                }
+            }
+        }
+        r.coverage.interrupted_turns += open.len();
+        let mut owners = BTreeMap::<String, BTreeSet<Option<String>>>::new();
+        for c in &r.calls {
+            if let Some(id) = &c.call {
+                owners.entry(id.clone()).or_default().insert(c.turn.clone());
+            }
+        }
+        for c in &mut r.calls {
+            c.ambiguous |=
+                c.call.as_ref().is_some_and(|id| owners[id].len() != 1) || c.tool.is_none();
+            r.coverage.ambiguous_calls += usize::from(c.ambiguous);
+            r.coverage.unfinished_calls +=
+                usize::from(!c.witnesses.iter().any(|(s, _)| *s != Shape::Request));
+        }
+        r
+    }
+}
+fn serde_line(line: &[u8]) -> Option<Envelope<'_>> {
+    jsonl::decode(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn installed_exec_fixture_collapses_three_shapes_and_ignores_private_bodies() {
+        let r = Rollout::read(include_bytes!(
+            "../../tests/fixtures/codex-rollout/exec-0.171.jsonl"
+        ));
+        assert_eq!(r.coverage.origin, Host::Cli);
+        assert_eq!(r.calls.len(), 1);
+        let c = &r.calls[0];
+        assert_eq!(c.witnesses.len(), 3);
+        assert_eq!(c.fields.exit_code, Some(0));
+        assert_eq!(c.fields.duration_ms, Some(0));
+        assert!(!c.ambiguous);
+        assert_eq!(r.coverage.malformed, 0);
+        assert_eq!(r.coverage.interrupted_turns, 0);
+    }
+}
