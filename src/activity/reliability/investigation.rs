@@ -100,6 +100,54 @@ pub struct RecoveryWitness {
     pub ready: u64,
 }
 
+pub fn is_mcp(by: &str) -> bool {
+    matches!(by, "mcp" | "mcp_execution")
+}
+fn optional_id<S: serde::Serializer>(id: &Option<u64>, s: S) -> Result<S::Ok, S::Error> {
+    id.map(|v| v.to_string()).serialize(s)
+}
+#[derive(PartialOrd, Ord, PartialEq, Eq, Serialize)]
+pub struct Dimensions<'a> {
+    client: &'a str,
+    adapter: &'a str,
+    pub(crate) server: Option<&'a str>,
+    tool: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<&'a str>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "optional_id"
+    )]
+    unscoped_record: Option<u64>,
+    provider: Option<&'a str>,
+}
+impl<'a> Dimensions<'a> {
+    pub fn for_item(by: &str, i: &'a Item) -> Self {
+        let execution = matches!(by, "execution" | "mcp_execution");
+        Dimensions {
+            client: i.client,
+            adapter: i.adapter,
+            server: if by == "execution" {
+                None
+            } else {
+                i.server.as_deref()
+            },
+            scope: if execution {
+                i.scope_ref.as_deref()
+            } else {
+                None
+            },
+            unscoped_record: (execution && i.scope_ref.is_none()).then_some(i.id),
+            tool: (by == "tool").then_some(i.subject.as_str()),
+            provider: if by == "tool" {
+                i.plugin.as_deref()
+            } else {
+                None
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

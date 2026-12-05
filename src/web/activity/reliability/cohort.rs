@@ -1,6 +1,6 @@
 use super::{Params, boolean, time};
 use crate::activity::model::{Category, Item};
-use serde::Serialize;
+
 use std::collections::BTreeMap;
 
 pub(super) struct Filter<'a> {
@@ -91,27 +91,7 @@ impl<'a> Filter<'a> {
     }
 }
 
-pub(super) fn is_mcp(by: &str) -> bool {
-    matches!(by, "mcp" | "mcp_execution")
-}
-fn optional_id<S: serde::Serializer>(id: &Option<u64>, s: S) -> Result<S::Ok, S::Error> {
-    id.map(|v| v.to_string()).serialize(s)
-}
-#[derive(PartialOrd, Ord, PartialEq, Eq, Serialize)]
-pub(super) struct Dimensions<'a> {
-    client: &'a str,
-    adapter: &'a str,
-    server: Option<&'a str>,
-    tool: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    scope: Option<&'a str>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "optional_id"
-    )]
-    unscoped_record: Option<u64>,
-    provider: Option<&'a str>,
-}
+pub(super) use crate::activity::reliability::investigation::{Dimensions, is_mcp};
 #[derive(Default)]
 pub(super) struct Cohort<'a> {
     pub(super) id: u64,
@@ -127,28 +107,7 @@ pub(super) fn cohorts<'a>(f: &Filter, items: &'a [Item]) -> BTreeMap<Dimensions<
         if !selected && !undated {
             continue;
         }
-        let execution = matches!(f.by, "execution" | "mcp_execution");
-        let key = Dimensions {
-            client: i.client,
-            adapter: i.adapter,
-            server: if f.by == "execution" {
-                None
-            } else {
-                i.server.as_deref()
-            },
-            scope: if execution {
-                i.scope_ref.as_deref()
-            } else {
-                None
-            },
-            unscoped_record: (execution && i.scope_ref.is_none()).then_some(i.id),
-            tool: (f.by == "tool").then_some(i.subject.as_str()),
-            provider: if f.by == "tool" {
-                i.plugin.as_deref()
-            } else {
-                None
-            },
-        };
+        let key = Dimensions::for_item(f.by, i);
         let g = groups.entry(key).or_default();
         if g.id == 0 || i.id < g.id {
             g.id = i.id;
