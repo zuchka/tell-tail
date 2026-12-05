@@ -59,6 +59,12 @@ pub struct Selection {
     /// Commit the selected file. The default is preview only.
     #[arg(long, requires = "file")]
     apply: bool,
+    /// Preview exact source byte offsets for a rollout count (100 records per page).
+    #[arg(long, value_enum, requires = "file", conflicts_with = "apply")]
+    evidence: Option<EvidenceKind>,
+    /// Continue the same evidence selection using the cursor from its previous page.
+    #[arg(long, requires = "evidence")]
+    cursor: Option<String>,
     /// Inclusive source time in UTC epoch milliseconds.
     #[arg(long)]
     since: Option<i64>,
@@ -66,10 +72,33 @@ pub struct Selection {
     #[arg(long)]
     until: Option<i64>,
 }
+#[derive(Clone, Copy, Debug, Serialize, ValueEnum)]
+#[serde(rename_all = "snake_case")]
+enum EvidenceKind {
+    Observations,
+    Selected,
+    Undated,
+    #[value(alias = "invalid")]
+    Malformed,
+    Unsupported,
+    InterruptedTurns,
+    UnfinishedCalls,
+    AmbiguousCalls,
+    Usage,
+}
+#[derive(Serialize)]
+struct EvidencePage {
+    metric: EvidenceKind,
+    total: usize,
+    byte_offsets: Vec<u64>,
+    next_cursor: Option<String>,
+}
 #[derive(Default, Serialize)]
-struct Report {
+struct Report<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    rollout: Option<super::rollout::Coverage>,
+    rollout: Option<&'a super::rollout::Coverage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidencePage>,
     adapter: &'static str,
     position_unit: &'static str,
     ignored: usize,
@@ -83,7 +112,7 @@ struct Report {
     committed_through: u64,
     complete: bool,
 }
-impl Report {
+impl Report<'_> {
     fn observe(&mut self, at: Option<i64>, selected: bool) {
         self.observations += 1;
         self.selected += u64::from(selected);
@@ -190,7 +219,7 @@ impl Selection {
         }
         t.is_some_and(|t| self.since.is_none_or(|s| s <= t) && self.until.is_none_or(|e| t < e))
     }
-    fn inspect(&self, input: &Input) -> Report {
+    fn inspect<'a>(&self, input: &'a Input) -> Report<'a> {
         let mut r = Report {
             adapter: self.format.name(),
             position_unit: self.format.unit(),
@@ -203,8 +232,8 @@ impl Selection {
         };
         if let Data::Rollout(native) = &input.data {
             r.available = native.coverage.origin == super::rollout::Host::Cli;
-            r.invalid = native.coverage.malformed as u64;
-            r.rollout = Some(native.coverage.clone());
+            r.invalid = native.coverage.malformed.len() as u64;
+            r.rollout = Some(&native.coverage);
             for c in &native.calls {
                 r.observe(c.occurred(), self.matches(c.occurred()));
             }
@@ -223,6 +252,71 @@ impl Selection {
             r.observe(o.timestamp_ms, self.matches(o.timestamp_ms));
         }
         r
+    }
+    fn evidence_page(&self, input: &Input, metric: EvidenceKind) -> Result<EvidencePage> {
+        use EvidenceKind::*;
+        let Data::Rollout(r) = &input.data else {
+            return Err(Error::Invalid);
+        };
+        let c = &r.coverage;
+        let offsets: Box<dyn Iterator<Item = u64> + '_> = match metric {
+            Malformed => Box::new(c.malformed.iter().copied()),
+            Unsupported => Box::new(c.unsupported.iter().copied()),
+            InterruptedTurns => Box::new(c.interrupted_turns.iter().copied()),
+            Usage => Box::new(c.usage.iter().copied()),
+            _ => Box::new(
+                r.calls
+                    .iter()
+                    .filter(|call| match metric {
+                        Selected => self.matches(call.occurred()),
+                        Undated => call.occurred().is_none(),
+                        UnfinishedCalls => call.unfinished(),
+                        AmbiguousCalls => call.ambiguous,
+                        _ => true,
+                    })
+                    .map(|call| call.witnesses[0].1),
+            ),
+        };
+        // A cursor applies only to the identical bytes, predicate and time interval.
+        let mut hash = ring::digest::Context::new(&SHA256);
+        hash.update(input.hash.as_ref());
+        hash.update(
+            &serde_json::to_vec(&(metric, self.since, self.until)).map_err(|_| Error::Invalid)?,
+        );
+        let token = hash
+            .finish()
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let start = match &self.cursor {
+            None => 0,
+            Some(s) => {
+                let (n, key) = s.split_once('.').ok_or(Error::Invalid)?;
+                if key != token {
+                    return Err(Error::Invalid);
+                }
+                n.parse::<usize>().map_err(|_| Error::Invalid)?
+            }
+        };
+        let mut byte_offsets = Vec::new();
+        let mut total = 0;
+        for offset in offsets {
+            if total >= start && byte_offsets.len() < 100 {
+                byte_offsets.push(offset);
+            }
+            total += 1;
+        }
+        if start > total {
+            return Err(Error::Invalid);
+        }
+        let next = start + byte_offsets.len();
+        Ok(EvidencePage {
+            metric,
+            total,
+            byte_offsets,
+            next_cursor: (next < total).then(|| format!("{next}.{token}")),
+        })
     }
     fn save(
         &self,
@@ -354,6 +448,9 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
     {
         return Err(Error::Invalid);
     }
+    if s.evidence.is_some() && s.format != Format::CodexRollout {
+        return Err(Error::Invalid);
+    }
     let mut limited = false;
     let files = if let Some(path) = &s.file {
         vec![path.clone()]
@@ -382,17 +479,23 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
     for file in files {
         let input = match Input::read(&file, s.format) {
             Ok(v) => v,
-            Err(e) if s.apply => return Err(e),
+            Err(e) if s.apply || s.evidence.is_some() => return Err(e),
             Err(_) => {
-                reports.push(Report {
-                    adapter: s.format.name(),
-                    position_unit: s.format.unit(),
-                    ..Default::default()
-                });
+                reports.push(
+                    serde_json::to_value(Report {
+                        adapter: s.format.name(),
+                        position_unit: s.format.unit(),
+                        ..Default::default()
+                    })
+                    .map_err(|_| Error::Invalid)?,
+                );
                 continue;
             }
         };
         let mut report = s.inspect(&input);
+        if let Some(kind) = s.evidence {
+            report.evidence = Some(s.evidence_page(&input, kind)?);
+        }
         if s.apply {
             if !report.available || report.invalid != 0 {
                 println!(
@@ -407,7 +510,7 @@ pub(super) fn run(dir: &Path, s: Selection) -> Result<()> {
                 signals.requested.load(Ordering::Relaxed) != 0
             })?;
         }
-        reports.push(report);
+        reports.push(serde_json::to_value(report).map_err(|_| Error::Invalid)?);
     }
     println!(
         "{}",
@@ -425,6 +528,8 @@ mod tests {
         db.enable(7, 100).unwrap();
         let s = Selection {
             format: Format::Normalized,
+            evidence: None,
+            cursor: None,
             file: None,
             directory: None,
             dry_run: false,

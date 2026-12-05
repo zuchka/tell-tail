@@ -174,3 +174,81 @@ fn reimport_after_offline_expiry_rebuilds_the_selection() {
     assert_eq!(original["records"], after["records"]);
     assert!(after["floor"].as_i64().unwrap() > original["watermark"].as_i64().unwrap());
 }
+
+#[test]
+fn rollout_preview_counts_page_to_exact_offsets_and_reject_changed_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("history");
+    let file = tmp.path().join("PRIVATE_rollout.jsonl");
+    let path = file.to_str().unwrap();
+    let fixture = include_str!("fixtures/codex-rollout/exec-0.171.jsonl");
+    let mut bytes = String::new();
+    for line in fixture.lines().take(4) {
+        bytes.push_str(line);
+        bytes.push('\n');
+    }
+    let first_bad = bytes.len();
+    bytes.push_str(&"{PRIVATE_BAD\n".repeat(101));
+    fs::write(&file, &bytes).unwrap();
+    let args = [
+        "history",
+        "import",
+        "--format",
+        "codex-rollout",
+        "--file",
+        path,
+    ];
+    let preview = |metric: &str, cursor: Option<&str>| {
+        let mut a = args.to_vec();
+        a.extend(["--evidence", metric]);
+        if let Some(c) = cursor {
+            a.extend(["--cursor", c]);
+        }
+        command(&dir, &a).output().unwrap()
+    };
+    let source = |out: Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["sources"][0].clone()
+    };
+    let a = source(preview("invalid", None));
+    let cursor = a["evidence"]["next_cursor"].as_str().unwrap();
+    let b = source(preview("malformed", Some(cursor)));
+    assert_eq!(a["rollout"]["malformed"], 101);
+    assert_eq!(a["invalid"], a["evidence"]["total"]);
+    assert!(b["evidence"]["next_cursor"].is_null());
+    let actual: Vec<_> = [&a, &b]
+        .into_iter()
+        .flat_map(|p| p["evidence"]["byte_offsets"].as_array().unwrap())
+        .map(|n| n.as_u64().unwrap() as usize)
+        .collect();
+    assert_eq!(
+        actual,
+        (0..101)
+            .map(|i| first_bad + i * "{PRIVATE_BAD\n".len())
+            .collect::<Vec<_>>()
+    );
+    for (metric, kind) in [
+        ("selected", "response_item"),
+        ("unfinished-calls", "response_item"),
+        ("interrupted-turns", "event_msg"),
+    ] {
+        let s = source(preview(metric, None));
+        assert_eq!(s["evidence"]["total"], 1);
+        let byte = s["evidence"]["byte_offsets"][0].as_u64().unwrap() as usize;
+        let line: Value = serde_json::from_str(bytes[byte..].lines().next().unwrap()).unwrap();
+        assert_eq!(line["type"], kind);
+    }
+    assert!(!preview("selected", Some(cursor)).status.success());
+    assert!(!dir.exists());
+    run(&dir, &["history", "enable"]);
+    let apply = [args.as_slice(), &["--apply"]].concat();
+    assert!(!command(&dir, &apply).output().unwrap().status.success());
+    assert_eq!(status(&dir)["records"], 0);
+    fs::write(&file, format!("{bytes}\n")).unwrap();
+    assert!(!preview("invalid", Some(cursor)).status.success());
+}

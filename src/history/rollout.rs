@@ -139,15 +139,32 @@ pub(super) struct Call {
     request_seen: bool,
     pub conflict: bool,
 }
-#[derive(Default, Clone, Serialize)]
+fn count<S: serde::Serializer>(offsets: &[u64], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u64(offsets.len() as u64)
+}
+fn present<S: serde::Serializer>(offsets: &[u64], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(!offsets.is_empty())
+}
+impl Call {
+    pub(super) fn unfinished(&self) -> bool {
+        self.witnesses
+            .iter()
+            .all(|(shape, _)| *shape == Shape::Request)
+    }
+}
+#[derive(Default, Serialize)]
 pub(super) struct Coverage {
     pub origin: Host,
-    pub malformed: usize,
-    pub unsupported: usize,
-    pub interrupted_turns: usize,
+    #[serde(serialize_with = "count")]
+    pub malformed: Vec<u64>,
+    #[serde(serialize_with = "count")]
+    pub unsupported: Vec<u64>,
+    #[serde(serialize_with = "count")]
+    pub interrupted_turns: Vec<u64>,
     pub unfinished_calls: usize,
     pub ambiguous_calls: usize,
-    pub usage_present: bool,
+    #[serde(serialize_with = "present", rename = "usage_present")]
+    pub usage: Vec<u64>,
 }
 pub(super) struct Rollout {
     pub session: Option<String>,
@@ -202,7 +219,11 @@ impl Rollout {
         let mut r = Self {
             coverage: Coverage {
                 origin: m.host(),
-                unsupported: usize::from(!recognized),
+                unsupported: if !recognized && !bytes.is_empty() {
+                    vec![0]
+                } else {
+                    vec![]
+                },
                 ..Default::default()
             },
             session: m.id.filter(|s| session_id(s)),
@@ -218,31 +239,32 @@ impl Rollout {
         let mut index = BTreeMap::new();
         let mut active = None;
         let mut roots = BTreeMap::new();
-        let mut open = BTreeSet::new();
+        let mut open = BTreeMap::new();
+        let mut aborted = BTreeMap::new();
         for (offset, line) in lines.filter(|(_, l)| !l.is_empty()) {
             let Some(e) = serde_line(line) else {
-                r.coverage.malformed += 1;
+                r.coverage.malformed.push(offset);
                 active = None;
                 continue;
             };
             match e.kind {
                 "token_usage_record" => {
-                    r.coverage.usage_present = true;
+                    r.coverage.usage.push(offset);
                     continue;
                 }
                 "session_meta" => {
-                    r.coverage.malformed += 1;
+                    r.coverage.malformed.push(offset);
                     break;
                 }
                 "world_state" | "compacted" => continue,
                 "turn_context" | "response_item" | "event_msg" => (),
                 _ => {
-                    r.coverage.unsupported += 1;
+                    r.coverage.unsupported.push(offset);
                     continue;
                 }
             }
             let Ok(p) = serde_json::from_str::<Payload>(e.payload.get()) else {
-                r.coverage.malformed += 1;
+                r.coverage.malformed.push(offset);
                 active = None;
                 continue;
             };
@@ -263,23 +285,25 @@ impl Rollout {
                     .as_ref()
                     .is_some_and(|t| Some(t) != r.session.as_ref())
                 {
-                    r.coverage.unsupported += 1;
+                    r.coverage.unsupported.push(offset);
                     continue;
                 }
                 match kind {
                     "task_started" => {
                         active = explicit.clone();
                         if let Some(t) = explicit {
-                            open.insert(t);
+                            open.entry(t).or_insert(offset);
                         }
                         continue;
                     }
                     "task_complete" | "turn_aborted" => {
                         if let Some(t) = explicit.as_ref().or(active.as_ref()) {
                             open.remove(t);
-                        }
-                        if kind == "turn_aborted" {
-                            r.coverage.interrupted_turns += 1;
+                            if kind == "turn_aborted" {
+                                aborted.entry(t.clone()).or_insert(offset);
+                            }
+                        } else if kind == "turn_aborted" {
+                            r.coverage.unsupported.push(offset);
                         }
                         if explicit.is_none() || explicit == active {
                             active = None;
@@ -310,7 +334,7 @@ impl Rollout {
                 }
                 ("event_msg", "item_completed") => {
                     let Some(i) = p.item else {
-                        r.coverage.malformed += 1;
+                        r.coverage.malformed.push(offset);
                         continue;
                     };
                     let name = match i.kind.as_str() {
@@ -325,7 +349,7 @@ impl Rollout {
                         "McpToolCall" | "MCPToolCall" => i.tool.clone(),
                         "AgentMessage" | "UserMessage" | "Reasoning" | "Plan" => continue,
                         _ => {
-                            r.coverage.unsupported += 1;
+                            r.coverage.unsupported.push(offset);
                             continue;
                         }
                     };
@@ -406,7 +430,9 @@ impl Rollout {
                 }
             }
         }
-        r.coverage.interrupted_turns += open.len();
+        aborted.extend(open);
+        r.coverage.interrupted_turns = aborted.into_values().collect();
+        r.coverage.interrupted_turns.sort_unstable();
         let mut owners = BTreeMap::<String, BTreeSet<Option<String>>>::new();
         for c in &r.calls {
             if let Some(id) = &c.call {
@@ -417,8 +443,7 @@ impl Rollout {
             c.reused = c.call.as_ref().is_some_and(|id| owners[id].len() != 1);
             c.ambiguous |= c.reused || c.tool.is_none();
             r.coverage.ambiguous_calls += usize::from(c.ambiguous);
-            r.coverage.unfinished_calls +=
-                usize::from(!c.witnesses.iter().any(|(s, _)| *s != Shape::Request));
+            r.coverage.unfinished_calls += usize::from(c.unfinished());
         }
         r
     }
@@ -451,9 +476,9 @@ mod tests {
         partial.push_str("\n{");
         let r = Rollout::read(partial.as_bytes());
         assert_eq!(r.calls.len(), 1);
-        assert_eq!(r.coverage.interrupted_turns, 1);
+        assert_eq!(r.coverage.interrupted_turns.len(), 1);
         assert_eq!(r.coverage.unfinished_calls, 1);
-        assert_eq!(r.coverage.malformed, 1);
+        assert_eq!(r.coverage.malformed.len(), 1);
         let r = Rollout::read(
             fixture
                 .replace("01a244f1-f26d-7273-9979-b17059186264", "redacted")
@@ -473,7 +498,7 @@ mod tests {
         assert_eq!(c.fields.exit_code, Some(0));
         assert_eq!(c.fields.duration_ms, Some(0));
         assert!(!c.ambiguous);
-        assert_eq!(r.coverage.malformed, 0);
-        assert_eq!(r.coverage.interrupted_turns, 0);
+        assert_eq!(r.coverage.malformed.len(), 0);
+        assert_eq!(r.coverage.interrupted_turns.len(), 0);
     }
 }
