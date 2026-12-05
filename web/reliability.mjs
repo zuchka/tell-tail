@@ -112,6 +112,64 @@ function restoreFocus() {
   const a=[...document.links].filter(n=>n.href===saved.focus)[saved.occurrence];
   if (a) {const details=a.closest('details');if(details) details.open=true;a.focus();}
 }
+function narrower(target,href) {
+  const q=summaryQuery(new URL(href,location.origin).searchParams);
+  const form=el('form'), start=el('input'),end=el('input');
+  for(const [input,label,key] of [[start,'From (local time)','since'],[end,'Until (exclusive, local time)','until']]){
+    const wrap=el('label','',label);input.type='datetime-local';input.required=true;input.step='0.001';
+    if(q.has(key)){
+      const at=new Date(Number(q.get(key)));
+      input.value=new Date(+at-at.getTimezoneOffset()*60000).toISOString().slice(0,-1);
+    }
+    wrap.append(input);form.append(wrap);
+  }
+  form.append(el('button','','Show narrower selection'));
+  form.onsubmit=e=>{
+    e.preventDefault();const a=Date.parse(start.value),b=Date.parse(end.value);
+    if(a>=b){end.setCustomValidity('Choose an end after the start.');end.reportValidity();return;}
+    q.delete('range');q.set('since',a);q.set('until',b);location.assign(path+'?'+q);
+  };
+  form.oninput=()=>end.setCustomValidity('');
+  target.append(form);
+}
+function offerSave(target,selection) {
+  const section=el('section'), preview=el('button','','Preview incident export'),info=el('div');
+  info.setAttribute('aria-live','polite');section.append(preview,info);target.append(section);
+  async function fetchPinned(href){
+    const r=await fetch(href,{cache:'no-store',signal:request.signal});
+    if(r.status===410){expired();return;}
+    if(!r.ok){
+      info.textContent=await r.text();
+      if(r.status===413)narrower(info,href);
+      return;
+    }
+    return r;
+  }
+  async function perform(button,fn){
+    button.disabled=true;
+    try {await fn();}catch(e){if(e.name!=='AbortError')info.textContent='Could not read the frozen incident. Try the preview again.';}
+    finally {button.disabled=false;}
+  }
+  preview.onclick=()=>perform(preview,async()=>{
+    info.replaceChildren();
+    const r=await fetchPinned(selection.preview_href);
+    if(!r || !section.isConnected)return;
+    const p=await r.json(), s=p.selection;
+    const range=s.since==null?'All retained times':stamp(s.since)+' to '+stamp(s.until)+' (exclusive)';
+    info.append(el('h3','','Export preview'),el('p','',p.records+' records · '+p.bytes+' bytes · '+p.source+' · '+p.adapter),
+      el('p','',s.dataset+' · '+s.clock+' clock · '+range+'. Dated source evidence spans '+stamp(p.first_ms)+' to '+stamp(p.last_ms)+'.'),
+      el('p','','Includes normalized outcomes, timing, numeric exit codes, source references, coverage, metric members and witnesses. Identifiers are local to the file.'),
+      el('p','','Omits prompts, commands, output, chat titles, paths and raw identifiers.'));
+    const save=el('button','','Save selected incident');info.append(save);
+    save.onclick=()=>perform(save,async()=>{
+      const download=await fetchPinned(p.download_href);
+      if(!download || !section.isConnected)return;
+      const url=URL.createObjectURL(await download.blob()), a=el('a');
+      a.href=url;a.download='tell-tail-incident.json';section.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+  });
+}
 async function load() {
   request?.abort();stopWatching();request=new AbortController();
   results.replaceChildren();$('coverage').textContent='';
@@ -143,6 +201,7 @@ async function load() {
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
       if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);
+      if(data.selection?.preview_href)offerSave(results,data.selection);
       if(data.next_href){const nav=el('nav');nav.append(link('Next page',data.next_href));results.append(nav);}
       coverage(data.coverage);
     }

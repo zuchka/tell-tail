@@ -164,7 +164,7 @@ export function record(target,r) {
     'Execution verdict basis':r.reliability_verdict.execution_basis?.replaceAll('_',' '),
     'Tool error used in counts':r.reliability_verdict.tool_error,'Nonzero exit used in counts':r.reliability_verdict.nonzero_exit,
     'Captured process exit':r.inspection?.exit_code,'Duration':r.duration_ms==null?null:r.duration_ms+' ms',
-    'Duration basis':r.duration_basis
+    'Duration basis':r.duration_basis,'Per-call gap observed':r.gap_observed,'Gap observed at':stamp(r.gap_observed_ms)
   });
   if (r.facts?.domain==='mcp') Object.assign(fields,{
     'Local event ID':r.facts.event_id,'Event kind':r.facts.kind,'Phase':r.facts.phase,'Reason':r.facts.reason
