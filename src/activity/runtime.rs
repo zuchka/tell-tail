@@ -23,6 +23,7 @@ pub struct Bridge {
     history: Option<crate::history::capture::Sink>,
     epoch: String,
     trace_sequence: u64,
+    signals: super::store::sources::LogSignals,
     unsupported: u64,
     ignored: u64,
     gaps: u64,
@@ -36,6 +37,7 @@ impl Bridge {
             history,
             epoch,
             trace_sequence: 0,
+            signals: Default::default(),
             unsupported: 0,
             ignored: 0,
             gaps: 0,
@@ -52,7 +54,9 @@ impl Bridge {
         }
     }
     pub fn record(&mut self, record: Record<'_>, mcp: &crate::mcp::runtime::Shared) {
-        let parsed = parse::record(&record, crate::mcp::time::now_ms());
+        let now = crate::mcp::time::now_ms();
+        let historical = record.historical;
+        let parsed = parse::record(&record, now);
         let key = format!(
             "file-{}-{}-{}",
             record.source_id, record.generation, record.offset
@@ -67,11 +71,26 @@ impl Bridge {
             Some(event)
         });
         if let Some(event) = event {
+            let signal = match event.host {
+                crate::mcp::model::Host::CodexDesktop => &mut self.signals.codex_mcp,
+                crate::mcp::model::Host::ClaudeDesktop => &mut self.signals.claude_mcp,
+            };
+            signal.record(
+                now,
+                event.kind != crate::mcp::model::Kind::Unknown,
+                historical,
+            );
             self.accept(format!("mcp-{}", event.id), project::mcp(&event));
         } else {
             match parsed {
-                Parsed::Event(item) => self.accept(key, *item),
-                Parsed::Unsupported => self.unsupported += 1,
+                Parsed::Event(item) => {
+                    self.signals.desktop.record(now, true, historical);
+                    self.accept(key, *item);
+                }
+                Parsed::Unsupported => {
+                    self.signals.desktop.record(now, false, historical);
+                    self.unsupported += 1;
+                }
                 Parsed::Ignored => self.ignored += 1,
             }
         }
@@ -127,6 +146,7 @@ impl Bridge {
             rejected_files: collector.map_or(0, |c| c.rejected as u64),
             open_failures: collector.map_or(0, |c| c.open_failures),
             retired_sources: collector.map_or(0, |c| c.retired),
+            signals: self.signals.clone(),
             unsupported_records: self.unsupported,
             ignored_records: self.ignored,
             projection_gaps: self.gaps,

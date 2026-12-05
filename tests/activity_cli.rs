@@ -7,7 +7,10 @@ fn desktop_once_unifies_observations_without_private_values() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("desktop.log"),
-        include_str!("fixtures/desktop-activity.log"),
+        concat!(
+            include_str!("fixtures/desktop-activity.log"),
+            "2026-11-19T12:01:00Z info [AppServerConnection] future_event\n"
+        ),
     )
     .unwrap();
     let result = bin()
@@ -31,6 +34,12 @@ fn desktop_once_unifies_observations_without_private_values() {
         .iter()
         .filter(|v| v["kind"] == "activity_item")
         .collect();
+    let signals = &values.last().unwrap()["snapshot"]["sources"]["signals"];
+    assert!(signals["desktop"]["last_accepted_ms"].is_i64());
+    assert!(signals["desktop"]["last_unsupported_ms"].is_i64());
+    assert!(signals["desktop"]["last_live_ms"].is_null());
+    assert!(signals["codex_mcp"]["last_accepted_ms"].is_i64());
+    assert!(signals["claude_mcp"]["last_accepted_ms"].is_null());
     assert_eq!(items.len(), 14);
     assert!(items.iter().any(|v| v["item"]["category"] == "mcp"));
     assert!(items.iter().any(|v| v["item"]["category"] == "connections"));
