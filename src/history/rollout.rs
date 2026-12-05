@@ -30,7 +30,7 @@ impl Metadata {
     fn host(&self) -> Host {
         let declared = match self.source.as_ref().and_then(|s| s.as_str()) {
             Some("cli" | "exec") => Host::Cli,
-            Some("vscode" | "desktop" | "appServer" | "app_server") => Host::Desktop,
+            Some("desktop") => Host::Desktop,
             _ => Host::Unknown,
         };
         let named = match self.originator.as_deref() {
@@ -40,6 +40,13 @@ impl Metadata {
         };
         if declared == Host::Unknown && self.source.is_none() {
             named
+        } else if named == Host::Desktop
+            && matches!(
+                self.source.as_ref().and_then(|s| s.as_str()),
+                Some("vscode" | "appServer" | "app_server")
+            )
+        {
+            Host::Desktop
         } else if named == Host::Unknown || named == declared {
             declared
         } else {
@@ -128,6 +135,7 @@ pub(super) struct Call {
     pub witnesses: Vec<(Shape, u64)>,
     pub ambiguous: bool,
     pub reused: bool,
+    request_seen: bool,
     pub conflict: bool,
 }
 #[derive(Default, Clone, Serialize)]
@@ -158,6 +166,16 @@ pub(super) fn native_id(s: &str) -> bool {
             "unknown" | "unscoped" | "redacted" | "[redacted]" | "****"
         )
 }
+fn session_id(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
 fn date(t: Option<i64>) -> Option<i64> {
     t.filter(|t| (0..=253402300799999).contains(t))
 }
@@ -186,7 +204,7 @@ impl Rollout {
                 unsupported: usize::from(!recognized),
                 ..Default::default()
             },
-            session: m.id.filter(|s| native_id(s)),
+            session: m.id.filter(|s| session_id(s)),
             calls: Vec::new(),
             root: m.cwd,
             branch: m.git.as_ref().and_then(|g| g.branch.clone()),
@@ -339,18 +357,13 @@ impl Rollout {
             c.witnesses.push((shape, offset));
             // Request spelling is authoritative. Native shell aliases vary by host.
             if shape == Shape::Request || c.tool.is_none() {
-                if shape == Shape::Request
-                    && c.witnesses
-                        .iter()
-                        .filter(|(s, _)| *s == Shape::Request)
-                        .count()
-                        > 1
-                {
+                if shape == Shape::Request && c.request_seen {
                     set(&mut c.tool, name, &mut c.conflict);
                 } else if name.is_some() {
                     c.tool = name;
                 }
             }
+            c.request_seen |= shape == Shape::Request;
             match shape {
                 Shape::Request => set(&mut c.fields.request_ms, at, &mut c.conflict),
                 Shape::Output => set(&mut c.fields.output_ms, at, &mut c.conflict),
@@ -412,6 +425,37 @@ fn serde_line(line: &[u8]) -> Option<Envelope<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unknown_hosts_malformed_rows_and_interrupted_calls_are_explicit() {
+        let fixture = include_str!("../../tests/fixtures/codex-rollout/exec-0.171.jsonl");
+        let mut header: serde_json::Value =
+            serde_json::from_str(fixture.lines().next().unwrap()).unwrap();
+        let p = header["payload"].as_object_mut().unwrap();
+        p.remove("source");
+        p.remove("originator");
+        assert_eq!(
+            Rollout::read(header.to_string().as_bytes()).coverage.origin,
+            Host::Unknown
+        );
+        header["payload"]["source"] = "desktop".into();
+        assert_eq!(
+            Rollout::read(header.to_string().as_bytes()).coverage.origin,
+            Host::Desktop
+        );
+        let mut partial = fixture.lines().take(4).collect::<Vec<_>>().join("\n");
+        partial.push_str("\n{");
+        let r = Rollout::read(partial.as_bytes());
+        assert_eq!(r.calls.len(), 1);
+        assert_eq!(r.coverage.interrupted_turns, 1);
+        assert_eq!(r.coverage.unfinished_calls, 1);
+        assert_eq!(r.coverage.malformed, 1);
+        let r = Rollout::read(
+            fixture
+                .replace("01a244f1-f26d-7273-9979-b17059186264", "redacted")
+                .as_bytes(),
+        );
+        assert!(r.calls[0].ambiguous);
+    }
     #[test]
     fn installed_exec_fixture_collapses_three_shapes_and_ignores_private_bodies() {
         let r = Rollout::read(include_bytes!(
