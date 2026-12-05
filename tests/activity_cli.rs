@@ -40,35 +40,43 @@ fn desktop_once_unifies_observations_without_private_values() {
     );
 }
 #[test]
-fn desktop_help_and_literal_filename_are_compatible() {
-    let help = bin().args(["desktop", "--help"]).output().unwrap();
+fn ai_help_names_the_primary_command_and_alias() {
+    let help = bin().arg("--help").output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout);
-    assert!(help.contains("tell-tail desktop"));
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("desktop"), "INFO example\n").unwrap();
-    for args in [
-        vec!["./desktop", "--once", "--output", "json"],
-        vec!["--once", "--output", "json", "--", "desktop"],
-    ] {
-        assert!(
-            bin()
-                .current_dir(dir.path())
-                .args(args)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+    assert!(help.contains("tell-tail ai --open"));
+    assert!(help.contains("alias: desktop"));
+    for name in ["ai", "desktop"] {
+        let output = bin().args([name, "--help"]).output().unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: tell-tail ai [OPTIONS]"));
     }
 }
 
 #[test]
-fn desktop_demo_is_isolated_and_includes_every_category() {
+fn literal_activity_command_names_can_still_be_monitored() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["ai", "desktop"] {
+        fs::write(dir.path().join(name), "INFO example\n").unwrap();
+        let relative = format!("./{name}");
+        for args in [
+            vec![relative.as_str(), "--once", "--output", "json"],
+            vec!["--once", "--output", "json", "--", name],
+        ] {
+            let output = bin().current_dir(dir.path()).args(args).output().unwrap();
+            assert!(output.status.success());
+            let row: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(row["totals"]["records"], 1);
+        }
+    }
+}
+
+#[test]
+fn ai_demo_is_isolated_and_includes_every_category() {
     let dir = tempfile::tempdir().unwrap();
     let output = bin()
         .env("HOME", dir.path())
         .env_remove("CODEX_HOME")
-        .args(["desktop", "--demo", "--once", "--output", "json"])
+        .args(["ai", "--demo", "--once", "--output", "json"])
         .output()
         .unwrap();
     assert!(

@@ -125,27 +125,18 @@ fn main() {
     if tell_tail::writer::is_helper() {
         std::process::exit(tell_tail::writer::run_helper());
     }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "mcp" || arg == "desktop")
-    {
-        let desktop = std::env::args_os()
-            .nth(1)
-            .is_some_and(|arg| arg == "desktop");
-        let command = tell_tail::mcp::cli::Args::command();
-        let command = if desktop {
-            command.name("tell-tail desktop").about("Observe local ChatGPT and Codex desktop activity, MCP diagnostics and opt-in tool telemetry.")
-        } else {
-            command
-        };
-        let matches = command.get_matches_from(
-            std::iter::once(std::ffi::OsString::from(if desktop {
-                "tell-tail desktop"
-            } else {
-                "tell-tail mcp"
-            }))
-            .chain(std::env::args_os().skip(2)),
-        );
+    let entry = std::env::args_os().nth(1);
+    if let Some(name @ ("ai" | "desktop" | "mcp")) = entry.as_deref().and_then(|arg| arg.to_str()) {
+        let desktop = name != "mcp";
+        let mut command = tell_tail::mcp::cli::Args::command();
+        if desktop {
+            command = command.name("tell-tail ai").about(
+                "Watch AI activity from supported desktop logs and opt-in Codex tool results.",
+            );
+        }
+        let matches = command
+            .no_binary_name(true)
+            .get_matches_from(std::env::args_os().skip(2));
         let mut args =
             tell_tail::mcp::cli::Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
         args.desktop = desktop;

@@ -63,7 +63,17 @@ pub enum From {
 #[command(
     version,
     about,
-    after_help = "Desktop activity:\n  tell-tail desktop --open       Activity for ChatGPT and Codex\n  tell-tail desktop --demo --open  Try synthetic desktop and tool activity\n  tell-tail desktop --help        Desktop options\n\nMCP diagnostics:\n  tell-tail mcp --open        Watch existing desktop MCP logs\n  tell-tail mcp --demo --open  Try synthetic MCP failures and recovery\n  tell-tail mcp --help         MCP options\n\nFor a file named mcp or desktop, use ./mcp, ./desktop, or -- before the filename."
+    after_help = "AI Activity (alias: desktop)
+  tell-tail ai --open          Watch supported Codex and Claude Desktop logs
+  tell-tail ai --demo --open   Try synthetic activity and tool results
+  tell-tail ai --help          Show AI Activity options
+
+MCP diagnostics
+  tell-tail mcp --open         Watch desktop MCP logs
+  tell-tail mcp --demo --open  Try synthetic MCP failures and recovery
+  tell-tail mcp --help         Show MCP options
+
+For a file named ai, desktop, mcp, or tracing, use a path such as ./ai or put -- before the filename."
 )]
 pub struct Args {
     /// File to follow; omit or use - to read stdin.

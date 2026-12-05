@@ -16,7 +16,7 @@ impl Monitor {
         let address = listener.local_addr().unwrap();
         drop(listener);
         let child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
-            .args(["desktop", "--source", "codex-desktop", "--log-dir"])
+            .args(["ai", "--source", "codex-desktop", "--log-dir"])
             .arg(dir)
             .args(["--output", "web", "--web-port", &address.port().to_string()])
             .stdout(Stdio::null())
