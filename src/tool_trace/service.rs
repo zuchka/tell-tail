@@ -68,13 +68,16 @@ enum Action {
 enum CollectorCommand {
     #[default]
     Mcp,
+    // Saved launch argument for an older executable during upgrade or rollback.
     Desktop,
+    Ai,
 }
 impl CollectorCommand {
     fn argument(self) -> &'static str {
         match self {
             Self::Mcp => "mcp",
             Self::Desktop => "desktop",
+            Self::Ai => "ai",
         }
     }
 }
@@ -296,7 +299,7 @@ fn status(paths: &Paths) -> io::Result<()> {
         value["installed_version"] = install.version.clone().into();
         value["collector_command"] = install.command.argument().into();
         value["activity_healthy"] =
-            (install.command == CollectorCommand::Desktop && healthy(&install)).into();
+            (install.command != CollectorCommand::Mcp && healthy(&install)).into();
         value["manager_version"] = env!("CARGO_PKG_VERSION").into();
         value["rollback_available"] = paths.root.join("tell-tail.previous").is_file().into();
         value["receiver"] = snapshot(install.web_port).unwrap_or(serde_json::Value::Null);
@@ -389,7 +392,7 @@ fn enable(
     lifecycle::copy_binary(executable, &paths.root.join("tell-tail"))?;
     let install = Install {
         version: Some(env!("CARGO_PKG_VERSION").into()),
-        command: CollectorCommand::Desktop,
+        command: CollectorCommand::Ai,
         inspect_calls,
         trace_links: inspect_calls,
         config: paths.config.clone(),
@@ -602,7 +605,7 @@ mod tests {
             Path::new("/Users/test/A & B"),
             &Install {
                 version: None,
-                command: CollectorCommand::Desktop,
+                command: CollectorCommand::Ai,
                 config: PathBuf::new(),
                 inspect_calls: false,
                 trace_links: false,
@@ -611,7 +614,7 @@ mod tests {
             },
             LABEL,
         );
-        assert!(data.contains("A &amp; B/tell-tail"));
+        assert!(data.contains("A &amp; B/tell-tail</string><string>ai</string>"));
         assert!(data.contains("<key>KeepAlive</key><true/>"));
         assert!(!data.contains("/bin/sh"));
         assert!(!data.contains("x-tell-tail-probe-key"));
