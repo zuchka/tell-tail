@@ -67,3 +67,56 @@ The passive server and the transport in this fixture are separate sources. Selec
 | E. Dashboard and release | Put Reliability inside Tools & MCP. Make numeric controls keyboard-accessible, preserve focus on Back, and expose sample sizes/coverage. Drive the worked fixture from intake to rendered totals to evidence and detail in browser tests. Use the existing activity benchmark with near-capacity fixtures to measure ingestion and query latency against 0.5.0 before shipping. |
 
 Ship A–E in small verified commits. The first release needs no new database, exporter setting, hosted service, or model account. Its release criterion is that an operator can explain **every displayed number** under concurrent intake, or see an explicit expiry when its evidence is gone. The two 24-hour soak scenarios stay optional background validation.
+
+## 2. Keep bounded metadata history across restarts
+
+An operator can opt in today and investigate yesterday's observed failure after the collector restarts. Use the same tool/server definitions and evidence drill as live mode. Proposed first defaults are **7 days and 100 MiB**, both user-visible. Leave persistence off for existing installations and offer a preview of the saved fields when it is enabled.
+
+1. Add a local history module and an explicit CLI enable/status/disable/purge path. Start with SQLite in the private collector data directory. Store normalized facts, evidence relationships, event/receipt times, adapter version, source coverage, stable store-local IDs and revisions. Use a dedicated allowlisted serialization type. Exclude prompts, outputs, commands, titles, paths, credentials and original chat/thread IDs. Rotate a store-specific secret on full purge. Do not reuse the trace receiver credential for identity.
+2. Feed a bounded, nonblocking writer from accepted domain changes, including mirror updates. Persist the fact, its evidence edges and the committed ingestion position transactionally. When the user opts in, derive a store-local keyed digest at the adapter boundary before the native identifiers are discarded. Use an adapter-defined, versioned key over the host and the native session/turn/call fields shared by the two sources; omit keys whenever the adapter cannot prove equivalence. Tag ambiguous inputs as uncorrelated. Record gaps on backlog overflow or failed writes, disclose unclean shutdown intervals, and keep live intake responsive. History becomes queryable at its **committed** watermark.
+3. Reuse milestone 1's pure selectors over a store read interface. Include store generation and retention floor in history cursors. Prune in batches by both age and size, account for SQLite journal/WAL files, and impose a hard write ceiling under pressure. Reader lifetimes must be bounded. If pruning removes a required member or recovery witness, expire the old drill. Keep live and historical ranges distinct until source identities reconcile.
+4. Add `history import --dry-run` with bounded discovery, source, time range, counts, and availability. Import only after explicit selection. Upsert with a per-adapter, per-source ledger committed alongside the facts. Resume cancelled imports and match live/import records only on verified native identity. Keep non-matchable imports in a separately labeled cohort, excluded from combined distinct totals. Preserve original timestamps. Imported records never enter live alert evaluation.
+
+**Done when** reimport, interrupted import, overlap with a live capture, clean restart, disk-full, purge and both retention limits have integration tests. A restarted query can still open every retained member and witness. Test the database, journals, JSON exports and error messages with privacy canaries. Use the first adapter fixtures for replay; milestone 5 adds a user-facing native host importer. [Current identity model](../src/tool_trace/identity.rs) · [Local data contract](PLUGIN-TRACING.md)
+
+## 3. Add a read-only doctor
+
+One command distinguishes “the receiver is listening” from “this client has delivered a recognizable tool result.” This work can begin alongside history after the milestone 1 coverage fields are stable.
+
+- Add `tell-tail doctor` and `tell-tail doctor --json`, reusing the lifecycle checks behind `tracing status`, MCP discovery and Activity source frames. Report host/adapter availability, discovery, readable source, recognized records, exporter ownership/config match, service health, receiver reachability and last accepted evidence **per signal**. Include committed-history age/gaps if history is enabled.
+- Each check gets a stable code, status, observation time or “never observed,” evidence source and one corrective action. Distinguish waiting/quiet, degraded, broken, unsupported and intentionally disabled. A recently healthy socket does not prove tool coverage. Support output omits user paths, endpoints containing secrets, titles, commands and opaque execution IDs.
+- Probe only the known, configured local collector. Add `--require <capability>` for scripts. Default inventory succeeds when inspected successfully, optional missing hosts are informational, and a broken requested capability returns a documented nonzero status. Running doctor must leave files, exporters and services unchanged.
+
+**Done when** fixture-driven CLI tests cover missing installation, healthy socket with no tool results, stale input, unknown format, verified receipt and a disabled optional integration. Golden JSON tests pin the schema and privacy boundary. [Managed lifecycle](../src/tool_trace/service.rs) · [Activity source diagnostics](../src/activity/store/sources.rs)
+
+## 4. Turn a frozen investigation into a reopenable incident
+
+An operator can select an execution, find the first failure, slowest timed call, first evidenced collection gap and qualifying recovery, then save exactly what was visible.
+
+- Build an execution or server-scope view on the milestone 1 selectors. Each highlight links to its witness. Label a gap's scope explicitly. A collector-wide gap may qualify confidence in an incident but cannot be assigned to an execution without evidence. If a source only has cumulative gap counters, show coverage as uncertain and leave the first-gap timestamp unavailable.
+- Add **Save selected incident** with a preview of the retained time range, source types, fields and omissions. Export a versioned, size-capped bundle containing normalized rows, member and witness relationships, filter definitions and metric version. Re-key identifiers within the bundle. Include all evidence required for each included metric, including ready witnesses. If it exceeds the cap, offer a narrower selection or an explicitly partial bundle with recomputed counts.
+- Add a read-only local opener, proposed as `tell-tail incident open <file>`. Validate schema, size and references. Open using the embedded viewer and the same selectors; offline bundles need neither a running collector nor access to original logs. Keep viewer rendering safe for untrusted labels. Save remains useful from bounded live data even when durable history is disabled.
+
+**Done when** an exported incident reproduces the original member sets and ranks after collector shutdown. Exercise expired snapshots during save, absent witness, corrupt bundle, conflicting events and forbidden private fields. [Existing incident inspector](../web/activity-detail.mjs) · [Activity store queries](../src/activity/store/query.rs)
+
+## 5. Add workspace context and Codex CLI history
+
+Start with **Codex CLI rollout history** as the first additional host. It reuses the existing Codex reader and lets us test desktop/import overlap before supporting an unrelated event model. The deliverable is retrospective CLI coverage. Real-time CLI capture would require a separately verified adapter.
+
+1. Add opt-in workspace identity at capture/import. Use a store-local opaque workspace ID and user-controlled display alias. Capture branch or detached revision only from a verified source at the time of the event. Keep a later checkout or a missing path labeled unknown. Distinguish worktrees, avoid collisions between repositories with the same basename, and keep absolute paths and remote URLs out of exports. Treat the project filter as another bound query dimension.
+2. Extract the reusable bounded JSONL decoding from the existing on-demand reader. Keep on-demand inspection and bulk metadata import on separate allowlists. Preview and import only supported Codex CLI rollouts. Inspect the native origin when available so desktop, CLI and unknown-origin records stay distinguishable. Record adapter version and which fields were present. Ingest native conversation/turn/call identity only through the history identity boundary. Malformed lines, interrupted turns and unsupported formats need visible coverage states.
+3. Add a host capability table in Sources and doctor. Only mark a field supported after a real CLI smoke check and versioned fixtures. If token usage is present, add input/output/cache/reasoning coverage in a later increment; spend estimates depend on a versioned price source and an unpriced-usage bucket. Neither blocks workspace filtering or call reliability.
+
+**Done when** a CLI-only rollout produces inspectable rows, reimport produces no new identified calls, and a mapped desktop/CLI overlap appears once. An ambiguous identity stays separate. Test renamed paths, duplicate workspace basenames, detached HEAD, missing origin, and privacy-off defaults. [Existing Codex rollout reader](../src/tool_trace/turn/rollout.rs) · [Identity-aware inspection](PLUGIN-TRACING.md)
+
+## Delivery and verification
+
+| Order | Independently useful delivery | Main dependency |
+| --- | --- | --- |
+| 1A–E | Operator can click any live tool/server metric and account for its members. | Current Activity and trace stores. |
+| 2A → 2B | Opt-in live metadata persistence, then previewable resumable intake. | Metric definitions, safe fact schema and witness identity. |
+| 3 | Read-only diagnosis usable on unconfigured machines. | Source capability fields from 1. History-specific checks are optional. |
+| 4A → 4B | Execution highlights, then a portable offline incident. | Frozen drill and witness contract from 1. Can ship before history is generally available. |
+| 5A → 5B | Workspace filters, then verified Codex CLI import. | Privacy-safe identity/ledger from 2, coverage reporting from 3. |
+
+For each increment run the affected Rust unit/integration tests and the existing feature matrix; exercise rendered navigation for changes to the viewer. Keep hot-path performance checks tied to the existing [activity benchmark](../scripts/activity_benchmark.py), [trace benchmark](../scripts/trace_benchmark.py) and [dashboard validation](TESTING-DASHBOARDS.md). Add a release fixture with more members than one page and a frozen click during a burst of new evidence. Milestone 1 is ready when both sets of IDs match or the viewer explicitly expires the drill. Later milestones must preserve that invariant after import, restart, retention and export.
