@@ -186,6 +186,11 @@ and native identifiers are omitted. On open, Tell-Tail recomputes every member
 list and witness from those facts and rejects inconsistent references. Follow
 the same counts, rate components, sample ranks and recovery links in the viewer.
 
+Schema v2 also carries the workspace selection and native CLI evidence when
+present. A bundle assigns its own project, source and turn identifiers. The
+workspace display alias, recorded branch or revision, native field values and
+byte offsets can be visible to the recipient.
+
 ### Saved reliability history
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
@@ -255,6 +260,84 @@ and never trigger live alerts.
 available for review. Opening or querying history enforces retention again
 after downtime. `tell-tail history purge` erases the saved evidence and import
 positions, rotates the store identity and disables capture.
+
+### Workspace context and Codex CLI history
+
+Workspace attribution is opt-in for each exact root. Enable history, then
+register the recorded working directory under an alias suitable for display
+and export. The CLI returns a store-local project ID. Two roots with the same
+basename or alias keep separate IDs, including two Git worktrees.
+
+```sh
+tell-tail history enable
+tell-tail history workspace --path "$PWD" --alias backend
+tell-tail history workspaces
+```
+
+After moving a checkout, link its new root using the ID returned for the old one.
+Use `forget-workspace` to stop attributing new observations from the old root.
+Previously saved records keep their frozen context.
+
+```sh
+tell-tail history workspace --path /new/checkout --alias backend --same-as "$PROJECT_ID"
+tell-tail history forget-workspace --path /old/checkout
+```
+
+A store-keyed path fingerprint matches the recorded directory exactly. Missing
+and unregistered paths appear as **Unknown workspace**. Tell-Tail uses the
+checkout metadata recorded by the source. For CLI rollouts it can show a branch
+or detached revision from the session header alongside its observation time
+when the turn's working directory matches. A different turn directory requires
+its own registration and has unknown checkout state. The importer never reads
+the current Git checkout or saves a full source path or remote URL.
+
+**Import one CLI run.** Select a rollout JSONL from your Codex sessions. Preview
+works with history disabled. Apply requires enabled history. Each selected file
+can be up to 16 MiB, with a 1 MiB limit per JSONL record.
+
+```sh
+tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run
+tell-tail history import --format codex-rollout --file rollout.jsonl --evidence selected
+tell-tail history import --format codex-rollout --file rollout.jsonl --apply
+```
+
+The preview identifies CLI, Desktop or unknown origin from session metadata.
+Only a recognized CLI rollout can be applied. The report gives the call
+selection, malformed and unsupported records, interrupted turns, unfinished and
+ambiguous calls, and whether the source contains usage records. A malformed
+line prevents the file from being applied. Supported rows in a recognized file
+with unsupported record shapes can still be imported. For a count, use
+`--evidence` with `observations`, `selected`, `undated`, `malformed` (also
+`invalid`), `unsupported`, `interrupted-turns`, `unfinished-calls`,
+`ambiguous-calls` or `usage`. It returns zero-based byte offsets for up to 100
+members. Pass its `next_cursor` to `--cursor` with the same file and filters.
+Changes to the bytes or selection invalidate the cursor. For a call, the offset
+locates its first observed record. For an interrupted turn, it locates the
+abort or the start that remained open at end of input.
+
+In **AI Activity → Reliability**, select **Saved history**, **Codex CLI rollout**,
+and the workspace. Choose **All retained** for an older run. Click a metric,
+then a record. Requests, structured completions and output markers for the same
+native call appear in one detail with recorded field values and individual
+source byte offsets. Compare the opaque source reference to the apply receipt.
+At most 24 source offsets are retained per call, with at least one for each
+observed shape. The detail labels truncated provenance. Arguments, output
+bodies and native IDs remain outside the archive.
+
+A CLI call can match an exporter result on native conversation and call IDs
+when the turn attribution is unambiguous. Either arrival order produces one
+saved call. The detail preserves the exporter verdict and both sets of timing
+evidence. CLI exit and duration can fill missing fields. The CLI source filter
+includes those matched calls, so source-filtered totals can overlap. Use **All
+sources** for a distinct total. If a second turn claims the same call ID,
+Tell-Tail removes the match, keeps the native observations under **Unmatched
+imports**, and expires bookmarks that depended on the invalidated mapping.
+Missing identity also stays in that separate cohort.
+
+**Sources → Host capabilities** and `tell-tail doctor --json` describe verified
+adapter coverage. The versioned fixture comes from a real
+`codex exec 0.171.0-alpha.13.2` run. This adapter provides retrospective
+evidence. Token accounting and spend estimates are outside this version.
 
 ## Diagnose collection with doctor
 
@@ -395,7 +478,11 @@ are bounded local diagnostic views, not durable audit storage.
 
 `GET /api/activity/reliability` accepts `by=tool|transport|mcp|execution|mcp_execution`,
 `clock=source|receipt`, an optional `client` and `historical=true|false`.
-Choose `range=all` or UTC epoch milliseconds `since` (inclusive) and `until`
+Use `project=<store-local ID>` or `project=unknown` for a workspace. The filter
+is part of the frozen summary, member, rank and export selection. A
+`client=codex_cli` selection matches retained CLI evidence on a reconciled
+record. Combining it with `historical=true` selects the imported side of that
+record. Choose `range=all` or UTC epoch milliseconds `since` (inclusive) and `until`
 (exclusive). Omitting both resolves the last hour once. Each response includes
 its canonical `href`, the epoch and watermark as decimal strings, group
 dimensions, and the full group count before pagination.

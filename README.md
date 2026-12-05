@@ -111,6 +111,12 @@ To reopen reliability counts and their evidence after a collector restart, use
 `tell-tail history preview` and `tell-tail history enable`, then select
 **Saved history** in Reliability. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
 
+To investigate a Codex CLI run, preview its rollout with
+`tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run`.
+After import, choose **Saved history → Codex CLI rollout** in Reliability. Each
+count opens the calls behind it. A call shows its native source offsets and any
+matching exporter result. [Workspace registration and CLI history](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+
 ### Tool-call tracing
 
 Capture exported Codex tool results across hosted plugin namespaces, with a

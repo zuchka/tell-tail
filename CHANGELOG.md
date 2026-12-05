@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in workspace filters and selected Codex CLI rollout imports. Saved
+  reliability counts reconcile matching exporter and CLI evidence, preserve
+  ambiguous observations separately and reopen with source witnesses offline.
+
 - Add execution highlights, complete frozen incident exports and a read-only
   offline viewer. `tell-tail incident open <file>` reopens the same metric
   members, percentile ranks, failure groups and ready witnesses.
