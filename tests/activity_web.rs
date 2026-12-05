@@ -305,8 +305,22 @@ fn reliability_pages_resolve_exact_mcp_members_through_arrival_and_expiry() {
     assert_eq!(many["total"], 881);
     assert!(many["rows"].as_array().unwrap().len() < 100);
     assert!(many["next_href"].is_string());
-    let next = m.json(many["next_href"].as_str().unwrap());
-    assert_eq!(next["offset"], many["rows"].as_array().unwrap().len());
+    let expected: BTreeSet<_> = std::iter::once("docs".to_owned())
+        .chain((0..880).map(|n| format!("srv-{n}")))
+        .collect();
+    let mut actual = BTreeSet::new();
+    let mut group_page = many;
+    loop {
+        assert_eq!(group_page["offset"], actual.len());
+        for group in group_page["rows"].as_array().unwrap() {
+            assert!(actual.insert(group["dimensions"]["server"].as_str().unwrap().to_owned()));
+        }
+        let Some(next) = group_page["next_href"].as_str() else {
+            break;
+        };
+        group_page = m.json(next);
+    }
+    assert_eq!(actual, expected);
     writer
         .write_all(line("docs", "ready").repeat(10).as_bytes())
         .unwrap();

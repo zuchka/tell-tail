@@ -195,6 +195,40 @@ mod tests {
     }
 
     #[test]
+    fn failure_union_keeps_each_reason_without_counting_the_call_twice() {
+        let mut item =
+            Item::observation(crate::activity::model::Category::Tools, "tool_call", "test");
+        item.id = 7;
+        item.completion_observed = true;
+        item.tool_error = Some(true);
+        item.facts = Some(Facts::Tool {
+            call_id: 7,
+            correlated: true,
+            status: Status::Failed,
+            terminal_phase: Some(Phase::Failed),
+        });
+        item.inspection = Some(std::sync::Arc::new(
+            crate::tool_trace::inspection::Inspection {
+                exit_code: Some(7),
+                ..Default::default()
+            },
+        ));
+        let m = tools([&item]);
+        assert_eq!(m.get("execution_known"), Some(&[][..]));
+        assert_eq!(m.get("execution_unknown"), Some(&[7][..]));
+        item.execution_success = Some(false);
+        let m = tools([&item]);
+        for metric in [
+            "execution_failed",
+            "tool_error",
+            "exit_failed",
+            "reported_failure",
+        ] {
+            assert_eq!(m.get(metric), Some(&[7][..]), "{metric}");
+        }
+    }
+
+    #[test]
     fn tool_counts_resolve_to_the_fixture_identities() {
         let mut store = Store::default();
         let mut items = Vec::new();
