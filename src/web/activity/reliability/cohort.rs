@@ -109,8 +109,7 @@ impl<'a> Filter<'a> {
         };
         i.category == category
             && i.facts.is_some()
-            && self.historical.is_none_or(|v| v == i.historical)
-            && self.client.is_none_or(|v| i.matches_client(v))
+            && i.matches_evidence(self.client, self.historical)
     }
     pub(super) fn in_range(&self, i: &Item) -> bool {
         let t = if self.clock == "receipt" {

@@ -107,6 +107,7 @@ impl Evidence {
             gap_ms: None,
         }
     }
+    #[cfg(any(feature = "web", test))]
     pub(crate) fn supplement(&self, domain: &mut Domain) {
         if let Domain::Tool {
             exit,

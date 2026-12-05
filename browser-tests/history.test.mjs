@@ -265,6 +265,9 @@ test('a project-filtered CLI cohort preserves exact evidence across overlap, rei
     for(const r of (await pages(server.url,group.metrics.calls.href)).rows){assert.ok(!combined.has(r.id));combined.add(r.id);}
   }
   assert.deepEqual(combined,new Set(originals.rows.map(r=>r.id)));
+  const imported=await json(server,base+'&historical=true');
+  assert.equal(imported.rows.reduce((n,r)=>n+r.metrics.calls.value,0),125);
+  const liveCli=await json(server,base+'&historical=false');assert.equal(liveCli.rows.length,0);
   assert.deepEqual(await json(server,first.href),original);
   const merged=updated.rows.find(r=>r.dimensions.client==='codex_exporter');
   const matched=(await pages(server.url,merged.metrics.calls.href)).rows[0],detail=await json(server,matched.href);

@@ -120,8 +120,11 @@ pub struct Evidence {
 }
 
 impl Item {
-    pub fn matches_client(&self, client: &str) -> bool {
-        self.client == client || (client == "codex_cli" && self.rollout.is_some())
+    pub fn matches_evidence(&self, client: Option<&str>, historical: Option<bool>) -> bool {
+        (client.is_none_or(|c| c == self.client) && historical.is_none_or(|h| h == self.historical))
+            || (self.rollout.is_some()
+                && client.is_none_or(|c| c == "codex_cli")
+                && historical != Some(false))
     }
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {

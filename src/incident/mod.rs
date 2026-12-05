@@ -147,9 +147,8 @@ impl Relationships {
         for &i in rows {
             if Dimensions::for_item(&s.by, i) != group
                 || (i.category == crate::activity::model::Category::Mcp) != is_mcp(&s.by)
-                || s.client.as_deref().is_some_and(|c| !i.matches_client(c))
+                || !i.matches_evidence(s.client.as_deref(), s.historical)
                 || !crate::history::workspace::matches(s.project.as_deref(), i.workspace.as_ref())
-                || s.historical.is_some_and(|v| v != i.historical)
             {
                 return Err(INVALID);
             }
