@@ -52,6 +52,15 @@ impl<'a> Filter<'a> {
             client,
         })
     }
+    pub(super) fn from_incident(s: &'a crate::incident::Selection) -> Self {
+        Self {
+            by: &s.by,
+            clock: &s.clock,
+            bounds: s.since.zip(s.until),
+            client: s.client.as_deref(),
+            historical: s.historical,
+        }
+    }
     pub(super) fn incident(&self, dataset: &str) -> crate::incident::Selection {
         crate::incident::Selection {
             by: self.by.into(),

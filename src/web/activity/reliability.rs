@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 mod cohort;
+pub(in crate::web) mod offline;
 use cohort::{Cohort, Dimensions, Filter, cohorts, is_mcp};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -171,7 +172,6 @@ fn evidence(
     let timeline;
     let ids = match metric {
         "investigation" => {
-            metadata["preview_href"] = format!("{BASE}/preview?{}&group={id}", links.base).into();
             let h = m.highlights(&g.selected, f.clock == "receipt");
             let record = |id: u64| json!({"id":id.to_string(),"href":links.item(id),"at_ms":index[&id].gap_observed_ms});
             metadata["highlights"] = json!({"first_failure":h.first_failure.map(record),"undated_failure":h.undated_failure.map(record),
@@ -412,7 +412,15 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
         at,
         coverage: &coverage,
     };
-    let data = frame.render(&p, cursor, drill, sign)?;
+    let mut data = frame.render(&p, cursor, drill, sign)?;
+    if drill && p.get("metric").is_some_and(|v| v == "investigation") {
+        data["selection"]["preview_href"] = format!(
+            "{BASE}/preview?{}&group={}",
+            frame.links.base,
+            integer(&p, "group")?
+        )
+        .into();
+    }
     Ok(json(&data, 64 * 1024))
 }
 

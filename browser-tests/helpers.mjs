@@ -17,6 +17,9 @@ export async function monitorMcp(args = []) {
 export async function monitorDesktop(args = [], env = process.env) {
   return start(['desktop', '--output', 'web', ...args],env);
 }
+export async function openIncident(file,env=process.env) {
+  return start(['incident','open','--no-open',file],env);
+}
 async function start(args,env=process.env) {
   const child = spawn(resolve(root, process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'), args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let diagnostic = '';

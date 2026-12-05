@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {chromium,monitorDesktop} from './helpers.mjs';
+import {chromium,monitorDesktop,openIncident} from './helpers.mjs';
+
+import {mkdtemp,rm,writeFile,readFile,access} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 const worked=['--trace-replay','tests/fixtures/tool-trace/reliability.ndjson'];
 async function read(base,href){
@@ -48,4 +52,32 @@ test('saving requires an explicit preview and downloads the pinned bytes',async 
   const preview=await read(live.url,detail.selection.preview_href);
   const expected=await fetch(new URL(preview.download_href,live.url));
   assert.deepEqual(Buffer.concat(chunks),Buffer.from(await expected.arrayBuffer()));
+});
+
+test('open an incident with the collector stopped and the replay removed',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'tell-tail-offline-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const replay=join(dir,'PRIVATE_SOURCE.ndjson');
+  await writeFile(replay,await readFile(worked[1]));
+  const live=await monitorDesktop(['--trace-replay',replay]);t.after(()=>live.close());
+  const {detail}=await investigation(live.url,'by=transport&range=all');
+  const preview=await read(live.url,detail.selection.preview_href);
+  const response=await fetch(new URL(preview.download_href,live.url));
+  const file=join(dir,'incident.json');await writeFile(file,Buffer.from(await response.arrayBuffer()));
+  await live.close();await rm(replay);
+  const history=join(dir,'absent-history');
+  const offline=await openIncident(file,{...process.env,TELL_TAIL_HISTORY_DIR:history});t.after(()=>offline.close());
+  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(offline.url);await page.locator('[data-metric=p95]').click();
+  await page.getByText(/Nearest rank 3 of 3/).waitFor();
+  await page.getByRole('link',{name:/240 ms · Record/}).click();
+  await page.getByRole('heading',{name:/Record .*docs.search/}).waitFor();
+  await page.getByRole('link',{name:'Incident overview'}).click();
+  await page.getByRole('link',{name:'Investigate'}).click();
+  await page.getByRole('heading',{name:'Highlights'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:/Save|Preview/}).count(),0);
+  assert.equal((await fetch(offline.url+'api/activity/history')).status,404);
+  assert.equal((await fetch(offline.url,{method:'POST'})).status,405);
+  assert.equal((await fetch(offline.url,{headers:{origin:'https://example.org'}})).status,403);
+  await assert.rejects(access(history));assert.deepEqual(errors,[]);
 });

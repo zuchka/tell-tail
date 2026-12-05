@@ -180,3 +180,16 @@ export function record(target,r) {
     }
   }
 }
+
+const notes={
+  archive_gap:'Saved history has a collection gap.',evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
+  projection_gap:'Intermediate trace revisions were missed or coalesced.',limited_discovery:'Source discovery was limited.',
+  unread_sources:'Some source files could not be read.',unsupported:'Some records were unsupported or ignored.',rejected_trace:'Some trace batches were rejected.'
+};
+export function coverageText(c) {
+  return ['Counts cover retained observations.', 'Tool telemetry: '+c.trace.replaceAll('_',' ')+'.',
+    ...(c.demo?['Synthetic evidence.']:[]),
+    ...(c.trace_enabled && c.result_only?['The live Codex exporter reports host results. Explicit tool-error flags are unavailable from this adapter.']:[]),
+    ...(c.last_gap_ms?['Last recorded gap from '+stamp(c.last_gap_ms[0])+' to '+stamp(c.last_gap_ms[1])+'.']:[]),
+    ...Object.entries(notes).filter(([key])=>c[key]).map(([,note])=>note)].join(' ');
+}

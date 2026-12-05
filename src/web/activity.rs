@@ -17,6 +17,7 @@ use axum::{
     routing::get,
 };
 use futures_util::stream;
+pub(super) use reliability::offline;
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
@@ -234,6 +235,22 @@ async fn problems(State(app): State<App>, req: Request) -> Response {
 async fn sources(State(app): State<App>, req: Request) -> Response {
     read(&app, &req, Query::Sources)
 }
+fn record_detail(item: &crate::activity::model::Item) -> Response {
+    #[derive(serde::Serialize)]
+    struct Detail<'a> {
+        #[serde(flatten)]
+        item: &'a crate::activity::model::Item,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reliability_verdict: Option<crate::activity::reliability::ToolVerdict>,
+    }
+    json(
+        &Detail {
+            item,
+            reliability_verdict: crate::activity::reliability::tool_verdict(item),
+        },
+        16 * 1024,
+    )
+}
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
     let p = match super::trace::query(&req, &["epoch", "as_of", "input", "floor", "dataset"]) {
         Ok(p) => p,
@@ -263,22 +280,7 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
         Ok(item) if p.contains_key("input") => {
             super::trace::private_input(&req, item.inspection.as_deref())
         }
-        Ok(item) => {
-            #[derive(serde::Serialize)]
-            struct Detail<'a> {
-                #[serde(flatten)]
-                item: &'a crate::activity::model::Item,
-                #[serde(skip_serializing_if = "Option::is_none")]
-                reliability_verdict: Option<crate::activity::reliability::ToolVerdict>,
-            }
-            json(
-                &Detail {
-                    item: &item,
-                    reliability_verdict: crate::activity::reliability::tool_verdict(&item),
-                },
-                16 * 1024,
-            )
-        }
+        Ok(item) => record_detail(&item),
         Err(e) => reliability::error_response(e),
     }
 }

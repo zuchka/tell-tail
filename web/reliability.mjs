@@ -1,5 +1,5 @@
 import {el} from './activity-format.mjs';
-import {summary,evidence,record,stamp} from './reliability-render.mjs';
+import {summary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
 
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
@@ -85,18 +85,6 @@ function watch(q) {
     else $('status').textContent=BigInt(v.watermark)>at?'New evidence available. This view is frozen.':'Showing frozen evidence.';
   });
   events.onerror=()=>{$('status').textContent='Live connection interrupted. This view is frozen.';};
-}
-const notes={
-  archive_gap:'Saved history has a collection gap.',evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
-  projection_gap:'Intermediate trace revisions were missed or coalesced.',limited_discovery:'Source discovery was limited.',
-  unread_sources:'Some source files could not be read.',unsupported:'Some records were unsupported or ignored.',rejected_trace:'Some trace batches were rejected.'
-};
-function coverage(c) {
-  $('coverage').textContent=['Counts cover retained observations.', 'Tool telemetry: '+c.trace.replaceAll('_',' ')+'.',
-    ...(c.demo?['Synthetic evidence.']:[]),
-    ...(c.trace_enabled && c.result_only?['The live Codex exporter reports host results. Explicit tool-error flags are unavailable from this adapter.']:[]),
-    ...(c.last_gap_ms?['Last recorded gap from '+stamp(c.last_gap_ms[0])+' to '+stamp(c.last_gap_ms[1])+'.']:[]),
-    ...Object.entries(notes).filter(([key])=>c[key]).map(([,note])=>note)].join(' ');
 }
 document.addEventListener('click',e=>{
   const a=e.target.closest('a');
@@ -203,7 +191,7 @@ async function load() {
       if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);
       if(data.selection?.preview_href)offerSave(results,data.selection);
       if(data.next_href){const nav=el('nav');nav.append(link('Next page',data.next_href));results.append(nav);}
-      coverage(data.coverage);
+      $('coverage').textContent=coverageText(data.coverage);
     }
     frozen(pinned);$('status').textContent='Showing frozen evidence.';watch(pinned);restoreFocus();
   } catch(e) {
