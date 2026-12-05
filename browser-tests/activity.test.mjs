@@ -83,6 +83,15 @@ test('unified tool activity freezes revisions, pages dense data and searches bey
   await page.locator('#older').click();await page.waitForFunction(()=>document.getElementById('page-note').textContent.includes('202 matches'));
   await page.locator('#search').fill('railway');await page.waitForFunction(()=>document.querySelectorAll('#rows .event-row').length===1&&document.getElementById('rows').textContent.includes('railway'));
   assert.match(await page.locator('#rows').textContent(),/Conflicting evidence/);assert.deepEqual(errors,[]);
+  await page.goto(server.url+'activity/reliability?range=all');
+  const sample=page.locator('#results tr').filter({has:page.locator('strong').filter({hasText:'sample'})});
+  await sample.locator('[data-metric=p95]').click();
+  await page.getByRole('link',{name:'Show witness in ranked sample'}).click();
+  const witness=page.locator('tr[data-witness]');
+  await witness.waitFor();
+  assert.match(await witness.textContent(),/^190 · Record /);
+  assert.equal(await page.locator('tbody tr').first().getAttribute('data-witness'),'true');
+
 });
 
 test('empty, expired and restarted views stay explicit; exact times and narrow inspection are accessible',async t=>{

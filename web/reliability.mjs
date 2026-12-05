@@ -73,7 +73,8 @@ const notes={
 };
 function coverage(c) {
   $('coverage').textContent=['Counts cover retained observations.', 'Tool telemetry: '+c.trace.replaceAll('_',' ')+'.',
-    ...(c.result_only?['Live tool telemetry reports results.']:[]),
+    ...(c.demo?['Synthetic evidence.']:[]),
+    ...(c.trace_enabled && c.result_only?['The live Codex exporter reports host results. Explicit tool-error flags are unavailable from this adapter.']:[]),
     ...Object.entries(notes).filter(([key])=>c[key]).map(([,note])=>note)].join(' ');
 }
 document.addEventListener('click',e=>{

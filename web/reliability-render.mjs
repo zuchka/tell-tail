@@ -84,7 +84,10 @@ export function evidence(target,data,link) {
   if (s.metric==='undated') target.append(el('p','','These observations have no recorded source time.'));
   if (Object.hasOwn(s,'witness')) {
     const p=el('p');
-    if (s.witness) p.append('Nearest rank '+s.witness.rank+' of '+data.total+' timed calls · ',link(s.witness.ms+' ms · Record '+s.witness.id,s.witness.href));
+    if (s.witness) {
+      p.append('Nearest rank '+s.witness.rank+' of '+data.total+' timed calls · ',link(s.witness.ms+' ms · Record '+s.witness.id,s.witness.href),' · '+s.witness.basis.replaceAll('_',' '));
+      if (s.witness.sample_href) p.append(' · ',link('Show witness in ranked sample',s.witness.sample_href));
+    }
     else p.textContent='Percentile unavailable. No eligible duration was recorded.';
     target.append(p);
   }

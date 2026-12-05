@@ -85,6 +85,18 @@ impl Links {
         format!("/api/activity/item/{id}?{}", self.pin)
     }
 }
+fn witness(
+    members: &Members,
+    percent: usize,
+    links: &Links,
+    index: &BTreeMap<u64, &Item>,
+) -> Option<Value> {
+    let (rank, id) = members.percentile(percent)?;
+    let item = index[&id];
+    Some(json!({
+        "rank":rank, "id":id.to_string(), "ms":item.duration_ms, "basis":item.duration_basis, "href":links.item(id)
+    }))
+}
 fn summary_row(
     d: &Dimensions,
     g: &Cohort,
@@ -104,10 +116,7 @@ fn summary_row(
     if by != "mcp" {
         for p in [50, 95] {
             let metric = format!("p{p}");
-            let witness = m.members.percentile(p).map(|(rank, id)| {
-                json!({"rank":rank,"id":id.to_string(),
-                "ms":index[&id].duration_ms,"href":links.item(id)})
-            });
+            let witness = witness(&m.members, p, links, index);
             ranks.insert(
                 metric.clone(),
                 json!({"witness":witness,"href":format!("{href}&metric={metric}")}),
@@ -191,8 +200,8 @@ fn evidence(
             &issue.failures
         }
         "p50" | "p95" if f.by != "mcp" => {
-            metadata["witness"]=m.members.percentile(if metric=="p50"{50}else{95}).map(|(rank,id)|
-                json!({"rank":rank,"id":id.to_string(),"ms":index[&id].duration_ms,"href":links.item(id)})).into();
+            let percent = if metric == "p50" { 50 } else { 95 };
+            metadata["witness"] = witness(&m.members, percent, links, index).into();
             m.members.get("timed").expect("tool metric")
         }
         _ => m.members.get(metric).ok_or("Unknown reliability metric")?,
@@ -291,7 +300,7 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
     };
     let groups = cohorts(&f, &items);
     let index = items.iter().map(|i| (i.id, i)).collect();
-    let (total, rows, metadata) = if drill {
+    let (total, rows, mut metadata) = if drill {
         evidence(&f, &p, &groups, &links, &index, offset)?
     } else {
         (
@@ -306,6 +315,17 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
         return Err("Invalid reliability page offset");
     }
     let end = offset + rows.len();
+    if let Some(rank) = metadata.pointer("/witness/rank").and_then(Value::as_u64) {
+        let pos = rank as usize - 1;
+        if !(offset..end).contains(&pos) {
+            metadata["witness"]["sample_href"] = if pos == 0 {
+                href.clone()
+            } else {
+                format!("{href}&cursor={}", token(pos)?)
+            }
+            .into();
+        }
+    }
     let next = if end < total {
         Some(format!("{href}&cursor={}", token(end)?))
     } else {
@@ -315,7 +335,7 @@ fn result(app: &App, mut p: Params, drill: bool) -> Result<Value, &'static str> 
     Ok(
         json!({"epoch":epoch,"as_of":at.to_string(),"href":current,"summary_href":format!("{BASE}?{}",links.base),
         "total":total,"offset":offset,"rows":rows,"next_href":next,"selection":metadata,
-        "coverage":{"evicted":evicted,"trace":sources.trace.status,"result_only":sources.trace.result_only,"projection_gap":sources.projection_gaps>0,
+        "coverage":{"demo":sources.demo,"evicted":evicted,"trace_enabled":sources.trace.enabled,"trace":sources.trace.status,"result_only":sources.trace.result_only,"projection_gap":sources.projection_gaps>0,
         "limited_discovery":sources.discovery_limited,"missing_roots":sources.roots.iter().any(|r|r.status!="watching"),
         "limited_history":sources.files.iter().any(|f|f.0.history_omitted_bytes>0),
         "unread_sources":sources.open_failures>0 || sources.rejected_files>0,
