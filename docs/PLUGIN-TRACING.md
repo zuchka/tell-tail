@@ -48,10 +48,10 @@ See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitati
 
 ## Investigate retained tool results
 
-In a build from this checkout, open **AI Activity → Tools & MCP → Reliability**
+In Tell-Tail 0.6.0 or later, open **AI Activity → Tools & MCP → Reliability**
 to inspect per-tool or per-server outcomes. Each metric opens the records used
 to compute it, including both parts of a failure rate and the ranked timing
-sample. [Reliability metric definitions](DESKTOP-ACTIVITY.md#investigate-reliability-unreleased)
+sample. [Reliability metric definitions](DESKTOP-ACTIVITY.md#investigate-reliability)
 
 Live inspection reads richer details on demand. Separately, `history enable`
 opts into a bounded SQLite archive of normalized evidence. A Codex CLI rollout
@@ -99,11 +99,11 @@ complete child list when Codex explicitly records completeness.
 
 ## Persistent macOS setup
 
-Build this checkout with the default `web` feature, then:
+With the installed CLI, run
 
 ```sh
-cargo run --release --locked -- tracing enable
-cargo run --release --locked -- tracing status
+tell-tail tracing enable
+tell-tail tracing status
 ```
 
 After installation, the self-contained management executable is:
@@ -222,7 +222,7 @@ is a skill invoked when users run setup after installation. This package has no
 silent lifecycle hooks. Setup installs the service/config described above. Before
 removing the plugin, run `tracing uninstall` to clean up the separately installed
 service. The published 0.5.0 tracing dashboard keeps a bounded in-memory
-history. For the opt-in reliability archive in this checkout, see
+history. For the opt-in reliability archive in 0.6.0, see
 [saved reliability history](DESKTOP-ACTIVITY.md#saved-reliability-history).
 
 ## Build a standalone plugin ZIP

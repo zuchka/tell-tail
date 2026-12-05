@@ -1,6 +1,6 @@
 # Tell-Tail · AI Activity
 
-Run `tell-tail ai --open` with a build from this checkout. The published 0.5.0
+Run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
 release called this workspace `tell-tail desktop`.
 The AI Activity workspace combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
@@ -102,7 +102,9 @@ screens. Escape closes it and restores focus. Light, dark, system appearance,
 compact rows, reduced motion, and an **Exact times** table are supported. Only
 appearance preferences are saved in the browser; searches and evidence are not.
 
-## Investigate reliability (unreleased)
+<a id="investigate-reliability-unreleased"></a>
+
+## Investigate reliability
 
 Open **AI Activity → Tools & MCP → Reliability** in the desktop dashboard. Choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
@@ -428,11 +430,11 @@ API or proof of support for every ChatGPT app version or surface. See the
 ## Persistent capture and migration
 
 New `tracing enable` installations run the `ai` collector. To migrate an owned
-installation, run the new executable from this checkout.
+installation, run the newly installed executable.
 
 ```sh
-cargo run --release --locked -- tracing upgrade
-cargo run --release --locked -- tracing status
+tell-tail tracing upgrade
+tell-tail tracing status
 ```
 
 The migration preserves the credential, ports and client configuration. It

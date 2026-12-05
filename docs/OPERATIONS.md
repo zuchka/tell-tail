@@ -13,7 +13,7 @@ a predictable first session without external logs. Those features require
 
 ## Missing AI Activity or tool results
 
-Run `tell-tail doctor` on a build from this checkout to see which signals the
+Run `tell-tail doctor` with Tell-Tail 0.6.0 or later to see which signals the
 collector has received. A healthy listener can still be waiting for its first
 tool result. For a script, `tell-tail doctor --json --require tool-results`
 returns the receipt finding and an exit status for that capability. For a
@@ -28,7 +28,7 @@ previously saved incident to inspect its original membership. [Saved history](DE
 
 ## Desktop system logs
 
-With a build from this checkout, run `tell-tail desktop` in a terminal or
+With Tell-Tail 0.6.0 or later, run `tell-tail desktop` in a terminal or
 `tell-tail desktop --open` for the browser dashboard. The command follows new
 entries from the current OS using the privileges of the account running Tell-Tail.
 

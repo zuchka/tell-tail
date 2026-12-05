@@ -11,9 +11,9 @@ The built-in demo, expanded parsers, parsing coverage, severity history, and
 activity freshness require **0.3.0 or later**. Their guides use the installed
 `tell-tail` command. MCP diagnostics require **0.4.0 or later**. AI Activity, managed log sources and local call inspection require **0.5.0 or later**.
 
-In builds from this checkout, `tell-tail ai --open` opens AI Activity,
+In 0.6.0 and later, `tell-tail ai --open` opens AI Activity,
 `tell-tail desktop --open` monitors operating-system logs, and `tell-tail mcp --open`
-opens focused MCP diagnostics. The reliability features below are available in this source checkout after 0.5.0.
+opens focused MCP diagnostics. The reliability features below require 0.6.0 or later.
 
 ## Using Tell-Tail
 
@@ -22,7 +22,7 @@ opens focused MCP diagnostics. The reliability features below are available in t
 | [Application log sources](LOG-SOURCES.md) | Add and manage local files in the installed dashboard; persistence and API boundaries |
 | [Workspaces](WORKSPACES.md) | Logs and AI Activity in one Tell-Tail; navigation, input boundaries and appearance |
 | [AI Activity](DESKTOP-ACTIVITY.md) | Inspect desktop observations, tool results, MCP failures and source coverage |
-| [Reliability analytics](DESKTOP-ACTIVITY.md#investigate-reliability-unreleased) | Open the calls behind a rate, the sample behind p95, or the ready event behind an MCP recovery |
+| [Reliability analytics](DESKTOP-ACTIVITY.md#investigate-reliability) | Open the calls behind a rate, the sample behind p95, or the ready event behind an MCP recovery |
 | [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history) and [workspace and CLI history](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history) | Keep bounded metadata across restarts, import a selected rollout and reconcile overlapping sources |
 | [Collection doctor](DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor) | Diagnose missing signals and check individual capabilities from a script |
 | [Offline incidents](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident) | Export one frozen investigation and reopen its records, ranks and witnesses offline |

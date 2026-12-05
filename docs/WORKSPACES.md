@@ -2,8 +2,7 @@
 
 Tell-Tail is the product. Logs and AI Activity are complementary workspaces;
 ChatGPT and Codex are integrations. The workspace switch and shared appearance
-are available in Tell-Tail 0.5.0 and later. The commands below apply to builds
-from this checkout. In the published 0.5.0 release, `desktop` opened AI Activity.
+are available in Tell-Tail 0.5.0 and later. The commands below apply to 0.6.0 and later. In 0.5.0, `desktop` opened AI Activity.
 
 | Entry point | Opens first | What switching does |
 | --- | --- | --- |

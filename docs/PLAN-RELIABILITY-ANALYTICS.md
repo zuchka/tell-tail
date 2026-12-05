@@ -1,12 +1,12 @@
 # Tell-Tail reliability analytics and investigation roadmap
 
-The five milestones below are implemented in this checkout. They grew out of
+The five milestones below ship in Tell-Tail 0.6.0. They grew out of
 the [December 4 comparison of the released tools](AGENTO11Y-COMPARISON-2026-12-04.md).
 The original design and acceptance criteria follow the status table.
 
 | Milestone | What you can do | Operator guide |
 | --- | --- | --- |
-| 1. Reliability analytics | Follow a tool or server count to its exact records, a rate to both member sets, a percentile to its ranked call, or an MCP recovery to its ready event. | [Investigate reliability](DESKTOP-ACTIVITY.md#investigate-reliability-unreleased) |
+| 1. Reliability analytics | Follow a tool or server count to its exact records, a rate to both member sets, a percentile to its ranked call, or an MCP recovery to its ready event. | [Investigate reliability](DESKTOP-ACTIVITY.md#investigate-reliability) |
 | 2. Bounded history | Opt into a private metadata archive, reopen committed evidence across restarts and resume selected imports. Expired records invalidate their frozen links. | [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history) |
 | 3. Collection doctor | Inspect configuration, receiver health, per-signal receipt and archive gaps. Require a capability in scripts using the JSON report and exit status. | [Doctor](DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor) |
 | 4. Offline investigations | Find the first evidenced failure, slowest timed call, collection gap and qualifying recovery. Export the selection and reopen its members and witnesses without the collector. | [Frozen incidents](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident) |

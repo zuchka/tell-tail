@@ -31,8 +31,7 @@ curl -fsSL https://tell-tail.dev/install.sh | bash
 ```
 
 Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
-for system logs. These command names are available on `main`. If you install
-0.5.0, use the demo command printed by its installer.
+for system logs. In 0.5.0, `desktop` opened AI Activity.
 
 You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
@@ -65,13 +64,12 @@ terminal shows up to 20 error/fatal previews, each capped at 512 bytes and kept
 only in memory. Long previews are marked with an ellipsis. Previews are omitted
 from CLI JSON, text, Prometheus, and webhook payloads.
 
-[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.5.0)
+[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0)
 provides native archives for Apple Silicon on macOS 14+ and static Linux binaries
 for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node,
 or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
 
-The released examples below target **0.5.0 or later**. The new `ai` and
-`desktop` commands described below require a build from this checkout with Rust 1.89 or later. Upgrade an existing Homebrew
+The examples below target **0.6.0 or later**. Source builds require Rust 1.89 or later. Upgrade an existing Homebrew
 installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
 Check `tell-tail --version` before trying the demo or parser profiles.
 
@@ -92,10 +90,10 @@ tell-tail ai --source claude-desktop --open
 tell-tail ai --demo --open
 ```
 
-In builds from this checkout, open **Tools & MCP → Reliability** to drill from a
+Open **Tools & MCP → Reliability** to drill from a
 tool or server count to the exact calls or events behind it. Follow a percentile
 to its ranked sample or an MCP recovery to the ready event that qualified it.
-[Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability-unreleased)
+[Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability)
 
 - Run `tell-tail doctor` for a read-only check of collection and signal receipt.
   [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
@@ -307,7 +305,7 @@ stdout snapshots. Normal stdin EOF keeps final metrics available until Ctrl+C;
 tabs show a capacity message and a retry button. JSON and SSE are also available
 at `/api/snapshot` and `/api/events`.
 
-Stream live operating-system logs into the dashboard with a build from this checkout.
+Stream live operating-system logs into the dashboard with Tell-Tail 0.6.0 or later.
 
 ```sh
 tell-tail desktop --open
