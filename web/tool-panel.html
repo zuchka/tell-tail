@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tell-Tail · Desktop activity</title>
+<style>
+:root { color-scheme:light dark; font:14px/1.45 system-ui,sans-serif; color:CanvasText; background:Canvas }
+* { box-sizing:border-box }
+body { margin:0 auto; max-width:56rem; padding:18px }
+header { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+h1 { font-size:19px; letter-spacing:-.03em; margin:0; flex:auto }
+#status { display:flex; align-items:center; gap:6px; font-size:12px }
+#status::before { content:""; width:7px; height:7px; border-radius:50%; background:GrayText }
+#status[data-state="receiving"]::before { background:light-dark(#127450,#70d8ab) }
+#message { color:GrayText; margin:5px 0 16px }
+table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums }
+th,td { padding:9px 2px; border-bottom:1px solid color-mix(in srgb, CanvasText 15%, transparent); text-align:left; vertical-align:top }
+th { font-weight:500; color:GrayText }
+td:first-child { width:56%; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,monospace }
+time { display:block; color:GrayText; font:11px/1.5 system-ui,sans-serif }
+th:last-child, td:last-child { text-align:right; white-space:nowrap }
+td[data-failed="true"] { color:light-dark(#983b20,#ffaf92) }
+</style>
+<header><h1>Desktop activity</h1><span id="status" role="status">Connecting</span></header>
+<p id="message">Recent tool results across local Codex chats.</p>
+<table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
+<script type="module">
+const status = document.querySelector('#status');
+const message = document.querySelector('#message');
+const table = document.querySelector('table');
+const rows = document.querySelector('tbody');
+const states = {
+  receiving: ['Receiving', 'Recent tool results across local Codex chats.'],
+  quiet: ['Quiet', 'Recent tool results across local Codex chats.'],
+  waiting_for_exporter: ['Waiting', 'Waiting for the first export. Restart Codex once after enabling tracing.'],
+  offline: ['Offline', 'The local collector is unavailable. Ask Tell-Tail to check tracing status or set up tracing.'],
+  unavailable: ['Unavailable', 'The collector could not return recent calls. Retrying…'],
+};
+function render(data) {
+  if (!data || !Object.hasOwn(states, data.status) || !Array.isArray(data.calls)) throw new Error('Invalid feed');
+  const [label, description] = states[data.status];
+  status.dataset.state = data.status;
+  status.textContent = label;
+  message.textContent = data.calls.length || !['quiet','receiving'].includes(data.status)
+    ? description : 'No tool results retained yet. Run a tool in a local Codex chat.';
+  const fragment = document.createDocumentFragment();
+  for (const call of data.calls) {
+    const row = document.createElement('tr');
+    const name = row.insertCell();
+    name.textContent = call.tool;
+    const time = document.createElement('time');
+    const received = new Date(call.received_ms);
+    time.textContent = received.toLocaleTimeString();
+    time.dateTime = received.toISOString();
+    time.title = 'Received ' + received.toLocaleString();
+    name.append(time);
+    const outcome = row.insertCell();
+    const labels = {completed:'Completed',failed:'Failed',denied:'Denied',incomplete:'Incomplete',cancelled:'Cancelled',running:'Running',conflict:'Conflict'};
+    const success = call.status === 'completed' && call.execution_success === true;
+    outcome.textContent = success ? 'Succeeded' : (labels[call.status] ?? 'Unknown');
+    outcome.dataset.failed = String(['failed','denied'].includes(call.status));
+    row.insertCell().textContent = call.duration_ms == null ? '—' : call.duration_ms + ' ms';
+    fragment.append(row);
+  }
+  rows.replaceChildren(fragment);
+  table.hidden = !data.calls.length;
+}
+
+// MCP Apps bridge. Only the parent sandbox can handshake or supply tool results.
+let parentOrigin = '*';
+let nextId = 1;
+const pending = new Map();
+function send(payload) {
+  window.parent.postMessage({jsonrpc:'2.0', ...payload}, parentOrigin);
+}
+function request(method, params) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('Host timed out'));
+    }, 6000);
+    pending.set(id, {resolve, reject, timeout});
+    send({id, method, params});
+  });
+}
+let ready = false;
+let resourceReads = false;
+let disposed = false;
+let timer;
+let refreshing = false;
+function disconnected() {
+  status.textContent = 'Disconnected';
+  status.dataset.state = 'disconnected';
+  message.textContent = 'Updates paused. Reconnecting to the desktop host…';
+}
+function updateTheme(context) {
+  if (['light','dark'].includes(context?.theme)) document.documentElement.style.colorScheme = context.theme;
+}
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || (parentOrigin !== '*' && event.origin !== parentOrigin)) return;
+  const msg = event.data;
+  if (msg?.jsonrpc !== '2.0') return;
+  const reply = pending.get(msg.id);
+  if (reply && !msg.method) {
+    if (parentOrigin === '*' && event.origin && event.origin !== 'null') parentOrigin = event.origin;
+    clearTimeout(reply.timeout);
+    pending.delete(msg.id);
+    if (msg.error) reply.reject(new Error('Host request failed'));
+    else reply.resolve(msg.result);
+  } else if (msg.method === 'ui/notifications/tool-result' && msg.params?.structuredContent) {
+    render(msg.params.structuredContent);
+  } else if (msg.method === 'ui/notifications/host-context-changed') {
+    updateTheme(msg.params);
+  } else if (msg.method === 'ui/resource-teardown') {
+    disposed = true;
+    clearTimeout(timer);
+    send({id:msg.id, result:{}});
+  }
+});
+async function refresh() {
+  clearTimeout(timer);
+  if (disposed || refreshing || document.hidden) return;
+  refreshing = true;
+  try {
+    if (!ready) {
+      const host = await request('ui/initialize', {
+        protocolVersion:'2026-01-26', appInfo:{name:'tell-tail',version:'1'}, appCapabilities:{},
+      });
+      resourceReads = Boolean(host.hostCapabilities?.serverResources);
+      updateTheme(host.hostContext);
+      send({method:'ui/notifications/initialized', params:{}});
+      ready = true;
+    }
+    if (resourceReads) {
+      const result = await request('resources/read', {uri:'tell-tail://desktop/recent-calls'});
+      render(JSON.parse(result.contents[0].text));
+    } else {
+      const result = await request('tools/call', {name:'tell_tail_recent_calls', arguments:{}});
+      render(result.structuredContent);
+    }
+  } catch {
+    disconnected();
+  } finally {
+    refreshing = false;
+    if (!disposed && !document.hidden) timer = setTimeout(refresh, 2500);
+  }
+}
+document.addEventListener('visibilitychange', refresh);
+refresh();
+</script>
+</html>
