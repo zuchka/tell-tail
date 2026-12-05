@@ -98,7 +98,7 @@ impl Observation {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Eq, PartialEq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Running,
@@ -145,6 +145,32 @@ pub struct Call {
     pub completion_observed: bool,
     pub gap_observed: bool,
     pub historical: bool,
+}
+
+/// Fields exposed by the conversation panel even when local inspection is enabled.
+#[cfg(feature = "web")]
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PanelCall {
+    pub tool: String,
+    pub status: Status,
+    pub completed_ms: Option<i64>,
+    pub received_ms: i64,
+    pub duration_ms: Option<u64>,
+    pub execution_success: Option<bool>,
+}
+
+#[cfg(feature = "web")]
+impl From<&Call> for PanelCall {
+    fn from(call: &Call) -> Self {
+        Self {
+            tool: call.tool.clone(),
+            status: call.status,
+            completed_ms: call.completed_ms,
+            received_ms: call.received_ms,
+            duration_ms: call.duration_ms,
+            execution_success: call.execution_success,
+        }
+    }
 }
 
 pub fn decimal<S: serde::Serializer>(value: &u64, serializer: S) -> Result<S::Ok, S::Error> {

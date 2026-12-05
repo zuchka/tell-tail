@@ -3,6 +3,14 @@ use std::{
     hash::{BuildHasher, Hash},
 };
 
+pub(crate) fn is_chat_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 /// Two independently keyed hashes keep public identifiers local to this run.
 /// No source IDs or payloads are retained in a reverse lookup table.
 #[derive(Default)]

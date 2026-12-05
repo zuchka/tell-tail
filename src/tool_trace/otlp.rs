@@ -7,6 +7,7 @@ use super::model::{Observation, Phase, SCHEMA_VERSION};
 pub(super) use spans::decode_links;
 use std::collections::BTreeMap;
 
+pub(crate) const SOURCE: &str = "codex-otlp-tool-result-v1";
 pub const MAX_BODY: usize = 1024 * 1024;
 const MAX_RECORDS: usize = 1024;
 const MAX_FIELDS: usize = 32_768;
@@ -270,7 +271,7 @@ fn record(
             std::sync::Arc::new(context)
         }),
         schema_version: SCHEMA_VERSION,
-        source: "codex-otlp-tool-result-v1".into(),
+        source: SOURCE.into(),
         source_epoch: epoch.into(),
         execution_id: execution.unwrap_or("unscoped").into(),
         call_id: execution
