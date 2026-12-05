@@ -94,7 +94,8 @@ fixed view. Counts, filters, time bins, source status and details share its
 watermark while collection continues. **Return to live** explicitly updates it.
 Expired history and collector restarts are explained rather than silently
 substituting newer evidence. Connection status remains live while the display
-is paused. History is in memory and resets when the collector restarts.
+is paused. The live timeline resets when the collector restarts. Enabled
+[saved reliability history](#saved-reliability-history) retains committed metadata across restarts.
 
 The inspector sits beside the feed on wide screens and becomes a modal on narrow
 screens. Escape closes it and restores focus. Light, dark, system appearance,
@@ -109,13 +110,13 @@ server** shows observations from the server logs. The default window is the last
 hour of source time. Use **All retained** to include older and undated records,
 or **First receipt** to place undated records on the collector's clock. Select
 **Missing source time** to inspect the records that lack a source timestamp.
-Source, origin and time filters travel with each drill.
+Source, origin, workspace and time filters travel with each drill.
 
 | Select | Evidence you can inspect |
 | --- | --- |
 | Calls or any failure count | Each correlated call appears once. **All metrics** includes uncorrelated observations, running, denied, cancelled, incomplete and conflicting calls. |
 | Execution failed / known or tool errors / known | Each side opens its own records. The percentage opens its numerator. Separate unavailable-verdict counts show which calls lacked evidence. The live Codex exporter supplies host results. The normalized replay adapter can also supply explicit tool-error flags. |
-| Reported failure | The union of calls with a failed execution verdict, a reported tool error or a captured nonzero process exit. The row shows the available reasons together. Process exits require opted-in local inspection. |
+| Reported failure | The union of calls with a failed execution verdict, a reported tool error or a captured nonzero process exit. The row shows the available reasons together. For live exporter results, process exits require opted-in local inspection. A selected CLI rollout can supply an exit code from its structured result. |
 | Timed / eligible, p50 or p95 | Every eligible terminal call and every usable timing sample has an Activity ID. Percentiles use nearest rank over durations ordered by milliseconds, then ID. Open the witness or jump to its position in the sample. |
 | MCP failure or ready count | Each normalized event opens one record. A recognized mirrored event opens both file, generation and offset references. |
 | Recovered group | Open the group's failure members and the affirmative ready event from the same client, server and execution. A later failure needs a new ready event. Unknown scope or ordering gives indeterminate recovery. |
@@ -318,7 +319,7 @@ Changes to the bytes or selection invalidate the cursor. For a call, the offset
 locates its first observed record. For an interrupted turn, it locates the
 abort or the start that remained open at end of input.
 
-In **AI Activity → Reliability**, select **Saved history**, **Codex CLI rollout**,
+In **AI Activity → Tools & MCP → Reliability**, select **Saved history**, **Codex CLI rollout**,
 and the workspace. Choose **All retained** for an older run. Click a metric,
 then a record. Requests, structured completions and output markers for the same
 native call appear in one detail with recorded field values and individual

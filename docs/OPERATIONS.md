@@ -1,6 +1,6 @@
 # Operating Tell-Tail
 
-Tell-Tail keeps bounded in-memory statistics for one source. Terminal and web
+The file/stdin log monitor keeps bounded in-memory statistics for one source. Terminal and web
 dashboards also retain the latest 20 error/fatal previews, capped at 512 UTF-8
 bytes each; other record contents are discarded after classification. Restarting
 starts a new session; it does not resume from a checkpoint or recover prior
@@ -10,6 +10,21 @@ Start with [Understanding a live log stream](MONITORING.md) for the meanings of
 coverage, severity history, and activity ages. The [built-in demo](DEMO.md) gives
 a predictable first session without external logs. Those features require
 0.3.0 or later.
+
+## Missing AI Activity or tool results
+
+Run `tell-tail doctor` on a build from this checkout to see which signals the
+collector has received. A healthy listener can still be waiting for its first
+tool result. For a script, `tell-tail doctor --json --require tool-results`
+returns the receipt finding and an exit status for that capability. For a
+manually launched `tell-tail ai` collector, pass its printed dashboard port
+with `--web-port`. [Doctor checks and exit codes](DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
+
+For a missing saved call, check `tell-tail history status`, the dashboard's
+time range and the **Unmatched imports** selection. A CLI file preview reports
+malformed rows and incomplete calls before import. A frozen link returning
+HTTP 410 has expired. Refresh to select the remaining evidence, or open a
+previously saved incident to inspect its original membership. [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history)
 
 ## Desktop system logs
 
