@@ -58,7 +58,7 @@ test('saving requires an explicit preview and downloads the pinned bytes',async 
 test('open an incident with the collector stopped and the replay removed',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-offline-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const replay=join(dir,'PRIVATE_SOURCE.ndjson');
-  await writeFile(replay,await readFile(worked[1]));
+  await writeFile(replay,await readFile(resolve(root,worked[1])));
   const live=await monitorDesktop(['--trace-replay',replay]);t.after(()=>live.close());
   const {detail}=await investigation(live.url,'by=transport&range=all');
   const preview=await read(live.url,detail.selection.preview_href);
@@ -149,7 +149,7 @@ for(const domain of ['tool','mcp']){
     const cli=(...args)=>execFileSync(resolve(root,process.env.TELL_TAIL_BIN||'target/debug/tell-tail'),args,{cwd:root,env,encoding:'utf8'});
     if(domain==='tool'){
       // Materialize a saved execution with a conflicting terminal, duration ties and a witness past page one.
-      const sample=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]);
+      const sample=JSON.parse((await readFile(resolve(root,worked[1]),'utf8')).split('\n')[0]);
       const rows=Array.from({length:125},(_,i)=>({...sample,timestamp_ms:i+1,event_id:'PRIVATE_EVT_'+i,
         call_id:'PRIVATE_CALL_'+i,duration_ms:Math.floor(i/2),execution_success:i%4!==0,tool_error:i%9===0}));
       rows.push({...rows[10],event_id:'PRIVATE_OTHER',execution_success:false});
@@ -196,7 +196,7 @@ test('over-limit exports stay complete by offering a smaller pinned interval',as
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-limits-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const env={...process.env,TELL_TAIL_HISTORY_DIR:join(dir,'history')},logs=join(dir,'logs');await mkdir(logs);
   const cli=(...args)=>execFileSync(resolve(root,process.env.TELL_TAIL_BIN||'target/debug/tell-tail'),args,{cwd:root,env});
-  const sample=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]),first=Date.UTC(2026,9,3);
+  const sample=JSON.parse((await readFile(resolve(root,worked[1]),'utf8')).split('\n')[0]),first=Date.UTC(2026,9,3);
   const file=join(dir,'calls.ndjson');
   const rows=Array.from({length:2050},(_,i)=>JSON.stringify({...sample,timestamp_ms:first+i*1000,
     tool:'tool'+('x'.repeat(119)),server:'server'+('s'.repeat(115)),plugin:'provider'+('p'.repeat(115)),event_id:'e'+i,call_id:'c'+i}));
@@ -233,7 +233,7 @@ test('over-limit exports stay complete by offering a smaller pinned interval',as
 
 test('per-call gap, failure with missing terminal time and undated members survive offline',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-gap-'));t.after(()=>rm(dir,{recursive:true,force:true}));
-  const input=join(dir,'input.ndjson'),template=JSON.parse((await readFile(worked[1],'utf8')).split('\n')[0]);
+  const input=join(dir,'input.ndjson'),template=JSON.parse((await readFile(resolve(root,worked[1]),'utf8')).split('\n')[0]);
   const line=(id,phase,time)=>({...template,call_id:id,event_id:id+phase,phase,timestamp_ms:time,
     execution_success:phase==='completed'?false:undefined,tool_error:undefined,duration_ms:undefined});
   const rows=[line('gap','started',12),line('late','started',10),line('late','completed',undefined),
