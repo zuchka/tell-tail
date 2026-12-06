@@ -1,22 +1,29 @@
 # Distribution and publishing
 
-Tell-Tail **0.5.0** was published on November 21, 2026 from
-`2f2eb2c373e63d18b18272640ba63777d0ecf08b`. It includes AI Activity,
-managed log sources and opt-in local call inspection. Install the CLI through
-[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.5.0),
-[crates.io](https://crates.io/crates/tell-tail/0.5.0) or
+Tell-Tail **0.6.0** was published on December 6, 2026 from
+`5a98b7112c5c745c0b68d639be423fadc91ee3e4`. It adds tool and server
+reliability analytics, opt-in saved history, a read-only collection doctor,
+offline investigations, workspace filters and selected Codex CLI imports.
+Start with `tell-tail ai --demo --open`. The [release notes](../CHANGELOG.md#060)
+cover the command changes from 0.5.0.
+
+Install the CLI through the [shell installer](https://tell-tail.dev/install.sh),
+[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0),
+[crates.io](https://crates.io/crates/tell-tail/0.6.0) or
 [Homebrew](https://github.com/ding-labs/homebrew-tap/blob/main/tell-tail.rb).
 The [Apple Silicon plugin catalog](https://github.com/zuchka/tell-tail-plugins)
-serves plugin 0.3.0 with the same collector. The release also provides the
-local marketplace and standalone plugin ZIPs.
+serves plugin 0.6.0 with the chat-scoped activity panel. The release also
+provides the local marketplace and standalone plugin ZIPs.
 
-The [release workflow](https://github.com/zuchka/tell-tail/actions/runs/44951126749)
-includes a fresh registry installation. The
-[Homebrew import](https://github.com/ding-labs/homebrew-tap/actions/runs/44951921164)
-installed and tested all three native targets. The [validation measurements](validation/0.5.0-release/measurements.json)
-and [publication receipt](validation/0.5.0-release/publication.json) record the
-tested source, artifact hashes and catalog contents. Earlier validation records
-cover [0.4](VALIDATION-0.4-RELEASE.md), [0.3](VALIDATION-0.3-RELEASE.md) and
+The [release workflow](https://github.com/zuchka/tell-tail/actions/runs/47582455659/attempts/2)
+installed and exercised the published crate. The
+[Homebrew import](https://github.com/ding-labs/homebrew-tap/actions/runs/47674235276)
+tested the formula on all three native targets. The
+[validation measurements](validation/0.6.0-release/measurements.json) and
+[publication receipt](validation/0.6.0-release/publication.json) record the
+source, artifact checksums, catalog contents and installation results.
+Earlier records cover [0.5](validation/0.5.0-release/publication.json),
+[0.4](VALIDATION-0.4-RELEASE.md), [0.3](VALIDATION-0.3-RELEASE.md) and
 [0.2](VALIDATION-0.2-RELEASE.md).
 
 ## Hosted documentation
