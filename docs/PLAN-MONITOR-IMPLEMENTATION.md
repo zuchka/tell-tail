@@ -10,8 +10,9 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-All implementation steps below are pending. Proposed module names, thresholds
-and endpoints can change without reopening the design.
+**Phase 1 is implemented in this checkout.** Try the
+[single-input monitor](MONITORING.md#one-file-or-pipe-at-48--14).
+Phases 2–5 remain proposals.
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -23,7 +24,7 @@ and endpoints can change without reopening the design.
 
 ## 1. Ship the first useful 48 × 14 pane
 
-### Where the current terminal falls short
+### From the 0.6.0 terminal to the small monitor
 
 [main.rs](../src/main.rs) resolves Auto to TUI before starting
 [Running](../src/runtime.rs). [Engine](../src/engine.rs) already collects
@@ -31,13 +32,14 @@ interactive previews for TUI and web. [tui::run](../src/tui.rs) owns Crossterm,
 reads a snapshot, draws through Ratatui, polls keys at 200 ms and returns the
 final snapshot for the existing text report. Keep that ownership intact.
 
-The first obstruction is `draw_review`. Width below 60 **or** height below 18
-returns a summary and a resize prompt before review and help can render.
-`Review` stores a positional offset and fatal filter. Arrow keys currently
-freeze by cloning the displayed snapshot. There is no Enter-to-inspect path.
-An extra panel in the full layout would leave the target user stuck here.
+In 0.6.0, `draw_review` returned a resize prompt below 60 × 18. The new
+[Watch renderer](../src/tui/monitor.rs) uses the [completed-second history](../src/monitor/log.rs)
+from 48 × 14 up to that threshold. [Navigation](../src/tui/navigation.rs)
+tracks a chosen record across live publications and pins one generation for
+[Inspect](../src/tui/monitor/inspect.rs). Smaller panes retain the summary.
+The full dashboard keeps its existing scroll and resume behavior.
 
-### First pull request, in commit order
+### Phase 1 implementation checklist (completed)
 
 Keep each change and its tests together. Start with the real adapter. The first
 renderer can take a single source directly. Generalize it when the second source
@@ -353,16 +355,20 @@ Use small commits with their own tests. Run focused tests after each change
 and the relevant integration checks before moving a default. Run feature
 builds sequentially because external scripts share the debug binary.
 
-**For the first terminal change**, add the new tests alongside the current
-[Ratatui tests](../src/tui.rs) and include the monitor module in the filter.
+**For the small monitor**, run the [cell comparisons](../src/tui/monitor/tests.rs)
+and the [visible-screen checks](../scripts/terminal_monitor.py) alongside
+the full dashboard tests.
 
 ~~~sh
-cargo test --locked --lib -- monitor:: tui::tests stats::tests engine::tests recent::tests
-cargo test --locked --no-default-features --lib -- monitor:: tui::tests
+cargo test --locked --lib -- monitor:: tui:: stats::tests engine::tests recent::tests
+cargo test --locked --no-default-features --lib -- monitor:: tui::
 cargo build --locked
 python3 scripts/check_terminal.py
 python3 scripts/check_terminal.py --alerts
 python3 scripts/check_terminal_stall.py
+python3 -m venv work/validation-venv
+work/validation-venv/bin/pip install -r scripts/requirements-validation.txt
+work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
 ~~~
 
 **For adapters and rollout**, run the feature matrix and output checks in
@@ -404,5 +410,7 @@ separately. Neither delays release or deployment.
 recent-error unit test filters passed 17 tests. The default build and the
 existing PTY script passed quit, signal, interrupt and EOF cases. A separate
 48 × 14 PTY probe with piped input reproduced the 60 × 18 resize prompt.
-These checks describe the starting code. The proposed renderer, new tests,
-browser migration and usability study remain to be implemented.
+The replacement now passes the file and pipe scenarios at 48 × 14. A paced
+file run reproduced the reference minute of 7,240 records, the final 182/s,
+the 120.7/s average and all 30 marks. The dock showed the actual three error
+previews. Browser migration and the usability study remain pending.

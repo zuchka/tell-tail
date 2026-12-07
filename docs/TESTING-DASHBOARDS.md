@@ -63,7 +63,7 @@ current source. Dependencies and Chromium may need network access during setup.
 | Weighted comparison of adjacent 30-second intervals, including empty denominators | [`frame.test.mjs`](../browser-tests/frame.test.mjs) |
 | Record ages, freeze/resume, retained final values, exact history tables | [`dashboard.test.mjs`](../browser-tests/dashboard.test.mjs) |
 | Stale/disconnected status, burst coalescing, session reset and live history wrap | [`live.test.mjs`](../browser-tests/live.test.mjs) |
-| Terminal layout, severity sparklines, compact coverage and activity | [`tui.rs`](../src/tui.rs), [`check_terminal.py`](../scripts/check_terminal.py) |
+| Terminal layout, severity sparklines, compact coverage and activity | [`tui.rs`](../src/tui.rs), [48 × 14 cell tests](../src/tui/monitor/tests.rs), [`check_terminal.py`](../scripts/check_terminal.py) |
 | Demo phases, mixed-format evidence, intentional numeric/conflicting unknowns, partial reads without an accumulating queue | [`demo.rs`](../src/input/demo.rs) |
 | Demo profiles, custom/escaped paths, literal fields, and Docker/CRI combinations across read boundaries | [`demo.rs`](../src/input/demo.rs), [`cli.rs`](../src/cli.rs) |
 | Demo stdin independence, profile/envelope/selector CLI wiring, and cancellation with a final report | [`live.rs`](../tests/live.rs) |
@@ -128,9 +128,11 @@ comparison. Use the [phase table](DEMO.md#what-happens-during-each-cycle) for ex
 
 Repeat in the terminal with `./target/debug/tell-tail --demo --window 5`. Use
 space, `?`, Escape, arrows, `f`, and `q`. Resize through 100 × 26, 60 × 20,
-60 × 18, and a compact size. Recent previews need 60 × 20; the full metrics layout
-needs 60 × 18. Small views may clip longer activity/help text. The terminal
-must restore after quitting, signals, and input completion.
+60 × 18, 48 × 14 and 47 × 13. The full dashboard shows previews at 60 × 20.
+At 48 × 14 try a file and a pipe. Move to an error, press Enter, append a new
+line and resize below the minimum and back. Verify that Esc restores the
+frozen selection and Space shows new data. The terminal must restore after
+quitting, signals and input completion.
 
 Restart the browser demo with each flag combination below. Keep `--demo
 --window 5 --output web --open` and append the selected flags. Allow at least
@@ -180,10 +182,14 @@ a virtual environment and run the existing observation harness:
 ```sh
 python3 -m venv work/validation-venv
 work/validation-venv/bin/pip install -r scripts/requirements-validation.txt
+work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
 work/validation-venv/bin/python scripts/check_freshness.py
 ```
 
-This measures producer-write-to-visible-terminal acknowledgment under controlled
+The monitor check reconstructs the visible terminal cells from PTY output.
+It covers a followed file, `--from start`, stdin, `NO_COLOR`, partial lines,
+rotation, truncation, live selection, Inspect, alerts and terminal restoration.
+The freshness check measures producer-write-to-visible-terminal acknowledgment under controlled
 low load. It is distinct from the **activity age** shown in a snapshot, and from
 browser transport freshness. The built-in demo is paced, synthetic input and is
 not a throughput benchmark. Use the [paired benchmark procedure](TESTING-0.2.md#performance-comparisons)
