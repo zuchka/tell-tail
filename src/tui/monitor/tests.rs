@@ -45,6 +45,16 @@ fn exact_one_file_watch_uses_only_evidence_in_the_input() {
 }
 
 #[test]
+fn selected_background_fills_the_entire_row() {
+    let s = minute(60);
+    let v = LogView::new(&s);
+    let row = preview(&v, &s.recent_errors[0], 48, true, &Review::default());
+    assert_eq!(row.width(), 48);
+    assert_eq!(row.style.bg, Some(theme::SUBTLE));
+    assert_eq!(records(1), "1 record");
+}
+
+#[test]
 fn only_the_new_size_range_gets_the_dock() {
     let s = minute(60);
     let pane = |w, h| rows(&s, w, h, &Review::default());

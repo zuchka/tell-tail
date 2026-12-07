@@ -139,6 +139,10 @@ fn error_count(n: u64) -> String {
     format!("{} error{}", count(n), if n == 1 { "" } else { "s" })
 }
 
+fn records(n: u64) -> String {
+    format!("{} record{}", count(n), if n == 1 { "" } else { "s" })
+}
+
 fn age(s: &Snapshot) -> String {
     match s.activity.last_record_age_seconds {
         None => "Last —".into(),
@@ -172,10 +176,9 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         Line::from(vec!["  ".into(), bold(name)]),
         Line::from(vec![Span::styled(state, state_color), "  ".into()]),
     );
-    let rate = v.last_rate.map_or_else(
-        || "Warming up".into(),
-        |r| format!("{} records/s", count(r)),
-    );
+    let rate = v
+        .last_rate
+        .map_or_else(|| "Warming up".into(), |r| format!("{}/s", records(r)));
     let errors = error_count(v.total.errors);
     let last = age(v.snapshot);
     let mut reading = rate;
@@ -206,8 +209,8 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
                 format!("{avg:.1}")
             };
             format!(
-                "  {} records in {}s   ·   Avg {avg}/s",
-                count(v.total.records),
+                "  {} in {}s   ·   Avg {avg}/s",
+                records(v.total.records),
                 v.total.seconds
             )
         }
@@ -272,6 +275,7 @@ fn preview(
         entry.truncated,
     ));
     if selected {
+        line.push_span(" ".repeat(width.saturating_sub(line.width())));
         line = line.style(Style::default().bg(theme::SUBTLE));
     }
     line
@@ -291,7 +295,7 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
         let message = if s.totals.records == 0 {
             match s.state {
                 State::Following if s.pending_bytes == 0 => {
-                    "Waiting for new lines · --from start to read"
+                    "Waiting for lines · --from start for history"
                 }
                 _ => super::waiting_hint(s),
             }
@@ -304,8 +308,8 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
         };
         lines.push(Line::from(vec!["  ".into(), bold(message)]));
         lines.push(Line::from(dim(format!(
-            "  {} records this session",
-            count(s.totals.records)
+            "  {} this session",
+            records(s.totals.records)
         ))));
         lines.push(Line::from(dim(format!(
             "  Severity recognized {} · session",

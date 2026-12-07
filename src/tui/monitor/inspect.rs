@@ -77,8 +77,8 @@ pub(in crate::tui) fn detail_lines(
     );
     add(
         &format!(
-            "{} records · warn {} · error {}",
-            w.counts.records,
+            "{} · warn {} · error {}",
+            super::records(w.counts.records),
             percent(w.warning_ratio),
             percent(w.error_ratio)
         ),
@@ -86,8 +86,8 @@ pub(in crate::tui) fn detail_lines(
     );
     add(
         &format!(
-            "Session · {} records · {} recognized",
-            s.totals.records,
+            "Session · {} · {} recognized",
+            super::records(s.totals.records),
             percent(s.totals.recognized_ratio())
         ),
         theme::INFO,
@@ -124,6 +124,9 @@ pub(in crate::tui) fn detail_lines(
         ),
         theme::TEXT,
     );
+    if let Some(age) = s.activity.last_record_age_seconds {
+        add(&format!("Last record {age:.1}s ago"), theme::MUTED);
+    }
     add(
         &format!(
             "{} retained · {} errors incl. fatal",
