@@ -117,6 +117,20 @@ fn fit_paths_graphemes_and_large_values_without_wrapping() {
     assert!(other[2].ends_with("Last 1s ago"));
     assert!(other[3].ends_with("/s"));
     assert!(other[5].contains("!!!"));
+    let details = detail_lines(&s, &Review::default(), 0, 48);
+    assert!(
+        details
+            .iter()
+            .any(|l| l.to_string().contains("18,446,744,073,709,551,615"))
+    );
+    s.history[59] = 9_000_000;
+    s.severity_history[59].error = 8_000_000;
+    s.activity.last_record_age_seconds = Some(0.1);
+    let busy = rows(&s, 48, 14, &Review::default());
+    assert!(
+        busy[2].contains(" errors Last <1s ago") || busy[2].contains(" errors  Last <1s ago"),
+        "{busy:?}"
+    );
 }
 
 #[test]
@@ -142,6 +156,7 @@ fn inspect_shows_safe_scrollable_context_even_without_errors() {
     let text = body(&s);
     for expected in [
         "Window 7s",
+        "Window · 100.00% recognized",
         "100.00% recognized",
         "Pending 10 B",
         "Backlog 23 B",

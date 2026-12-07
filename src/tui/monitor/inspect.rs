@@ -135,6 +135,26 @@ pub(in crate::tui) fn detail_lines(
         ),
         theme::MUTED,
     );
+    add(
+        &format!(
+            "Window · {} recognized",
+            percent(w.counts.recognized_ratio())
+        ),
+        theme::INFO,
+    );
+    for (scope, n) in [
+        ("Session", s.totals.records),
+        ("Window", w.counts.records),
+        ("Strip", v.total.records),
+        ("Last second", v.last_rate.unwrap_or_default()),
+    ] {
+        if n >= 10_000_000 {
+            add(
+                &format!("{scope} · {} records", super::exact_count(n)),
+                theme::TEXT,
+            );
+        }
+    }
     for level in Level::ALL {
         add(
             &format!(

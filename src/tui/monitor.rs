@@ -120,11 +120,8 @@ fn label(v: &LogView<'_>) -> &'static str {
     }
 }
 
-fn count(value: u64) -> String {
+fn exact_count(value: u64) -> String {
     let digits = value.to_string();
-    if digits.len() > 7 {
-        return format!("{value:.2e}");
-    }
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
@@ -133,6 +130,14 @@ fn count(value: u64) -> String {
         out.push(digit);
     }
     out
+}
+
+fn count(value: u64) -> String {
+    if value >= 10_000_000 {
+        format!("{value:.2e}")
+    } else {
+        exact_count(value)
+    }
 }
 
 fn error_count(n: u64) -> String {
@@ -176,15 +181,21 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         Line::from(vec!["  ".into(), bold(name)]),
         Line::from(vec![Span::styled(state, state_color), "  ".into()]),
     );
-    let rate = v
-        .last_rate
-        .map_or_else(|| "Warming up".into(), |r| format!("{}/s", records(r)));
     let errors = error_count(v.total.errors);
     let last = age(v.snapshot);
-    let mut reading = rate;
-    if reading.len() + errors.len() + last.chars().count() + 9 > width {
-        reading = reading.replace(" records/s", "/s");
-    }
+    let room = width.saturating_sub(errors.len() + last.chars().count() + 5);
+    let reading = v.last_rate.map_or_else(
+        || "Warming up".into(),
+        |r| {
+            let full = format!("{}/s", records(r));
+            if full.len() + 4 <= room {
+                full
+            } else {
+                format!("{}/s", count(r))
+            }
+        },
+    );
+    let gap = room.saturating_sub(reading.len()).clamp(1, 4);
     let color = if v.total.errors == 0 {
         theme::MUTED
     } else {
@@ -195,7 +206,7 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         Line::from(vec![
             "  ".into(),
             bold(reading),
-            "    ".into(),
+            " ".repeat(gap).into(),
             Span::styled(errors, color),
         ]),
         Line::from(dim(format!("{last}  "))),
