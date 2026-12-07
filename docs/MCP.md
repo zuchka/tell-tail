@@ -1,25 +1,6 @@
 # Passive MCP diagnostics
 
-**Requires Tell-Tail 0.4.0 or later, with the default web feature.**
-
-Read this guide on [Tell-Tail docs](https://tell-tail.dev/docs/mcp/).
-The [released guides](https://tell-tail.dev/docs/) describe installed
-packages; the [preview channel](https://tell-tail.dev/docs/next/) tracks a
-separate pinned revision.
-
-Install the native binary with Homebrew:
-
-```sh
-brew install ding-labs/tap/tell-tail
-tell-tail mcp --open
-```
-
-For an existing installation, run `brew update && brew upgrade ding-labs/tap/tell-tail`.
-Check `tell-tail --version`; MCP requires 0.4.0 or later. Native archives for
-Apple Silicon and Linux x86-64/ARM64 are also on
-[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.4.0).
-With Rust 1.88+ installed, `cargo install tell-tail --version 0.4.0 --locked`
-installs from crates.io. A source checkout is not required.
+[Install Tell-Tail](../README.md#install-and-try-it) and run `tell-tail mcp --open`.
 
 Automatic client discovery is supported on macOS. On Linux use an explicit
 supported log directory or the synthetic demo; see the source limits below.

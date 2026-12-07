@@ -1,24 +1,12 @@
 # Tell-Tail
 
-Local observability for logs, tools, and applications.
+Find out which tools your AI assistant ran, what failed and how long it took. Tell-Tail is free and runs locally. No account required.
 
-Created and maintained by [Matt Abrams](https://github.com/zuchka).
+- [Understand what your AI assistant is doing](docs/README.md#understand-what-your-ai-assistant-is-doing).
+- [Debug your AI infrastructure](docs/README.md#debug-your-ai-infrastructure).
+- [Monitor virtually any application log locally](docs/README.md#monitor-virtually-any-application-log-locally).
 
-Tell-Tail's **Logs** workspace monitors throughput, severity, rolling statistics,
-and recent errors from a file or stdin. The terminal dashboard, plain text,
-NDJSON, Prometheus, and local HTTP/SSE metrics API remain core capabilities.
-
-The **AI Activity** workspace adds supported desktop events, plugin
-results, connections, and MCP diagnostics. Both workspaces share Tell-Tail's
-navigation and appearance; ChatGPT and Codex are integrations within the product.
-The installed dashboard can also follow your own application files through
-**Logs → Manage sources**, with the original parsing, charts and error previews.
-See [workspaces](docs/WORKSPACES.md) and [application sources](docs/LOG-SOURCES.md)
-for entry points, saved settings and source boundaries.
-
-Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
-[unreleased preview](https://tell-tail.dev/docs/next/) ·
-[Tell-Tail home](https://tell-tail.dev/).
+[Documentation](https://tell-tail.dev/docs/) · [Tell-Tail home](https://tell-tail.dev/) · Created by [Matt Abrams](https://github.com/zuchka).
 
 ## Install and try it
 
@@ -30,8 +18,9 @@ curl -fsSL https://tell-tail.dev/install.sh | bash
 ~/.local/bin/tell-tail ai --demo --open
 ```
 
-Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
-for system logs. In 0.5.0, `desktop` opened AI Activity.
+Select **demo-deploy · status** to see a failed call that took **194 ms**.
+Use `tell-tail ai --open` for supported desktop logs. Live Codex tool results
+require [opt-in tracing](docs/PLUGIN-TRACING.md#persistent-macos-setup).
 
 You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
 
