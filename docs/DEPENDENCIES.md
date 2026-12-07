@@ -35,6 +35,14 @@ has zero vulnerabilities and warnings across 176 packages with RustSec database
 commit `e6f94f3760d5e6c54c1b05f204002263bc025524` (1,348 advisories). Webhook and
 alert tests pass on Rust 1.88.0. No advisories are ignored.
 
+On December 7, 2026, the application, fuzz and web transport workspaces raised
+their minimum `serde_json` version to 1.0.157 for RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650. All three lockfiles passed `cargo audit` with zero
+vulnerabilities and no ignored advisories at RustSec revision
+`3fb8d8a3cefedbe6f98a6ecea0b2af55080e800b`. The application audit still
+reported the existing informational warnings for `rustix` (RUSTSEC-2026-0486)
+and `tokio` (RUSTSEC-2026-0386).
+
 Declared direct dependency licenses from `cargo metadata --locked`:
 
 | Dependency | Locked version | Declared license |
@@ -47,7 +55,7 @@ Declared direct dependency licenses from `cargo metadata --locked`:
 | rusqlite (bundled SQLite) | 0.41.1 | MIT |
 | rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | serde | 1.0.229 | MIT OR Apache-2.0 |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | signal-hook | 0.3.18 | Apache-2.0/MIT |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | ureq | 3.4.2 | MIT OR Apache-2.0 |
