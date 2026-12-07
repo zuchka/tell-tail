@@ -1,22 +1,141 @@
-# Visual foundation
+# Tell-Tail design contract
 
-The proposed ChatGPT and Codex workspace is specified in the
-[desktop activity implementation plan](PLAN-DESKTOP-ACTIVITY.md), including its
-[interactive concept](design/desktop-activity-concept.html). That plan extends
-this foundation; it does not describe an already-shipped dashboard replacement.
+**Approved December 7, 2026.** [One Tell-Tail](PLAN-ONE-MONITOR.md) defines the
+job. Leave the local monitor beside your code, glance at what is moving, and
+inspect what needs attention. This document defines the target. The
+[workspace guide](WORKSPACES.md) describes the 0.6.0 interface.
 
-Tell-Tail uses the upright-hook cat-tail mark: three log lines, with the middle
-continuing smoothly upward into an inward curl with a fuller, rounded tip. `web/logo.svg` is the clean, transparent
-vector source in original Ding green (`#7EE787`). `web/favicon.svg` places the
-same geometry on graphite so it stays legible against light and dark browser
-chrome. The dashboard gives the mark the same graphite backing.
+## Start at 48 × 14
 
-## Dashboard palette
+Time strips stay visible in Watch. The terminal reserves the bottom rows for
+the focused evidence. The browser puts the same evidence beside the list when
+space permits. A source owns its position. Never sort by the latest burst,
+push other rows down to reveal detail, or send the user to a different home.
 
-The color values and semantic roles come from Ding's `design/tokens.css` and
-`design/brand.md`. They are mirrored as `--ding-*` properties at the top of
-`web/dashboard.css`, keeping the embedded dashboard self-contained and offline.
-The browser's color preference selects light or dark; changes apply immediately.
+The two approved references each show **48 × 14, 80 × 24, then browser**.
+They use the same simulated minute ending at 10:42:43. The sample switch and
+size captions belong to the design preview. Real input determines the layout.
+
+### One file or pipe
+
+[View the one-file design at all three sizes](design/monitor-one-file.png)
+
+~~~text
+tell-tail   60s                 10:42:43  ● LIVE
+  api.log                       Following file
+  182 records/s    3 errors        Last 1s ago
+  7,240 records in 60s   ·   Avg 120.7/s
+────────────────────────────────────────────────
+  ▆▄▄▃▄▄▆▇▅▄▃▃▄▆▄▄▂▃▄▆▆▄▅▄▅▆█!!!    2s / mark
+  −60s         −30s          now    ! error
+────────────────────────────────────────────────
+  Three upstream timeouts
+› 10:42:42   GET /checkout    HTTP 504   3.00s
+  10:42:40   GET /checkout    HTTP 504   3.02s
+  10:42:38   GET /checkout    HTTP 504   3.01s
+────────────────────────────────────────────────
+↑↓ Error   Enter Inspect            Space Freeze
+~~~
+
+Rows 1–4 identify the input and its activity. Rows 5–8 hold the strip and
+scale. Rows 9–12 hold a finding and up to three newest examples. Rows 13–14
+separate the dock and advertise actions. A normal, busy file is a complete
+experience. With no errors, show the observed count, coverage and last input.
+With no complete records, show what the reader is waiting for. Hide agent
+setup, unpopulated columns and the source picker from this first readout.
+
+The synthetic log supplies the route, status, duration, request ID and timeout
+message. For an arbitrary file use severity, receipt time and the sanitized
+preview. Only show structured fields supported by evidence. A 504 by itself
+cannot establish a cause or a classified log error.
+
+### Several sources
+
+[View the four-source design at all three sizes](design/monitor-four-sources.png)
+
+~~~text
+tell-tail   60s                 10:42:43  ● LIVE
+  Source       Activity    Status           Last
+› api.log      182/s       3 errors           1s
+  ▆▄▄▃▄▄▆▇▅▄▃▃▄▆▄▄▂▃▄▆▆▄▅▄▅▆█!!!   7,240 records
+  worker.log   0/s         Quiet             47s
+  ▅█▂▄▃▆▃·······················      62 records
+  Codex        8 calls     1 failed           2s
+  ·▅···▅···▅··▅·····▅···▅··▅··!·       8 results
+  docs MCP     Ready       Recovered         12s
+  ···············!·····o··+·····        3 events
+──────────────── 2s per mark ───────────────────
+  10:42:42  GET /checkout  HTTP 504
+  3 timeouts  ·  7,240 records in 60s
+↑↓ Focus   Enter Inspect            Space Freeze
+~~~
+
+Rows 1–2 hold the clock and column labels. Rows 3–10 fit four two-line
+sources. Row 11 gives the scale, rows 12–13 show the focused observation
+and context, and row 14 holds the keys. Keep the dock anchored with two or
+three sources. For five or more, scroll only the source rows and indicate
+position. Retain the selected identity when sources arrive or the pane resizes.
+Removing the last peer expands the remaining source in place.
+
+## Add space in this order
+
+| Surface | One source | Several sources |
+| --- | --- | --- |
+| 48 × 14 | Full pane, strip, three previews | Four visible strips, two lines of focused evidence |
+| 80 × 24 | Taller, labeled rate history and more preview fields | Aligned strips beside the names, secondary context, larger bottom dock with three observations |
+| Wide browser | Give the focus the full width, including history and evidence | Graphite source rail on the left, expanded focus on the right. Keep every visible strip aligned in time |
+| 360 px browser or chat | Stack the same readout, keep actions visible | Compact rows above the focus. Inspect can replace the rows until Back. Keep the chat scope |
+
+Use nearby dimensions to absorb more context. A 79-column pane must remain
+usable. Below the minimum, preserve identity, state, activity and safe exit as
+space allows. Measure terminal display cells, elide long names unambiguously
+and reveal the complete safe label on inspection. Avoid horizontal scrolling
+in the actual monitor. Keep diagnostics, exact values, setup and saved evidence
+reachable from their relevant source or action.
+
+## Interaction contract
+
+| Intent | Terminal | Browser | Result |
+| --- | --- | --- | --- |
+| Move focus | ↑ / ↓ | Select a source | Move through sources, or through error previews for one file. Preserve live or frozen state |
+| Inspect | Enter | Inspect or select evidence | Pin the displayed data and open the chosen observation. Ingestion and alerts continue |
+| Review | ← / → | Prev / Next | Move within the retained evidence. Keep time, source and scope fixed |
+| Back | Esc | Back | Restore the frozen Watch position, including the selected item and scroll offset |
+| Freeze or resume | Space | Freeze / Go live | Freeze Watch or return explicitly to the latest complete view. Retain focus where possible |
+
+Watch and Inspect are the two depths. Live and frozen describe the data.
+Collection state is separate. A disconnected or ended source must remain
+apparent even while inspecting a frozen view. Preserve help, quit, interrupt,
+fatal filtering and longer review in context. When detail is unavailable or
+expired, name the missing evidence. Never silently select a newer example.
+
+## Reading the strips
+
+- Default to 60 seconds, oldest on the left, 30 marks of two seconds each.
+  Keep the same time range across sizes. The large log chart shows mean
+  records/s for each interval. The headline rate uses the last completed
+  second. Label the covered duration during warm-up. Leave unobserved time
+  blank or explicitly unknown. A dot means an observed interval with no input.
+- A bar shows activity within one source. `!` marks trouble, `+` marks a
+  confirmed recovery, and `o` identifies a different execution in the example.
+  If several events share a mark, preserve failure visibility and expose the
+  sequence in Inspect. A mark is an interval, never a count of errors.
+- Last is time since receipt. Use the local receipt clock for the strip and
+  label source timestamps separately. Quiet, waiting, paused, lost collection
+  and unknown coverage have different meanings. A gap cannot prove silence.
+- Errors include fatal records. Keep true window totals independent of retained
+  examples and identify omissions. Calls, process outcomes and MCP startups
+  keep their own units. A completed host call can report exit 1. Only matching
+  execution evidence can resolve a startup failure. Adjacent events alone
+  cannot prove causation.
+
+## Visual foundation
+
+Keep Tell-Tail's upright-hook cat-tail [mark](../web/logo.svg) and
+[favicon](../web/favicon.svg). The generic icon in the mockup is a placeholder.
+The terminal uses the lowercase wordmark. Mirror Ding's tokens locally in
+[dashboard CSS](../web/dashboard.css) and the [terminal theme](../src/tui/theme.rs).
+The values below specify the target roles, including changes to throughput.
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -26,71 +145,34 @@ The browser's color preference selects light or dark; changes apply immediately.
 | Text | `#222B25` | `#F0F1E9` |
 | Muted text | `#62695F` | `#ACB6AB` |
 | Border | `#D9DDD2` | `#3B473C` |
-| Brand, links, throughput, focus | `#246239` | `#7EE787` |
+| Brand, links, keyboard focus | `#246239` | `#7EE787` |
+| Confirmed recovery | `#246239` | `#A2E4A3` |
 | Active control surface | `#E3F3DF` | `#2A3C2C` |
-| Information and unknown | `#68538B` | `#C2ADDF` |
+| Activity strips, connection, information and unknown | `#68538B` | `#C2ADDF` |
 | Information surface and selection | `#ECE5F3` | `#332C40` |
 | Warning | `#80530F` | `#EBBC74` |
 | Warning surface | `#FBF1DD` | `#362D1E` |
 | Error and fatal | `#A33C33` | `#F0A398` |
 | Error surface | `#F9EAE7` | `#3D2826` |
 
-Keep bright original green in the logo. Use pine for readable green text and
-charts on light surfaces. Violet marks the live connection because connectivity
-does not imply healthy input. Warning and error ratios use their severity colors;
-error and fatal share coral and remain distinguished by text. Trace/debug and
-inactive or final states use neutral colors. Selection and keyboard focus remain
-visible in both schemes.
+Use graphite in the terminal and on the browser source rail (`#121713`).
+Pair the rail with an ivory canvas and white focus surface in the light browser.
+Preserve theme preferences and a readable dark browser. Use original green
+(`#7EE787`) with dark ink (`#17251C`) for primary actions. Use a neutral row
+fill with a focus edge or cursor. Green never implies general health. Distinguish
+error and fatal by text. Preserve explicit symbols, labels and keyboard focus
+with colors disabled, including `NO_COLOR` in the terminal.
 
-## Typography
+### Typography, controls and spacing
 
-The dashboard follows Ding Console's system sans-serif and monospace stacks,
-with a 14 px body at 1.6 line height, 29 px page headings (25 px on mobile),
-21 px section headings, and 14 px metric labels. Supporting text is 12 px and
-eyebrows are 11 px. Paths and log previews use the shared monospace stack;
-counters use tabular numerals. Metric values are 32 px (28 px on mobile), with
-600 weight for a clear hierarchy. Fonts remain local and work offline.
+Use local system sans-serif for the browser and system monospace for paths,
+times and evidence. Use tabular numerals, a 14 px body, 12–13 px supporting
+text and a prominent 22–28 px focus rate. The terminal follows the user's
+font and cell geometry. Provide legible plain-text fallbacks for symbols.
 
-## Controls
-
-Buttons use Ding's 6 px control radius, 13 px system text, quiet bordered
-surfaces, and 8 × 12 px padding, with a 40 px minimum height. Freeze/resume and
-fatal filtering retain pressed-state feedback; retry uses original Ding green
-with dark text as the recovery action. Hover, disabled, and keyboard focus
-states follow the same tokens. Native disclosures keep their keyboard behavior,
-with a green text action for exact chart values. Focus rings are 2 px with a
-3 px offset, including on the scrollable error list.
-
-## Spacing and panels
-
-Spacing follows Ding's 4 px grid, using 8/12/16/24/32 px steps. Source, metric,
-and detail panels share a flat bordered surface, 12 px corners, and 24 px inner
-padding (16 px on mobile). Major sections use 24 px gaps; metric cards use
-16 px gaps. Page gutters step from 32 to 24 to 16 px with the viewport.
-
-Table headings use muted uppercase labels on subtle surfaces, with consistent
-row padding and a quiet hover state. Panel headings wrap on narrow screens;
-source paths, counters, and log previews can wrap without widening the page.
-Diagnostics retain a native disclosure with a padded full-width header and
-an inset grid. The chart's geometry, animation, data flow, and every existing
-control remain unchanged.
-
-## Terminal palette
-
-`src/tui/theme.rs` mirrors Ding's dark colors: graphite canvas and panel surfaces,
-warm text, green throughput, violet information/unknown records, amber warnings,
-and coral errors/fatals. Trace and debug records use muted text. Severity names
-remain visible, including the distinction between error and fatal.
-
-In color mode, the terminal paints its own dark canvas so the palette is readable
-on light and dark terminal profiles. It respects `NO_COLOR` and uses the terminal's
-font and existing cell geometry; the alternate screen and terminal settings are
-restored on exit.
-
-The full header pairs a green `≡↶` curled-tail text approximation with a bold
-lowercase wordmark. The terminal uses text glyphs in place of the SVG mark. Rounded box-drawing borders, bold panel titles, and a subtle
-table heading provide hierarchy within the existing cell layout. Reading and
-following states are violet, waiting is amber, failures are coral, and frozen
-or final states are neutral. Compact views keep their seven-line summary and
-use the same wordmark and severity colors. All keyboard shortcuts, review
-limits, chart history, and refresh behavior are preserved.
+Use Ding's 4 px grid with 8/12/16/24/32 px steps, 6 px control corners and
+12 px outer panel corners. Keep a continuous working surface with quiet
+separators. Use a 2 px visible focus ring, a 3 px offset where space permits
+and generous touch targets. Provide keyboard access to the same evidence as
+pointer interaction. Respect reduced motion and keep essential values visible
+without hover. Do not announce every refresh to screen readers.
