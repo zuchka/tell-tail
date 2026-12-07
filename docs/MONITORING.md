@@ -43,6 +43,45 @@ terminal are available; redirected output normally becomes text. Use
 also works manually. A finite stdin stream leaves the web server showing final
 metrics until Ctrl+C. `--once --output web` is not supported.
 
+## One file or pipe at 48 × 14
+
+The small monitor is available in source builds. It fills panes at least
+48 columns wide and 14 rows high until the full dashboard fits at 60 × 18.
+In a split terminal, run `tell-tail app.log` and let the application write
+new lines. For a pipe, use `my-app 2>&1 | tell-tail`. Keep the producer running
+while you inspect. EOF closes the pane and prints the final report.
+
+**Watch** shows the last completed second in records/s. The total, average
+and error count cover the completed seconds shown below it, up to 60. A mark
+represents two seconds. A bar shows the mean rate for the observed part of
+that pair, a dot shows zero records, and a blank marks time before startup.
+`!` means at least one error or fatal. The right edge is the newest completed
+second. Changing `--window` changes the rolling statistics in Inspect and
+alerts independently of this strip.
+
+The bottom four rows show recent errors or, on a clean input, session counts
+and severity coverage. A preview labeled `new` arrived in the still-open
+second. One labeled `old` predates the strip. Neither counts toward the strip
+total. Times show when Tell-Tail received the line in UTC. If the system
+clock jumps, the previews switch to relative ages. **Quiet** appears after
+30 seconds without another complete record. A missing file or pending partial
+line takes precedence.
+
+| Key | What happens |
+| --- | --- |
+| ↑ / ↓, PgUp / PgDn, Home / End | Select a retained error live. Home follows the newest. An older choice stays selected until it expires. |
+| Enter | Pin the displayed frame and **Inspect** the selected error. With no error, open input diagnostics. |
+| ← / → in Inspect | Step to an older or newer retained error. ↑/↓ and page keys scroll the preview and diagnostics. |
+| Esc | Close help first, then return to the same frozen Watch position. |
+| Space | Freeze Watch or return live from either view. Ingestion and alerts keep running. |
+| `f`, `?`, `q` | Toggle fatal-only previews in Watch, open help, or quit. |
+
+Inspect includes the full safe input label, rolling window, session counts,
+severity breakdown, pending and skipped bytes, discarded partial lines and
+available backlog. A preview can end at the 512-byte capture limit. If the
+selected record leaves the 20-entry buffer, press Home in Watch to start
+following the newest again.
+
 ## Three different time scopes
 
 | Scope | What belongs to it | Duration |
@@ -100,8 +139,9 @@ describe a stream consisting entirely of errors.
 In the browser, expand **Understand parsing coverage** for the rolling breakdown
 and supported-format guidance. **Ingestion diagnostics** shows session totals,
 so its parse-failure count can remain nonzero after rolling failures expire.
-The full terminal puts rolling coverage in the Severity panel title; the compact
-view labels it explicitly. Press `?` for format guidance.
+The full terminal puts rolling coverage in the Severity panel title. Press
+`?` there for format guidance. The small monitor shows session coverage in
+the clean dock and both scopes in Inspect.
 
 ### Why a record is unknown
 
@@ -166,9 +206,9 @@ errors may instead reflect fewer informational records, so inspect the counts.
 
 In the browser, warnings use an amber dashed line and errors/fatals a coral solid
 line. **View exact severity values** lists their counts and elapsed intervals.
-In the terminal, `Warn/s` and `Err+fatal/s` identify the two sparklines; the title
-value is the latest completed second. Narrow terminals display only the newest
-history points that fit, and compact mode omits charts.
+The full terminal shows `Warn/s` and `Err+fatal/s` sparklines with the latest
+completed second in the title. The small monitor combines volume and error
+marks on one strip.
 
 ### Browser comparison: two adjacent 30-second intervals
 
@@ -217,7 +257,7 @@ similar at the record level. Inspect the input state and underlying process.
 | Action | Terminal | Browser |
 | --- | --- | --- |
 | Freeze/resume displayed metrics | Space | Freeze/Resume display button; Tab to it and press Space or Enter |
-| Review recent errors | Up/Down, Page Up/Page Down, Home/End; scrolling freezes the snapshot | Freeze, then scroll the preview list |
+| Review recent errors | Up/Down, Page Up/Page Down, Home/End. Selection stays live in the small monitor. Scrolling freezes the full dashboard. | Freeze, then scroll the preview list |
 | Show only fatal previews | `f` | Fatal only button |
 | Show/hide terminal help | `?`; Escape closes help | Parsing and diagnostic disclosures provide help |
 | Stop monitoring | `q` or Ctrl+C | Ctrl+C in the launching terminal; closing a tab leaves monitoring running |
@@ -229,10 +269,9 @@ They are neither all historical errors nor a ranking of recurring errors. The
 fatal-only filter applies only to that retained sample. Shortened previews are
 marked; long terminal lines may also be clipped to fit the display width.
 
-The full terminal layout starts at 60 columns by 18 rows; previews appear at
-60 by 20 or larger. More space reveals more previews and footer text. Below the
-full-layout size, compact mode shows a subset of metrics, with text clipped to
-the available geometry. A 100 by 26 terminal is a useful starting size.
+The full dashboard starts at 60 × 18 and shows previews from 60 × 20.
+The small monitor has its own dock from 48 × 14. Below that minimum the
+summary may clip. Resize back to continue an open inspection.
 
 The browser keeps connection and failure banners live even while its metrics are
 frozen. If EOF occurs while frozen, resume to see final metrics. The terminal

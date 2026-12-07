@@ -57,11 +57,16 @@ open in the browser until Ctrl+C:
 printf 'INFO ready\nWARN upstream slow\nERROR upstream timeout\n' | tell-tail --output web --open
 ```
 
-Press `q` to quit the terminal dashboard, space to freeze its display while
-counting continues, and `?` for help. Arrow keys and Page Up/Down freeze and
-scroll recent errors; `f` toggles fatal-only review. At 60 × 20 or larger, the
-terminal shows up to 20 error/fatal previews, each capped at 512 bytes and kept
-only in memory. Long previews are marked with an ellipsis. Previews are omitted
+**In a 48 × 14 terminal (source build)**, watch the last minute and up to three
+error previews together. Use ↑/↓ to select an error while the stream stays
+live. Enter pins the displayed record or opens input diagnostics on a clean
+stream. Esc returns to the frozen view and Space catches up. See the
+[small terminal guide](docs/MONITORING.md#one-file-or-pipe-at-48--14).
+
+Press `q` to quit, Space to freeze or resume, `f` to filter for fatals and `?`
+for help. On the full dashboard, scrolling freezes the display. Counting and
+alerts continue. Tell-Tail retains up to 20 error/fatal previews, each capped
+at 512 bytes in memory. An ellipsis marks clipped text. Previews are omitted
 from CLI JSON, text, Prometheus, and webhook payloads.
 
 [GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0)
@@ -170,7 +175,7 @@ uses the normal ingestion path and does not read stdin or create log files.
 It now mixes text (including Python prefixes and ANSI colors), JSON, logfmt, and
 syslog. During the warning/error phases, deliberate numeric and conflicting-field
 examples show why some records stay unknown. Expand **Understand parsing coverage**
-in the browser or press `?` in the terminal to see parser evidence and flag hints.
+in the browser or press `?` in the full terminal dashboard for parser evidence and flag hints.
 To try a numeric convention without preparing input, add `--profile pino`:
 
 ```sh
@@ -230,7 +235,7 @@ tell-tail saved-cri.log --envelope cri --profile pino --from start
 Other JSON profiles are `python` (numeric `levelno`), `otel` (one JSON LogRecord),
 and `serilog` (compact JSON). Numeric conventions are not guessed. Explicit
 selectors override automatic field selection; conflicting automatic candidates
-remain unknown. Browser hints and terminal `?` help explain recognized rule counts
+remain unknown. Browser hints and full dashboard `?` help explain recognized rule counts
 and corrective flags. See the [format reference](docs/LOG-FORMATS.md) for exact
 mappings, examples, compatibility changes, container limits, and troubleshooting.
 
@@ -267,7 +272,8 @@ mappings, examples, compatibility changes, container limits, and troubleshooting
 terminal are available and `TERM` is usable. Finite file scans default to plain
 text. Force the dashboard with `--output tui`; piped logs still use a separate
 terminal descriptor for keyboard input. Dashboard completion restores the screen
-and prints a final text report. Small terminals show a compact view.
+and prints a final text report. Below 48 columns or 14 rows, the terminal
+shows a short summary and a resize hint as space permits.
 
 Text and JSON default to one snapshot per second (`--interval-ms 1000`) plus a
 final report. JSON has `schema_version: 2`; ratios are fractions between zero and
@@ -507,7 +513,7 @@ records with a recognized severity divided by all records. This is a measured
 coverage fraction, not confidence in application health. An empty window shows
 no percentage. The web dashboard breaks unknown records down into malformed,
 oversized, and records without a recognized severity, with parsing guidance;
-press `?` in the terminal for the supported prefix/field conventions.
+press `?` in the full terminal dashboard for the supported prefix/field conventions.
 
 Throughput, warning, and error-plus-fatal histories show the last 60 completed
 seconds of processing time. Severity charts share a count scale, so a change in

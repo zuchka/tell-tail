@@ -142,9 +142,9 @@ replaying an old file measures present scan throughput. See the
 [migration notes](../CHANGELOG.md), [output isolation contract](OUTPUT.md), and
 [validation commands](TESTING-0.2.md).
 
-The compact dashboard shows unknown and parse-failure counts when at least
-20 columns and 8 rows are available. Full layout requires 60 × 18, and recent
-error previews require 60 × 20. Longer activity/help text can be clipped at small
-sizes; enlarge the terminal for a complete view. Smaller terminals remain usable
-for quitting, but cannot display all diagnostics. See the
+In source builds, the 48 × 14 monitor shows recent errors in a bottom dock.
+Press Enter for unknown and parse-failure counts, skipped bytes and other
+input diagnostics. Below that minimum the summary can clip, but `q` still
+works. The full dashboard starts at 60 × 18 and shows previews at 60 × 20.
+See the
 [controls and display guide](MONITORING.md#reviewing-and-controlling-the-display).
