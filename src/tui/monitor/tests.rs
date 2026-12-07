@@ -108,3 +108,63 @@ fn fit_paths_graphemes_and_large_values_without_wrapping() {
     assert!(other[3].ends_with("/s"));
     assert!(other[5].contains("!!!"));
 }
+
+#[test]
+fn inspect_shows_safe_scrollable_context_even_without_errors() {
+    let mut engine = Engine::new(&Args::parse_from([
+        "tell-tail",
+        "--output=tui",
+        "--window=7",
+    ]));
+    engine.feed(b"INFO active\nunfinished", Duration::ZERO);
+    let mut s = engine.snapshot(Duration::from_secs(1), State::Following, Some(23));
+    s.source = "/one/very/long/path/with/control/\x1b[31m-red/東京/api.log".into();
+    let review = Review::default();
+    let body = |s: &Snapshot| {
+        detail_lines(s, &review, 0, 48)
+            .into_iter()
+            .map(|l| {
+                assert!(l.width() <= 46);
+                l.to_string().trim_start().to_owned()
+            })
+            .collect::<String>()
+    };
+    let text = body(&s);
+    for expected in [
+        "Window 7s",
+        "100.00% recognized",
+        "Pending 10 B",
+        "Backlog 23 B",
+        "東京/api.log",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains('\x1b'));
+    engine.discard_partial();
+    engine.feed(
+        format!("FATAL {}\n", "界".repeat(200)).as_bytes(),
+        Duration::from_secs(2),
+    );
+    let s = engine.snapshot(Duration::from_secs(3), State::Reading, None);
+    let text = body(&s);
+    assert!(text.contains("FATAL #2"));
+    assert!(text.contains("Preview truncated"));
+    assert!(text.contains(&"界".repeat(150)));
+    assert!(text.contains("skipped 10 B"));
+    assert!(text.contains("discarded partials 1"));
+}
+
+#[test]
+fn retain_only_twenty_examples_without_hiding_the_true_count() {
+    let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
+    engine.feed(&b"ERROR failed\n".repeat(25), Duration::ZERO);
+    let s = engine.snapshot(Duration::from_secs(2), State::Reading, None);
+    let mut review = Review::default();
+    let p = rows(&s, 48, 14, &review);
+    assert!(p[8].contains("25 errors in 2s · 20 retained"));
+    assert!(p[8].ends_with("1/20"));
+    review.fatal_only = true;
+    let p = rows(&s, 48, 14, &review);
+    assert!(p[2].contains("25 errors"));
+    assert!(p[8].contains("No retained fatals"));
+}

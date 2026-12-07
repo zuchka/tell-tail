@@ -27,6 +27,14 @@ pub(super) struct Review {
     pub expired: bool,
     pub live_state: Option<State>,
     pub relative_time: bool,
+    pub inspect: Option<Inspect>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Inspect {
+    // The cursor is positional only inside the immutable pinned publication.
+    pub index: usize,
+    pub scroll: usize,
 }
 
 impl Navigation {
@@ -54,14 +62,31 @@ impl Navigation {
     pub fn key(&mut self, code: KeyCode, current: PublishedSnapshot, area: Rect) {
         match code {
             KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Esc => self.help = false,
+            KeyCode::Esc if self.help => self.help = false,
+            KeyCode::Esc => self.review.inspect = None,
             KeyCode::Char(' ') => {
                 self.help = false;
+                self.review.inspect = None;
                 if self.frozen.take().is_none() {
                     self.frozen = Some(current);
                 }
             }
             _ if self.help => (),
+            _ if self.review.inspect.is_some() => {
+                if area.width >= 48
+                    && area.height >= 14
+                    && let Some(pin) = &self.frozen
+                {
+                    self.review.detail_key(code, &pin.snapshot, area);
+                }
+            }
+            KeyCode::Enter if monitor::fits(area) => {
+                self.frozen.get_or_insert(current);
+                self.review.inspect = Some(Inspect {
+                    index: self.review.offset,
+                    scroll: 0,
+                });
+            }
             KeyCode::Char('f') => {
                 self.review.fatal_only = !self.review.fatal_only;
                 self.review.follow();
@@ -86,6 +111,38 @@ impl Navigation {
 }
 
 impl Review {
+    fn detail_key(&mut self, key: KeyCode, s: &Snapshot, area: Rect) {
+        let Some(mut detail) = self.inspect else {
+            return;
+        };
+        let page = usize::from(area.height) - 5;
+        if matches!(key, KeyCode::Left | KeyCode::Right) && !self.expired {
+            let last = self.entries(s).len().saturating_sub(1);
+            detail.index = if key == KeyCode::Left {
+                (detail.index + 1).min(last)
+            } else {
+                detail.index.saturating_sub(1)
+            };
+            detail.scroll = 0;
+        } else {
+            let max = monitor::detail_lines(s, self, detail.index, area.width)
+                .len()
+                .saturating_sub(page);
+            let pos = detail.scroll.min(max);
+            detail.scroll = match key {
+                KeyCode::Up => pos.saturating_sub(1),
+                KeyCode::Down => pos + 1,
+                KeyCode::PageUp => pos.saturating_sub(page),
+                KeyCode::PageDown => pos + page,
+                KeyCode::Home => 0,
+                KeyCode::End => max,
+                _ => pos,
+            }
+            .min(max);
+        }
+        self.inspect = Some(detail);
+    }
+
     pub fn entries<'a>(&self, s: &'a Snapshot) -> Vec<&'a RecentError> {
         s.recent_errors
             .iter()
@@ -185,5 +242,53 @@ mod tests {
         nav.key(KeyCode::Char('f'), later.clone(), SMALL);
         assert!(nav.review.entries(&later.snapshot).is_empty());
         assert!(nav.frozen.is_none());
+    }
+
+    #[test]
+    fn inspect_pins_the_displayed_generation_and_back_restores_watch() {
+        let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
+        let first = publish(&mut engine, 1, b"ERROR first\nFATAL second\nERROR third\n");
+        let later = publish(&mut engine, 2, b"ERROR fourth\n");
+        for manual_freeze in [false, true] {
+            let mut nav = Navigation::default();
+            nav.key(KeyCode::Down, first.clone(), SMALL);
+            if manual_freeze {
+                nav.key(KeyCode::Char(' '), first.clone(), SMALL);
+            }
+            let at_enter = if manual_freeze { &later } else { &first };
+            nav.key(KeyCode::Enter, at_enter.clone(), SMALL);
+            nav.refresh(&later);
+            assert_eq!(nav.frozen.as_ref().unwrap().generation, 1);
+            assert_eq!(nav.review.inspect.unwrap().index, 1);
+            nav.key(KeyCode::Left, later.clone(), SMALL);
+            assert_eq!(nav.review.inspect.unwrap().index, 2);
+            nav.key(KeyCode::End, later.clone(), SMALL);
+            assert!(nav.review.inspect.unwrap().scroll > 0);
+            nav.key(KeyCode::Char('?'), later.clone(), SMALL);
+            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            assert!(!nav.help);
+            assert!(nav.review.inspect.is_some());
+            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            assert!(nav.review.inspect.is_none());
+            assert_eq!(nav.review.offset, 1);
+            assert_eq!(nav.displayed(&later).totals.records, 3);
+            nav.key(KeyCode::Char(' '), later.clone(), SMALL);
+            nav.refresh(&later);
+            assert_eq!(nav.review.offset, 2);
+            assert_eq!(nav.displayed(&later).totals.records, 4);
+        }
+    }
+
+    #[test]
+    fn clock_jump_falls_back_to_elapsed_time_without_reassigning_events() {
+        let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
+        let mut nav = Navigation::default();
+        let first = publish(&mut engine, 1, b"ERROR first\n");
+        nav.refresh(&first);
+        let mut later = publish(&mut engine, 3, b"");
+        later.snapshot.observed_at_unix_seconds += 3600.0;
+        nav.refresh(&later);
+        let lines = monitor::detail_lines(&later.snapshot, &nav.review, 0, 48);
+        assert!(lines[0].to_string().contains("Received 2.0s ago"));
     }
 }

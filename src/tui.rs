@@ -176,8 +176,8 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
         Block::default().style(Style::default().fg(theme::TEXT).bg(theme::CANVAS)),
         area,
     );
-    if monitor::fits(area) {
-        monitor::watch(frame, s, frozen, review);
+    if monitor::fits(area) || (review.inspect.is_some() && area.width >= 48 && area.height >= 14) {
+        monitor::draw(frame, s, frozen, help, review);
         return;
     }
     if area.width < 60 || area.height < 18 {

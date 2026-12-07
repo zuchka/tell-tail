@@ -15,8 +15,10 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+mod inspect;
 #[cfg(test)]
 mod tests;
+pub(super) use inspect::detail_lines;
 
 pub(super) fn fits(area: Rect) -> bool {
     area.width >= 48 && area.height >= 14 && (area.width < 60 || area.height < 18)
@@ -355,7 +357,7 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-pub(super) fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
+fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
     let area = frame.area();
     let width = usize::from(area.width);
     let v = LogView::new(s);
@@ -390,6 +392,16 @@ pub(super) fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Revi
         .buffer_mut()
         .set_style(dock_area, Style::default().bg(theme::SURFACE));
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+pub(super) fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review: &Review) {
+    if help {
+        inspect::help(frame, s, frozen, review);
+    } else if let Some(detail) = review.inspect {
+        inspect::draw(frame, s, review, detail);
+    } else {
+        watch(frame, s, frozen, review);
+    }
     if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
         for cell in &mut frame.buffer_mut().content {
             cell.fg = Color::Reset;
