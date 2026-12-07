@@ -116,6 +116,15 @@ async function inspection() {
     await p.getByText('Why did cargo test exit early?', { exact: true }).waitFor();
     await p.locator('.turn-panel').getByText('Failure output').first().click();
     await shot('turn', '.turn-panel');
+    await p.keyboard.press('Escape');
+    const received = '.source-section:has(h3:text-is("Tool telemetry"))';
+    await p.waitForFunction(async () => (await (await fetch('/api/activity/sources')).json()).sources.trace.status === 'receiving');
+    await p.reload();
+    await p.locator('[data-view="sources"]').click();
+    await p.locator(received).getByText('Receiving telemetry', { exact: true }).waitFor();
+    cli('doctor', '--json', '--web-port', new URL(server.url).port, '--trace-port', new URL(endpoint).port,
+      '--require', 'receiver', '--require', 'tool-results');
+    await shot('receiving', received);
   }, 1260, 1230);
 }
 
@@ -140,9 +149,7 @@ async function mcp() {
 
 async function investigations() {
   const fn = join(home, 'calls.ndjson');
-  const rows = (await fixture('tool-trace/reliability.ndjson')).trim().split('\n').map(r => JSON.parse(r));
-  for (const row of rows) if (row.timestamp_ms) row.timestamp_ms += Date.UTC(2026, 10, 19, 12);
-  await writeFile(fn, rows.map(r => JSON.stringify(r)).join('\n'));
+  await writeFile(fn, await fixture('tool-trace/reliability.ndjson'));
   const file = join(home, 'incident.json');
   await capture(await monitorDesktop(['--trace-replay', fn]), all, async (p, shot) => {
     await p.locator('[data-metric=p95]').waitFor();
