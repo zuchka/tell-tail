@@ -1,4 +1,6 @@
 mod monitor;
+mod navigation;
+use navigation::{Navigation, Review};
 mod theme;
 
 use crate::{
@@ -87,22 +89,22 @@ pub fn run(
         Clear(ClearType::All),
         MoveTo(0, 0)
     )?;
-    let mut frozen: Option<Snapshot> = None;
-    let mut help = false;
-    let mut review = Review::default();
+    let reader = running.snapshot_reader();
+    let mut nav = Navigation::default();
     loop {
-        let current = running.snapshot();
-        terminal.draw(|frame| {
+        let current = reader.latest();
+        nav.refresh(&current);
+        let rendered = terminal.draw(|frame| {
             draw_review(
                 frame,
-                frozen.as_ref().unwrap_or(&current),
-                frozen.is_some(),
-                help,
-                &review,
+                nav.displayed(&current),
+                nav.frozen.is_some(),
+                nav.help,
+                &nav.review,
             )
         })?;
-        if current.state.is_final() {
-            return Ok(current);
+        if current.snapshot.state.is_final() {
+            return Ok(current.snapshot);
         }
         if running.is_finished() {
             running.join()?;
@@ -119,60 +121,9 @@ pub fn run(
                 KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     stop.store(signal_hook::consts::SIGINT as usize, Ordering::Relaxed)
                 }
-                KeyCode::Char(' ') => {
-                    review.offset = 0;
-                    frozen = if frozen.is_some() {
-                        None
-                    } else {
-                        Some(current)
-                    }
-                }
-                KeyCode::Char('?') => help = !help,
-                KeyCode::Esc => help = false,
-                KeyCode::Char('f') => {
-                    review.fatal_only = !review.fatal_only;
-                    review.offset = 0;
-                }
-                KeyCode::Up
-                | KeyCode::Down
-                | KeyCode::PageUp
-                | KeyCode::PageDown
-                | KeyCode::Home
-                | KeyCode::End => {
-                    let snapshot = frozen.get_or_insert(current);
-                    review.scroll(key.code, snapshot);
-                }
-                _ => (),
+                code => nav.key(code, current, rendered.area),
             }
         }
-    }
-}
-
-#[derive(Default)]
-struct Review {
-    fatal_only: bool,
-    offset: usize,
-}
-
-impl Review {
-    fn entries<'a>(&self, s: &'a Snapshot) -> Vec<&'a crate::recent::RecentError> {
-        s.recent_errors
-            .iter()
-            .filter(|e| !self.fatal_only || e.level == Level::Fatal)
-            .collect()
-    }
-
-    fn scroll(&mut self, key: KeyCode, s: &Snapshot) {
-        self.offset = match key {
-            KeyCode::Down => self.offset.saturating_add(1),
-            KeyCode::PageDown => self.offset.saturating_add(5),
-            KeyCode::Up => self.offset.saturating_sub(1),
-            KeyCode::PageUp => self.offset.saturating_sub(5),
-            KeyCode::End => usize::MAX,
-            KeyCode::Home => 0,
-            _ => self.offset,
-        }
-        .min(self.entries(s).len().saturating_sub(1));
     }
 }
 
@@ -488,7 +439,9 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
             ])
         })
         .collect();
-    if entries.is_empty() {
+    if review.expired {
+        lines = vec![Line::raw("Selection expired · Home for latest")];
+    } else if entries.is_empty() {
         lines.push(Line::styled(
             if s.totals.records == 0 {
                 waiting_hint(s)

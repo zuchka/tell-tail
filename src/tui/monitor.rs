@@ -68,11 +68,16 @@ fn clock(seconds: f64) -> String {
     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
 }
 
-fn receipt(s: &Snapshot, entry: &RecentError) -> String {
-    clock(s.observed_at_unix_seconds - (s.elapsed_seconds - entry.elapsed_seconds))
+fn receipt(s: &Snapshot, entry: &RecentError, review: &Review) -> String {
+    let age = s.elapsed_seconds - entry.elapsed_seconds;
+    if review.relative_time {
+        format!("{:>7}s", age as u64)
+    } else {
+        clock(s.observed_at_unix_seconds - age)
+    }
 }
 
-fn header(width: usize, s: &Snapshot, frozen: bool) -> Line<'static> {
+fn header(width: usize, s: &Snapshot, frozen: bool, review: &Review) -> Line<'static> {
     let state = if frozen {
         dim("Ⅱ FROZEN")
     } else if s.state.is_final() {
@@ -91,7 +96,10 @@ fn header(width: usize, s: &Snapshot, frozen: bool) -> Line<'static> {
             dim("   60s"),
         ]),
         Line::from(vec![
-            dim(format!("{}  ", clock(s.observed_at_unix_seconds))),
+            match review.live_state {
+                Some(state) => Span::styled(format!("Now {state:?}  "), theme::state(state)),
+                None => dim(format!("{}  ", clock(s.observed_at_unix_seconds))),
+            },
             state,
         ]),
     )
@@ -232,7 +240,13 @@ fn strip(v: &LogView<'_>) -> Line<'static> {
     line
 }
 
-fn preview(v: &LogView<'_>, entry: &RecentError, width: usize, selected: bool) -> Line<'static> {
+fn preview(
+    v: &LogView<'_>,
+    entry: &RecentError,
+    width: usize,
+    selected: bool,
+    review: &Review,
+) -> Line<'static> {
     let tag = match v.period(entry.elapsed_seconds) {
         Period::Open => "new",
         Period::Older => "old",
@@ -246,7 +260,7 @@ fn preview(v: &LogView<'_>, entry: &RecentError, width: usize, selected: bool) -
         .unwrap_or(&entry.preview);
     let mut line = Line::from(vec![
         Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
-        dim(receipt(v.snapshot, entry)),
+        dim(receipt(v.snapshot, entry, review)),
         dim(format!(" {tag} ")),
         Span::styled(format!("{level} "), theme::INCIDENT),
     ]);
@@ -265,7 +279,13 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
     let s = v.snapshot;
     let entries = review.entries(s);
     let mut lines = Vec::with_capacity(4);
-    if entries.is_empty() {
+    if review.expired {
+        lines.push(Line::from(bold("  Selection expired · Home for latest")));
+        lines.push(Line::from(dim(format!(
+            "  {} previews retained",
+            entries.len()
+        ))));
+    } else if entries.is_empty() {
         let message = if s.totals.records == 0 {
             match s.state {
                 State::Following if s.pending_bytes == 0 => {
@@ -328,7 +348,7 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
             Line::from(dim(pos)),
         ));
         for (index, entry) in entries.iter().enumerate().skip(start).take(3) {
-            lines.push(preview(v, entry, width, index == selected));
+            lines.push(preview(v, entry, width, index == selected, review));
         }
     }
     lines.resize(4, Line::default());
@@ -339,7 +359,7 @@ pub(super) fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Revi
     let area = frame.area();
     let width = usize::from(area.width);
     let v = LogView::new(s);
-    let mut lines = vec![header(width, s, frozen)];
+    let mut lines = vec![header(width, s, frozen, review)];
     lines.extend(readings(&v, width));
     lines.push(rule(width));
     lines.push(strip(&v));
