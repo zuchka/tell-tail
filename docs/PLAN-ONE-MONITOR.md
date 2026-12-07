@@ -2,7 +2,7 @@
 
 Product direction selected December 7, 2026 · Baseline 0.6.0
 
-**Decision — Plan A, the live monitor you leave beside your code.** The layout and implementation sequence remain proposals. Plans B and C are retained as alternatives we considered.
+**Decision — Plan A, the live monitor you leave beside your code.** The approved design combines time strips with a bottom dock in the terminal and split focus in the browser. The [design contract](DESIGN.md) governs future work. This is the target for the migration from 0.6.0. Plans B and C record the alternatives we considered.
 
 > Tell-Tail turns logs and tool activity into a live readout in your terminal or browser. See what’s busy, what’s gone quiet and what failed.
 
@@ -24,11 +24,11 @@ We chose a single home organized by source. Shipping all three as modes would re
 
 **Start.** Open one file. Its name, recent rate, errors, last input and recent error previews fill the available space. Add a worker or an agent and the same measurements become compact rows. Select one row for detail in place. A row keeps its position as the numbers change.
 
-**First build.** Put the existing log snapshot and agent observations behind a shared read-only view. Implement the smallest terminal layout first, then a wider browser layout. Use one file, one agent and one mixed example. Keep detailed charts a selection away. Remove the workspace switch from the proposed home.
+**First build.** Make one real file or pipe useful in 48 × 14. Prove the same dock with several inputs before expanding to 80 × 24 and the browser. Keep the small time strips visible in Watch. Reach deeper evidence through Inspect.
 
 **Trade.** Even a healthy stream is useful. The hard part is giving different kinds of activity comparable space without combining unlike measurements. If the row labels and units do not make sense without a legend, simplify again.
 
-**Choose A if** developers should leave Tell-Tail open while working, including on days when they never use an agent. This is my recommendation.
+**Why A won.** Developers can leave Tell-Tail open while working, including on days when they never use an agent.
 
 ### B. Live tail — organize by what just happened
 
@@ -59,23 +59,11 @@ We chose a single home organized by source. Shipping all three as modes would re
 ### One screen, two depths
 
 1. **Watch.** Show the selected input or a stable list of active inputs. Give each the most useful measurement, recent trouble and age. Keep one time window visible. A single input opens expanded. Hide irrelevant categories and empty setup panels.
-2. **Inspect.** Selecting an input or a problem freezes that view while collection continues. On a wide screen use the space beside the list. In a narrow browser, side panel or terminal, replace the list until Back. Preserve the row, time range and position. Return to live explicitly. If evidence expired, say so.
+2. **Inspect.** Moving focus in Watch updates the dock or detail and keeps the current live or frozen state. Opening evidence freezes that view while collection continues. Back restores the frozen row, time range and position. Return to live explicitly. If evidence expired, say so.
 
-The always-visible information should fit in a **48-column by 14-row** terminal and a **360-pixel** browser. At **80 × 24**, show additional rates and recent evidence. Spend extra browser width on history and detail. Keep the same order, terms, units, selection and back behavior throughout. These are proposed design targets.
+One input occupies the entire pane. With several inputs, keep the rows in place and update only the selected evidence. Use a fixed bottom dock at **48 × 14** and **80 × 24**. The wider terminal adds history detail and evidence columns. A wide browser places the list beside the focus. Stack them at **360 px**. See the [visual foundation](DESIGN.md) for the reference layouts and the meaning of each mark.
 
-~~~text
-tell-tail     last 60s            live
-
-Source       Activity     Trouble       Last
-api.log      182/s        3 errors        1s
-worker.log   0/s          quiet          47s
-Codex        8 calls      1 failed        2s
-docs MCP     ready        recovered      12s
-
-Enter inspect    Space freeze    s sources
-~~~
-
-In this example the worker has been quiet for 47 seconds. The last column measures age since receipt. Log rates use the most recent completed second. Trouble counts cover the labeled minute. “Quiet” describes the input, so it must never hide errors still in the window. “Recovered” means the selected failure has a matching ready event. Neither label predicts the next request.
+The last column measures age since receipt. Log rates use the most recent completed second. Trouble counts cover the labeled minute. “Quiet” describes the input, so it must never hide errors still in the window. “Recovered” means the selected failure has a matching ready event. Neither label predicts the next request.
 
 | Input | At a glance | On inspection |
 | --- | --- | --- |
@@ -112,21 +100,13 @@ Open a single API log. Watch the rate change and inspect an error. Add the agent
 
 Use the first ten seconds of that story on the homepage, in the README, in terminal help and in the browser demo. The first useful moment must work with no model account, tracing setup or stored history. Use synthetic data and label it. Only show a capture path when the user chooses that source.
 
-## How to get there without another rewrite
-
-| Step | Smallest useful change | Test before expanding |
-| --- | --- | --- |
-| 1. Test the layout | Compare several layouts for the same monitor with a quiet minute, burst, tool failure and recovery. No new ingestion. | People can explain the job, find the affected input and see what remains unknown. |
-| 2. Prove the smallest pane | Render one real file or pipe in the proposed terminal layout from [existing snapshots](SNAPSHOTS.md). Keep the old renderer available during evaluation. | At 48 × 14, find rate, errors and age, inspect a preview and return. Preserve EOF, rotation, resizing, terminal cleanup and pipe behavior. |
-| 3. Share the measurements | Define one bounded Rust view of source identity, interval, unit, age, collection state and detail references. Adapt log snapshots and [Activity evidence](DESKTOP-ACTIVITY.md) separately. | Give both renderers identical frozen fixtures. Compare displayed values, missing states and targets. Keep independent source revisions and clocks visible. |
-| 4. Prove the mixed case | Use the [existing application followers](LOG-SOURCES.md) in one managed collector. Add the browser home and a read-only terminal attachment. | One follower per input. A log burst cannot hide a failed server. A duplicate result counts once. A different execution’s ready event leaves the original problem open. |
-| 5. Consolidate entry points | Carry scope through the plugin, legacy links and offline viewer. Replace the switch once the same tasks are reachable. Align the demo, help and docs. | Existing bookmarks, scripts and privacy defaults survive. A file-only user never encounters agent onboarding. A chat stays scoped until explicitly widened. |
+## Migration principles
 
 Keep the detailed parsers, follower logic, evidence stores and automation contracts. A shared view can read from several stores. Do not copy raw application lines into saved agent history or force every event through a new universal event database.
 
 ### Layout test
 
-Give the candidate monitor layouts in rotating order to six developers, including people who rarely use an agent. Use the same data and no feature tour. Ask them to describe the product after ten seconds. Then ask them to find a quiet worker, locate a failed call, judge whether a server recovered, and return to live while new data arrives. Repeat on the other surface. Watch where they look first.
+Give the approved monitor to six developers, including people who rarely use an agent. Start with one file in 48 × 14 and no feature tour. Ask them to describe the product after ten seconds. Add three sources. Ask them to find a quiet worker, locate a failed call, judge whether a server recovered, and return to live while new data arrives. Repeat in the larger terminal and the browser. Watch where they look first.
 
 The proposed bar is five of six describing a live monitor in their own words and finding the affected input in 30 seconds on both surfaces. Treat confusion between silence and failure, or timing and causation, as a design defect. Ask which layout they would voluntarily keep open during an ordinary hour of work.
 
