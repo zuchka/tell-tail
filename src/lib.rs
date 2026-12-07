@@ -30,6 +30,11 @@ pub mod web;
 
 pub mod prometheus;
 
+#[cfg(test)]
+mod monitor {
+    pub(crate) mod log;
+}
+
 pub mod tui;
 
 pub mod writer;
