@@ -66,6 +66,9 @@ impl Navigation {
             KeyCode::Esc => self.review.inspect = None,
             KeyCode::Char(' ') => {
                 self.help = false;
+                if area.width >= 60 && area.height >= 18 && self.review.inspect.is_none() {
+                    self.review.follow();
+                }
                 self.review.inspect = None;
                 if self.frozen.take().is_none() {
                     self.frozen = Some(current);
@@ -242,6 +245,20 @@ mod tests {
         nav.key(KeyCode::Char('f'), later.clone(), SMALL);
         assert!(nav.review.entries(&later.snapshot).is_empty());
         assert!(nav.frozen.is_none());
+    }
+
+    #[test]
+    fn large_dashboard_scroll_still_freezes_and_resume_returns_to_latest() {
+        let large = Rect::new(0, 0, 80, 24);
+        let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
+        let current = publish(&mut engine, 1, b"ERROR one\nERROR two\n");
+        let mut nav = Navigation::default();
+        nav.key(KeyCode::Down, current.clone(), large);
+        assert!(nav.frozen.is_some());
+        assert_eq!(nav.review.offset, 1);
+        nav.key(KeyCode::Char(' '), current, large);
+        assert!(nav.frozen.is_none());
+        assert_eq!(nav.review.offset, 0);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 mod monitor;
 mod navigation;
-use navigation::{Navigation, Review};
 mod theme;
 
 use crate::{
@@ -12,6 +11,7 @@ use crossterm::{
     execute,
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
+use navigation::{Navigation, Review};
 use ratatui::{
     Frame, Terminal,
     backend::CrosstermBackend,
