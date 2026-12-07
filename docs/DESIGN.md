@@ -3,7 +3,8 @@
 **Approved December 7, 2026.** [One Tell-Tail](PLAN-ONE-MONITOR.md) defines the
 job. Leave the local monitor beside your code, glance at what is moving, and
 inspect what needs attention. This document defines the target. The
-[workspace guide](WORKSPACES.md) describes the 0.6.0 interface.
+[workspace guide](WORKSPACES.md) describes the 0.6.0 interface. The
+[implementation plan](PLAN-MONITOR-IMPLEMENTATION.md) maps the steps between them.
 
 ## Start at 48 × 14
 

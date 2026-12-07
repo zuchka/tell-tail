@@ -55,6 +55,11 @@ tool and MCP evidence. Its retention limits apply across collector restarts.
 
 ## Plans and historical evidence
 
+The [one-monitor decision](PLAN-ONE-MONITOR.md), [approved layouts](DESIGN.md)
+and [implementation plan](PLAN-MONITOR-IMPLEMENTATION.md) describe the next
+interface. Work starts with a single file or pipe in a 48 × 14 terminal.
+The guides above describe the existing workspaces.
+
 The [agento11y release comparison](AGENTO11Y-COMPARISON-2026-12-04.md) records the
 tested versions and findings that informed the [five reliability milestones](PLAN-RELIABILITY-ANALYTICS.md).
 

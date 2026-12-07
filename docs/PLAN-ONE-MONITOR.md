@@ -102,6 +102,8 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 
 ## Migration principles
 
+Follow the [implementation plan](PLAN-MONITOR-IMPLEMENTATION.md) from one real file in 48 × 14 through mixed inputs, 80 × 24, browser parity and entry-point migration. Its engineering proposals can evolve as the implementation uncovers constraints.
+
 Keep the detailed parsers, follower logic, evidence stores and automation contracts. A shared view can read from several stores. Do not copy raw application lines into saved agent history or force every event through a new universal event database.
 
 ### Layout test

@@ -2,7 +2,7 @@
 
 ## Product direction — one live monitor
 
-Tell-Tail is the local monitor you leave beside your code. It measures output as it flows past so you can see what is busy, what has gone quiet and what failed. [One Tell-Tail](docs/PLAN-ONE-MONITOR.md) records the decision. Follow the [design contract](docs/DESIGN.md) for the approved layout.
+Tell-Tail is the local monitor you leave beside your code. It measures output as it flows past so you can see what is busy, what has gone quiet and what failed. [One Tell-Tail](docs/PLAN-ONE-MONITOR.md) records the decision. Follow the [design contract](docs/DESIGN.md) and [terminal-first implementation plan](docs/PLAN-MONITOR-IMPLEMENTATION.md).
 
 - Start with **48 × 14, one real file or stdin**. Prove multiple sources at that size, then 80 × 24, then the browser including a 360 px panel. Test both one file and four mixed sources at each size.
 - Use **time strips and a fixed bottom dock in the terminal**. Give the browser **split focus** with a source rail on the left and evidence on the right. Omit the rail for one input. Stack the list above the focus at narrow widths. These are responsive layouts of one monitor. Keep order, units, selection semantics and the default 60-second history consistent.
