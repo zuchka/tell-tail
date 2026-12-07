@@ -1,8 +1,8 @@
 # One Tell-Tail
 
-Product decision proposal · December 7, 2026 · Baseline 0.6.0
+Product direction selected December 7, 2026 · Baseline 0.6.0
 
-**Recommendation — make Tell-Tail the live monitor you leave beside your code.**
+**Decision — Plan A, the live monitor you leave beside your code.** The layout and implementation sequence remain proposals. Plans B and C are retained as alternatives we considered.
 
 > Tell-Tail turns logs and tool activity into a live readout in your terminal or browser. See what’s busy, what’s gone quiet and what failed.
 
@@ -14,9 +14,9 @@ The [original plan](PLAN.md) made a useful bargain. Process output as it passes,
 
 Today a user must understand how Tell-Tail collected the data before they know where to look. A [file launch and an AI launch](WORKSPACES.md) offer different destinations. From an AI session, Logs can show desktop totals or an app file. From a file session, AI Activity can send you to instructions for starting another process. The [terminal](../src/tui.rs) gets a log snapshot while the [agent commands](../src/mcp/cli.rs) offer text, JSON or web. A shared header cannot fix different answers to “what am I watching?”
 
-## Three mutually exclusive plans
+## Three directions considered
 
-Choose one home screen. Shipping all three as modes would recreate the problem.
+We chose a single home organized by source. Shipping all three as modes would recreate the problem.
 
 ### A. Live monitor — organize by what is running
 
@@ -54,7 +54,7 @@ Choose one home screen. Shipping all three as modes would recreate the problem.
 
 **Choose C if** we deliberately want an agent product and are willing to stop presenting general log monitoring as an equal reason to install it.
 
-## The proposed contract for A
+## The design contract for A
 
 ### One screen, two depths
 
@@ -116,7 +116,7 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 
 | Step | Smallest useful change | Test before expanding |
 | --- | --- | --- |
-| 1. Test the decision | Compare the three homes with the same quiet minute, burst, tool failure and recovery. No new ingestion. | People can explain the job, find the affected input and see what remains unknown. |
+| 1. Test the layout | Compare several layouts for the same monitor with a quiet minute, burst, tool failure and recovery. No new ingestion. | People can explain the job, find the affected input and see what remains unknown. |
 | 2. Prove the smallest pane | Render one real file or pipe in the proposed terminal layout from [existing snapshots](SNAPSHOTS.md). Keep the old renderer available during evaluation. | At 48 × 14, find rate, errors and age, inspect a preview and return. Preserve EOF, rotation, resizing, terminal cleanup and pipe behavior. |
 | 3. Share the measurements | Define one bounded Rust view of source identity, interval, unit, age, collection state and detail references. Adapt log snapshots and [Activity evidence](DESKTOP-ACTIVITY.md) separately. | Give both renderers identical frozen fixtures. Compare displayed values, missing states and targets. Keep independent source revisions and clocks visible. |
 | 4. Prove the mixed case | Use the [existing application followers](LOG-SOURCES.md) in one managed collector. Add the browser home and a read-only terminal attachment. | One follower per input. A log burst cannot hide a failed server. A duplicate result counts once. A different execution’s ready event leaves the original problem open. |
@@ -124,11 +124,11 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 
 Keep the detailed parsers, follower logic, evidence stores and automation contracts. A shared view can read from several stores. Do not copy raw application lines into saved agent history or force every event through a new universal event database.
 
-### Decision test
+### Layout test
 
-Give the three unbranded prototypes in rotating order to six developers, including people who rarely use an agent. Use the same data and no feature tour. Ask them to describe the product after ten seconds. Then ask them to find a quiet worker, locate a failed call, judge whether a server recovered, and return to live while new data arrives. Repeat on the other surface. Watch where they look first.
+Give the candidate monitor layouts in rotating order to six developers, including people who rarely use an agent. Use the same data and no feature tour. Ask them to describe the product after ten seconds. Then ask them to find a quiet worker, locate a failed call, judge whether a server recovered, and return to live while new data arrives. Repeat on the other surface. Watch where they look first.
 
-My proposed bar for A is five of six describing a live monitor in their own words and finding the affected input in 30 seconds, on both surfaces. Treat confusion between silence and failure, or timing and causation, as a design defect. Ask which view they would voluntarily keep open during an ordinary hour of work. If B or C wins for the intended audience, change the product decision before building more infrastructure.
+The proposed bar is five of six describing a live monitor in their own words and finding the affected input in 30 seconds on both surfaces. Treat confusion between silence and failure, or timing and causation, as a design defect. Ask which layout they would voluntarily keep open during an ordinary hour of work.
 
 ### What waits
 
