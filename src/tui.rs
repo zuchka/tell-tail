@@ -1,3 +1,4 @@
+mod monitor;
 mod theme;
 
 use crate::{
@@ -224,6 +225,10 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
         Block::default().style(Style::default().fg(theme::TEXT).bg(theme::CANVAS)),
         area,
     );
+    if monitor::fits(area) {
+        monitor::watch(frame, s, frozen, review);
+        return;
+    }
     if area.width < 60 || area.height < 18 {
         frame.render_widget(
             Paragraph::new(vec![
@@ -265,7 +270,7 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
                 )),
                 Line::raw(activity_summary(s)),
                 Line::styled(
-                    "Resize to 60 × 18 for dashboard",
+                    "Resize to 48 × 14 for monitor",
                     Style::default().fg(theme::MUTED),
                 ),
                 Line::styled("q quit · space freeze", Style::default().fg(theme::MUTED)),
