@@ -78,11 +78,15 @@ def check_release(release, commit, tag):
 
 def release_body(record, version, commit):
     validate(record, version, commit)
+    notes = ''
+    if not record['gates']['dashboard_hour']['passed']:
+        notes = ('The maintainer skipped the one-hour terminal dashboard tests for this release. '
+                 'Shorter terminal checks passed on macOS and Linux.\n\n')
     day = record.get('background_checks', {}).get('linux_day', {})
     if day.get('status') == 'not_run':
-        return ('The optional 24-hour Linux soak scenarios were not completed for this release. '
-                'These are non-blocking background checks, not release gates.\n\n')
-    return ''
+        notes += ('The optional 24-hour Linux soak scenarios were not completed for this release. '
+                  'These are non-blocking background checks, not release gates.\n\n')
+    return notes
 
 
 def github_release(directory, version, commit, notes=''):
