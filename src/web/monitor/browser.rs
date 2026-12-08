@@ -1,20 +1,55 @@
 //! Exact decimal counters for the browser. The terminal wire and the
 //! independent v1 log metrics stream retain their original representations.
 use crate::{
-    monitor::{
-        files::label,
-        frame::{Frame, MAX_BYTES, Row},
-    },
-    snapshots::SnapshotReader,
+    monitor::frame::{Frame, MAX_BYTES},
     web_frame::MAX_FRAME_BYTES,
 };
-use axum::{
-    extract::Request,
-    http::{StatusCode, header},
-    response::{IntoResponse, Response},
-};
+use axum::body::Bytes;
 use serde_json::Value;
-use std::{io, path::Path};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub(super) struct Cache {
+    latest: Option<(Instant, Bytes)>,
+    sequence: Option<u64>,
+    solo: Option<u64>,
+}
+
+impl Cache {
+    pub fn recent(&self) -> Option<Bytes> {
+        self.latest
+            .as_ref()
+            .filter(|(t, _)| t.elapsed() < Duration::from_millis(150))
+            .map(|(_, b)| b.clone())
+    }
+
+    // A solo publication can be repeated at EOF. Adding or removing a peer
+    // also advances the view, independently of any reader's generation.
+    pub fn publish(&mut self, frame: &Frame) -> io::Result<Bytes> {
+        let solo = match frame.rows.as_slice() {
+            [row] if row.key == "primary" => Some(row.generation),
+            _ => None,
+        };
+        if solo.is_some()
+            && self.solo == solo
+            && let Some((_, bytes)) = &self.latest
+        {
+            return Ok(bytes.clone());
+        }
+        let seq = self
+            .sequence
+            .map_or(0, |s| s.saturating_add(1))
+            .max(solo.unwrap_or(0));
+        let bytes = Bytes::from(encode(frame, seq)?);
+        self.sequence = Some(seq);
+        self.solo = solo;
+        self.latest = Some((Instant::now(), bytes.clone()));
+        Ok(bytes)
+    }
+}
 
 fn decimals(value: &mut Value) {
     match value {
@@ -80,20 +115,6 @@ fn encode(frame: &Frame, sequence: u64) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("Browser monitor frame exceeds limit"));
     }
     Ok(bytes)
-}
-
-pub(in crate::web) async fn read(reader: SnapshotReader, req: Request) -> Response {
-    if super::forbidden(&req) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let p = reader.latest();
-    let row = Row::single(label(Path::new(&p.snapshot.source)), &p);
-    let mut frame = Frame::new(row.revision.clone(), row.observed_ms);
-    frame.push(row);
-    match encode(&frame, p.generation) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/json")], bytes).into_response(),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-    }
 }
 
 #[cfg(test)]

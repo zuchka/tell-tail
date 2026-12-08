@@ -453,6 +453,12 @@ fn router(app: App, log_app: super::App) -> Router {
             }),
         )
         .route(
+            "/api/monitor/browser",
+            get(|State(app): State<App>, request: Request| async move {
+                super::monitor::browser(app.monitor, request).await
+            }),
+        )
+        .route(
             "/api/monitor/snapshot",
             get(|State(app): State<App>, request: Request| async move {
                 super::monitor::read(app.monitor, request).await
