@@ -57,9 +57,8 @@ async function watch() {
     const server = size === 1 ? await monitor() : await monitorDesktop(['--demo']);
     await capture(server, null, async (p, shot, url) => {
       let seq = 0, rows = frame.rows.slice(0, size);
-      // Four-source fixture from monitor::fixture::batch, including its
-      // independent activity revision. The file-only example has no store.
-      const activity = size === 4 ? {as_of:'12', since_ms:frame.at_ms - 60000, partial:false, tool_status:'receiving'} : undefined;
+      // Only the mixed example has a collector. Use its actual snapshot pin.
+      const activity = size === 4 ? frame.activity : undefined;
       await p.route('**/api/monitor/browser', r => r.fulfill({
         json: { ...frame, activity, rows, sequence: String(++seq) },
       }));
@@ -330,6 +329,7 @@ async function history() {
     await p.setViewportSize({width:1120,height:940});
     await p.goto(url + all + '&dataset=saved&client=codex_cli&project=' + project);
     await p.locator('td > a[data-metric=calls]').waitFor();
+    await p.getByText(/Capture disabled · 7 days · 100 MiB · Showing committed evidence/).waitFor();
     await shot('history', 'main', 678);
     await p.locator('td > a[data-metric=calls]').click();
     await p.getByRole('link', { name: /^Record / }).first().click();

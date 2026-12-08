@@ -7,6 +7,9 @@ import { test } from 'node:test';
 import { chromium, monitor } from './helpers.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../tests/fixtures/monitor/browser.json', import.meta.url)));
+function oneFile() {
+  return { ...fixture, activity: undefined, rows: structuredClone(fixture.rows.slice(0, 1)) };
+}
 async function setup(t, args = []) {
   const server = await monitor(args);
   t.after(() => server.close());
@@ -102,7 +105,7 @@ test('final stdin keeps its last preview and labels incomplete seconds', async t
 
 test('one-file minute matches the terminal readout and three exact request receipts', async t => {
   const { page, url } = await setup(t);
-  const one = { ...fixture, rows: fixture.rows.slice(0,1) };
+  const one = oneFile();
   await page.route('**/api/monitor/browser', r => r.fulfill({ json: one }));
   await page.goto(url);
   await wait(page, '#record-rate', '182');
@@ -121,7 +124,7 @@ test('one-file minute matches the terminal readout and three exact request recei
 
 test('keyboard Inspect pins the chosen mark, restores focus and scroll, and never substitutes an adjacent preview', async t => {
   const { page, url } = await setup(t);
-  const one = structuredClone({ ...fixture, rows: fixture.rows.slice(0,1) });
+  const one = oneFile();
   one.rows[0].notes.splice(1, 1);
   await page.route('**/api/monitor/browser', r => r.fulfill({ json: one }));
   await page.setViewportSize({width: 360,height: 410});
@@ -273,7 +276,7 @@ test('Inspect filters a frozen interval across sources without changing the sele
 
 test('reconnect rejects invalid data and hidden tabs resume without losing pinned evidence', async t => {
   const { page, url } = await setup(t);
-  const frame = structuredClone({ ...fixture, rows: fixture.rows.slice(0,1) });
+  const frame = oneFile();
   let mode = 'valid', requests = 0;
   await page.route('**/api/monitor/browser', route => {
     requests++;
@@ -329,7 +332,7 @@ test('a short clean pipe reports the session count without waiting forever for a
 
 test('a keyboard-selected receipt survives Back and Space resumes from Inspect', async t => {
   const { page, url } = await setup(t);
-  const one = { ...fixture, rows: fixture.rows.slice(0,1) };
+  const one = oneFile();
   await page.route('**/api/monitor/browser', r => r.fulfill({json:one}));
   await page.goto(url);
   await wait(page, '#name', 'api.log');

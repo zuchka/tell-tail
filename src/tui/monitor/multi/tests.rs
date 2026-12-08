@@ -210,8 +210,7 @@ fn checkout() -> Frame {
 fn standard_list_matches_the_reference_without_guessing_a_chat_scope() {
     let mut f = checkout();
     let mut v = Viewer::default();
-    let reference = include_str!("../../../../tests/fixtures/monitor/four-80x24.txt")
-        .replace("Agent · local chat  ", "Agent · tool results");
+    let reference = include_str!("../../../../tests/fixtures/monitor/four-80x24.txt");
     let rows = sized(&mut v, &f, 80, 24);
     let want: Vec<_> = reference.lines().collect();
     assert_eq!(rows, want);

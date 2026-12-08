@@ -22,6 +22,10 @@ test('the terminal fixture has the same clock, intervals and evidence in the bro
   const frame = parseMonitor(json);
   const [api, worker, tools, server] = frame.rows;
   assert.equal(frame.at_ms, 38563000);
+  assert.deepEqual(frame.activity, {
+    as_of: '12', since_ms: frame.at_ms - 60000, partial: false, tool_status: 'receiving',
+  });
+  assert.notEqual(frame.activity.as_of, frame.sequence);
   assert.deepEqual(api.notes.map(n => n.mark), [29, 28, 27]);
   assert.equal(api.measure.Log.records, '7240');
   assert.equal(worker.status, 'Quiet');

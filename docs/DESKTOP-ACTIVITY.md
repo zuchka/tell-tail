@@ -6,8 +6,6 @@ The agent collector combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
 databases or claim to observe every ChatGPT cloud operation.
 
-![Synthetic desktop activity with the evidence inspector](design/desktop-activity-implemented.png)
-
 See the [implementation validation](VALIDATION-DESKTOP-ACTIVITY.md) for measured
 limits, native migration evidence and live capture results.
 
@@ -71,6 +69,12 @@ press `/`. Search tools, MCP, connections and desktop events together or
 choose a category. **This minute** uses the receipt clock. **All retained**
 widens the same frozen search to collector memory, including observations
 read at startup. Saved history and unmatched imports stay separate.
+
+In the source build, run `tell-tail ai --demo --open` and search for
+`demo-deploy`. Select the failed status check to see the host result
+alongside the other matches.
+
+![Find activity with the failed demo-deploy status check selected](guides/screens/failed-call.png)
 
 For source-time navigation, grouped problems or advanced filters, choose
 **Full timeline (live, new tab)**. It opens `/activity` with its own live

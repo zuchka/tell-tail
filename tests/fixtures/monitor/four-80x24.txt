@@ -6,7 +6,7 @@ tell-tail    /    checkout    /    Last 60s                     10:42:43  ● LI
   worker.log   ▅█▂▄▃▆▃·······················   0/s        Quiet             47s
                File · still following           62 records / 60s
   Codex        ·▅···▅···▅··▅·····▅···▅··▅··!·   8 calls    1 failed           2s
-               Agent · local chat               8 results / 60s
+               Agent · tool results             8 results / 60s
   docs MCP     ···············!·····o··+·····   Ready      Recovered         12s
                Server · startup events          3 events / 60s
   2s/mark   ! Failure   + Recovery   o Other run   · No input       Last receipt

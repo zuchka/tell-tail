@@ -8,7 +8,7 @@ Product direction selected December 7, 2026 · Baseline 0.6.0
 
 The first user is a developer running something locally. They have a terminal pane to spare and want to know when to look closer. A single file, a pipe and an agent are each sufficient reasons to use Tell-Tail. The product earns its space on a good day by showing that work is moving. On a bad day the same screen leads to the evidence.
 
-The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. [Phase 6](#one-path-through-the-docs) simplifies the first run and repository guides. [Phase 7](#phase-7-hosted-guides-and-homepage) applies the same model to the website. Next, simplify [source management and investigations](#what-to-simplify-next).
+The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. [Phase 6](#one-path-through-the-docs) simplified the first run and repository guides. [Phase 7](#phase-7-hosted-guides-and-homepage) applied the same model to the website. [Phases 8–12](#what-to-simplify-next) brought source controls and investigations into Watch and Inspect. Next, [share the implementation and prove which readers can retire](PLAN-MONITOR-CONSOLIDATION.md).
 
 <a id="why-the-current-design-breaks-down"></a>
 
@@ -218,6 +218,10 @@ The six-developer [layout test](#layout-test) is still open. Check whether peopl
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
 ### 3. Remove duplicated work inside the project
+
+The [phases 13–17 plan](PLAN-MONITOR-CONSOLIDATION.md) starts with one terminal
+changing from one file to several and back. It lists the remaining jobs for each
+reader and the bookmark, evidence and usability checks required before removal.
 
 | Current split | First small change | Delete only after proving parity |
 | --- | --- | --- |
