@@ -2,7 +2,7 @@
 use super::frame::{Cue, Frame, MAX_NOTES, Measure, Note, Row};
 #[cfg(feature = "web")]
 use super::frame::{Investigation, RunEvidence};
-use crate::tool_trace::agent::Agent;
+use crate::tool_trace::{agent::Agent, model::Status};
 use crate::{
     activity::{
         model::{Facts, Item},
@@ -98,6 +98,7 @@ impl Batch {
             .copied()
             .collect();
         let (mut calls, mut results, mut failed, mut unknown, mut pending) = (0, 0, 0, 0, 0);
+        let (mut denied, mut cancelled) = (0, 0);
         for i in items {
             let Some(Facts::Tool {
                 correlated, status, ..
@@ -123,6 +124,8 @@ impl Batch {
             if let Some(n) = result {
                 results += 1;
                 failed += usize::from(failure);
+                denied += usize::from(status == Status::Denied);
+                cancelled += usize::from(status == Status::Cancelled);
                 row.marks[n].records += 1;
                 row.marks[n].errors += u64::from(failure);
             } else if terminal.is_none() {
@@ -131,6 +134,7 @@ impl Batch {
             let verdict = reliability::tool_verdict(i).unwrap();
             row.partial |= i.gap_observed;
             if terminal.is_some()
+                && !matches!(status, Status::Denied | Status::Cancelled)
                 && verdict.execution.is_none()
                 && verdict.tool_error.is_none()
                 && !failure
@@ -197,6 +201,10 @@ impl Batch {
         }
         row.status = if failed > 0 {
             format!("{failed} failed")
+        } else if denied > 0 {
+            format!("{denied} denied")
+        } else if cancelled > 0 {
+            format!("{cancelled} cancelled")
         } else if unknown > 0 {
             "Unknown".into()
         } else if pending > 0 {
@@ -220,6 +228,10 @@ impl Batch {
             format!("{pending} pending · {unknown} unknown"),
             "Bars count received results".into(),
         ];
+        if denied + cancelled > 0 {
+            row.context
+                .push(format!("{denied} denied · {cancelled} cancelled"));
+        }
         row
     }
 

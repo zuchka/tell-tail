@@ -77,7 +77,9 @@ impl Evidence {
                     }
                     item.context = format!("Host {}", status.to_ascii_lowercase());
                     item.detail = format!("Host {status} · call #{}", n.id);
-                    item.result = if let Some(code) = exit(n) {
+                    item.result = if matches!(status, "Denied" | "Cancelled") {
+                        status.into()
+                    } else if let Some(code) = exit(n) {
                         format!("Exit {code}")
                     } else if n.failed {
                         "Failed".into()

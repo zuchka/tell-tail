@@ -200,3 +200,7 @@ Checked the walkthrough against the synthetic picker capture and the packaged PT
 ## 7.3b · Verify opted-in shell evidence against a running OpenCode service
 
 `python scripts/check_opencode.py` passed on the isolated macOS 2.4.6 service with two read attempts and a harmless shell command. Watch counted three calls and one failure without showing the command. Inspect showed the command and duration, and its coverage label now reflects that permission. Reconnect, opt-out and resume passed. All 17 `cargo test --locked --lib tui::monitor::multi` tests passed. The first assertion looked for the coverage label in Watch. The corrected probe verifies it inside Inspect.
+
+## 8.1c · Keep denied and cancelled calls distinct in Watch and the terminal dock
+
+`cargo test --locked --lib -- tui::monitor::multi monitor::activity` passed 19 tests. A projection check now follows a Claude Code denial and cancellation to the focused row and dock, preserving the reported decision with zero executed failures. The real denial probe above motivated the check. Next, finish the installed recovery scenarios and repeat the final build checks.
