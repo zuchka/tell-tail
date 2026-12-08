@@ -1,0 +1,23 @@
+These images use synthetic inputs. They show the source build. The public
+release keeps its own examples in the website repository.
+
+The 48 × 14 and 80 × 24 images came from real PTY sessions. For one file,
+feed api.log with the checkout timeouts from tests/fixtures/monitor/four.json.
+For the four-source case, use the two files and synthetic collector in
+scripts/check_attached_terminal.py. Capture the colored terminal cells in
+Watch and Inspect. Wall times differ between runs.
+
+The browser examples use the embedded monitor and diagnostics. From the root:
+
+  cargo build --locked
+  npm ci --prefix browser-tests
+  node browser-tests/capture-docs.mjs work/docs
+
+Review at full size before replacing images. The harness's sources.png is
+the diagnostics screen, saved here as collection.png. Keep sources.png for
+the small terminal. CAPTURE=watch regenerates the six monitor views alone.
+Only copy images used in a guide. The exact clock and demo rates may vary.
+
+Task links refer to filenames in the staged MkDocs site. The Ding builder
+copies these pages, resolves the pinned source revision in the install
+guide, and supplies the reference pages and downloadable replay.

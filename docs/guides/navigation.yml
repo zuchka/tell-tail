@@ -1,0 +1,39 @@
+- Start here: index.md
+- Install the preview: install.md
+- Read the monitor:
+  - Follow a file: logs.md
+  - Read the numbers: metrics.md
+- Add a source:
+  - Add a worker: sources.md
+  - Watch tool calls: watch.md
+  - Check an MCP server: servers.md
+- Investigate:
+  - Inspect a failed command: commands.md
+  - Find slow and unreliable tools: reliability.md
+  - Diagnose missing telemetry: doctor.md
+  - Explore past sessions: history.md
+  - Save an investigation: incidents.md
+- Reference:
+  - Commands and alerts: usage.md
+  - Configure log parsing: parsing.md
+  - Create alerts: alerts.md
+  - Inputs and controls:
+    - Sources and entry points: workspaces.md
+    - Browser controls: dashboard.md
+    - File settings: log-sources.md
+    - Demo phases: demo.md
+    - Counting rules: monitoring.md
+    - Log formats: log-formats.md
+    - Apple unified logs: apple-unified.md
+    - Operating limits: operations.md
+  - Tools and servers:
+    - Agent activity: desktop-activity.md
+    - Plugin and collector: plugin-tracing.md
+    - MCP diagnostics: mcp.md
+  - APIs and output:
+    - HTTP and SSE: web-server.md
+    - Browser frames: web-frames.md
+    - Snapshots: snapshots.md
+    - Output and backpressure: output.md
+- Privacy and storage: privacy.md
+- Troubleshooting: troubleshooting.md
