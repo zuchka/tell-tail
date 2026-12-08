@@ -13,6 +13,7 @@ an implementation proposal against 0.6.0, reviewed December 7, 2026.
 **Phases 1 and 2 are implemented in this checkout.** Try
 [one file or pipe](MONITORING.md#one-file-or-pipe-at-48--14) or
 [several sources](MONITORING.md#several-sources-at-48--14).
+**Next up is [Phase 3, the 80 × 24 terminal](#3-expand-to-80--24).**
 Phases 3–5 remain proposals.
 
 | Order | What a developer can do at the end | Dependency |
@@ -262,29 +263,109 @@ the layout.
 
 ## 3. Expand to 80 × 24
 
-Use the same keys, data and selection. Replace the old large dashboard branch
-after the new layout can expose every retained diagnostic. Keep geometry
-independent of the input collector.
+**First deliverable.** Open one real file or pipe at 48 × 14, select the
+second error and widen to 80 × 24. The same error remains selected and
+the stream stays live. Inspect it, let new records arrive and shrink the
+pane. Esc returns to the same frozen Watch position. Space catches up.
+Repeat with the [four-source reference](design/monitor-four-sources.png)
+after the [one-file reference](design/monitor-one-file.png) passes.
 
-- **One source.** Expand the 30 marks vertically into the labeled two-second
-  rate chart. Mark intervals containing errors. Use the bottom dock for three
-  rows with received time, evidence, result and optional duration and ID.
-  Fall back to severity and preview for plain text. Keep the zero scale,
-  warm-up and truncated labels legible.
-- **Several sources.** Align names, strips, measurements, state and age.
-  Put per-source context on the second line. Use the fixed lower region for
-  the selected finding, evidence rows and coverage. Keep the same source
-  under the cursor through resize.
-- **Preserve existing depth.** Make bytes, severity distribution, recognition,
-  rolling ratios, parse failures, skipped records, backlog and longer review
-  reachable through Inspect and help. Retain exact units and fatal filtering.
-  Add width-dependent columns only when labels and values fit.
+### Why start with resize
 
-**Exit check.** Compare 48 × 14 and 80 × 24 from identical pinned frames.
-Exercise 59 × 17, 60 × 18, 79 × 23, 80 × 24 and 120 × 40, including resize
-while frozen, help open and an error selected. Verify the cursor, newest
-mark, record identity, filter and footer. Re-run the blocked-writer and
-shutdown probes before retiring the old large renderer.
+At 60 × 18, [single-file routing](../src/tui.rs) switches to the old
+dashboard. [Navigation](../src/tui/navigation.rs) starts freezing on scroll
+and stops offering Enter from Watch. Meanwhile the [multi-source view](../src/tui/monitor/multi.rs)
+and [file prompts](../src/tui/session.rs) cap their drawing area at 48 × 14.
+Resizing currently changes what the keys do, and adding a file can shrink
+the interface. Fix both within the existing terminal commands. Keep collection,
+attachment, machine output and the browser unchanged.
+
+### 3a. One file or stdin
+
+1. **Define the layout and key behavior.** Use one size decision for drawing,
+   keys, help, prompts and Inspect. Below 48 columns or 14 rows keep the safe
+   summary. From 48 × 14, use the compact design until both 80 columns and
+   24 rows fit. Give intermediate widths to labels and previews. Keep the dock
+   on the bottom edge. Preserve the original 48 × 14 cell tests. Implement
+   the new layout behind internal routing until its controls are ready.
+2. **Draw the chart from the same minute.** Reuse [LogView](../src/monitor/log.rs)
+   and the same 30 two-second marks. Draw six rows of bars at 80 × 24.
+   Scale from zero, label the midpoint and peak, and distinguish empty time
+   from measured zero. Keep error intervals visible with color disabled.
+   Verify 182 records/s in the last completed second, 178/s in the last
+   two-second bar and a 120.7/s mean across 7,240 records.
+3. **Expand the evidence dock.** Use the [existing fixture](../tests/fixtures/monitor/four.json)
+   for both one-file and mixed tests. The [request preview](../src/monitor/frame.rs)
+   currently reads method, path, status and error. Accept optional duration in
+   milliseconds and a safe request ID from complete previews. Test missing,
+   conflicting, truncated and unsafe fields. Fall back to receipt time,
+   severity and safe text. Keep the real input label when the sample's
+   `checkout` scope is unavailable. A 504 alone never establishes a timeout.
+4. **Preserve review and diagnostics.** Reflow [Inspect](../src/tui/monitor/inspect.rs)
+   using the available width and height. Keep the selected record by session
+   and ID. Mark its interval only when the receipt falls inside the strip.
+   Preserve the scroll position where possible and show expired selections.
+   Make byte totals and rates, severity counts and shares, rolling ratios,
+   recognition, parse failures, partial and skipped input, backlog and longer
+   review reachable before switching the default. Include clean and empty files.
+
+**Review point.** Capture the same pinned minute at both sizes in a real
+terminal, with Watch and Inspect open in turn. Verify the first deliverable
+with a followed file and a pipe. Keep each change and its tests in a small
+commit. Make the routing switch independently reversible.
+
+### 3b. Four sources in the same pane
+
+Use this row budget at exactly 80 × 24. Row numbers start at one.
+
+| Rows | One file | Several sources |
+| --- | --- | --- |
+| 1–2 | Wordmark, scope when known, minute, clock, state, rule | Same header and rule |
+| 3–4 | File, collection state, age, rate, total, errors and mean | Column labels, then first source |
+| 5–13 | Space, chart legend, six bar rows and time axis | Finish four two-line sources through row 11, then legend and rule |
+| 14–16 | Rule, finding and space | Focused name, finding, context and space |
+| 17–20 | Received, request, status, duration and ID above three previews | Received, observation, result and context above three observations |
+| 21–24 | Space, coverage, rule and keys | Same fixed lower edge |
+
+1. **Align the rows.** Reserve columns 1–2 for focus, 3–15 for the name,
+   16–45 for the strip, 46–48 for spacing, 49–59 for activity, 60–73 for
+   status and 74–80 for age. Put source context and covered totals on the
+   second line. Use display cells for clipping. Keep two- and three-source
+   docks anchored. Scroll only the list when a fifth source arrives.
+2. **Follow the selected source.** Show the three API failures, the worker's
+   last observed intervals, the separate host and process outcomes, or the
+   MCP recovery sequence. For the quiet worker use measured buckets and
+   label them as intervals. Never invent successful log previews. Verify
+   that another run's readiness leaves the original failure unresolved and
+   that the matching run proves recovery after 18 seconds.
+3. **Exercise every entry path.** Share layout and evidence formatting between
+   local followers, explicit AI/MCP sessions and read-only attachments.
+   Keep focus by source key and evidence by revision and ID. Test adding,
+   pausing, resuming, renaming and removing peers, including 1 → 2 → 4 → 5
+   → 1. A lone attached file should expand like a directly opened file.
+   Preserve frozen evidence through restart, removal and disconnect.
+
+### 3c. Switch defaults and verify the transition
+
+- Compare all 24 rows against each approved reference using a fixed clock.
+  Check selected backgrounds, the newest mark, dock, footer, long Unicode
+  labels, large counters, partial coverage and `NO_COLOR`. Keep the 48 × 14
+  references unchanged.
+- Extend the [file](../scripts/check_terminal.py), [multi-source](../scripts/check_multi_terminal.py)
+  and [attachment](../scripts/check_attached_terminal.py) terminal checks.
+  Resize in both directions through 47 × 13, 48 × 14, 59 × 17, 60 × 18,
+  79 × 23, 79 × 24, 80 × 23, 80 × 24 and 120 × 40. Include live selection,
+  frozen Watch, scrolled Inspect, fatal filtering, help and a file prompt.
+  Replace assertions tied to legacy labels and freeze-on-scroll with checks
+  for the same information and the [approved controls](DESIGN.md#interaction-contract).
+- Run the [Rust and terminal checks](TESTING-DASHBOARDS.md#automated-checks),
+  including [stalled output](../scripts/check_terminal_stall.py), alerts,
+  EOF, interrupts, final reports and terminal restoration. Repeat the mixed
+  minute with two real files and synthetic agent events in a real 80 × 24
+  terminal. Save Watch and Inspect captures alongside the compact comparison.
+- Retire the old renderer in a separate cleanup commit after verifying
+  diagnostic access. Update help and the [monitoring guide](MONITORING.md).
+  Phase 4 starts with the same one-file story in the browser.
 
 ## 4. Translate the proven behavior to the browser
 
