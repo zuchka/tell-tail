@@ -1,6 +1,6 @@
 import {clientNames, el} from './activity-format.mjs';
 import {offerSave} from './incident-export.mjs';
-import {coverageText, evidence, metricName, record} from './reliability-render.mjs';
+import {coverageText, evidence, hasCount, metricLink, metricName, rateLabels, ratio, record} from './reliability-render.mjs';
 
 // Watch places results on the strip. Reliability uses the first receipt
 // of a call, which can be earlier. Only widen the range on request.
@@ -38,31 +38,26 @@ function counts(group, link) {
   function add(label, ...metrics) {
     const value = el('dd');
     for (const key of metrics) {
-      const cell = group.metrics[key] ?? group.percentiles[key];
-      const display = cell.unit ? cell.value : cell.witness ? cell.witness.ms + ' ms' : 'Unavailable';
-      const a = link(display, cell.href);
-      a.dataset.metric = key;
-      a.setAttribute('aria-label', metricName(key) + ', ' + display);
       if (value.childElementCount) value.append(' / ');
-      value.append(a);
+      value.append(metricLink(group,key,link));
       rest.delete(key);
     }
     return [el('dt','',label),value];
   }
-  if (group.metrics.uncorrelated?.value) main.append(...add('Uncorrelated observations','uncorrelated'));
-  if (group.metrics.calls?.value) {
+  if (hasCount(group.metrics.uncorrelated)) main.append(...add('Uncorrelated observations','uncorrelated'));
+  if (hasCount(group.metrics.calls)) {
     main.append(...add('Identified calls','calls'), ...add('Reported failure','reported_failure'));
-    for (const [key, label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
-      const rate = group.rates[key];
-      if (group.metrics[rate.denominator].value) main.append(...add(label,rate.numerator,rate.denominator));
-      else main.append(el('dt','',label),el('dd','context',key === 'timing' ? 'No eligible calls' : 'No verdicts'));
+    for (const [key,label] of Object.entries(rateLabels)) {
+      const {numerator,denominator,unavailable} = ratio(group,key);
+      if (unavailable) main.append(el('dt','',label),el('dd','context',unavailable));
+      else main.append(...add(label,numerator,denominator));
     }
-    if (group.metrics.timed.value) main.append(...add('p50 / p95','p50','p95'));
+    if (hasCount(group.metrics.timed)) main.append(...add('p50 / p95','p50','p95'));
     else main.append(el('dt','','p50 / p95'),el('dd','context','No timings'));
   } else if (group.metrics.observations) {
     for (const key of ['observations','failures','ready','groups','recovered']) main.append(...add(metricName(key),key));
   }
-  if (group.metrics.undated.value) main.append(...add('Missing source time','undated'));
+  if (hasCount(group.metrics.undated)) main.append(...add('Missing source time','undated'));
   const extra = el('details');
   extra.append(el('summary','','Other counts'),list);
   for (const key of rest) list.append(...add(metricName(key),key));
@@ -145,9 +140,9 @@ export function reviewGroup(target, data, group, current, expired) {
   const members = el('div','members');
   const link = drill(members,data,current,expired);
   const save = el('div','save-incident');
-  const size = group.record_count === 1 ? '1 record' : 'all ' + group.record_count + ' records';
+  const size = String(group.record_count) === '1' ? '1 record' : 'all ' + group.record_count + ' records';
   const bounds = new URL(data.href,location.origin).searchParams;
-  const undated = group.metrics.undated.value && bounds.has('since') && bounds.get('clock') === 'source';
+  const undated = hasCount(group.metrics.undated) && bounds.has('since') && bounds.get('clock') === 'source';
   save.append(el('p','','Export covers ' + size + (undated
     ? ' in this group, including records with no source time.'
     : ' in the selected group and time range.')));

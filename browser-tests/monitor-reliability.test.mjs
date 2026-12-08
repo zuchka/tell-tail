@@ -78,7 +78,7 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   assert.equal(await count('reported_failure').innerText(),'1');
   assert.equal(await count('calls').innerText(),'1');
   assert.equal(await page.locator('#nearby').evaluate(d=>d.open),false);
-  assert.match(await panel.locator('.counts').first().innerText(),/No verdicts/);
+  assert.match(await panel.locator('.counts').first().innerText(),/No tool verdicts/);
   assert.equal(await count('p95').innerText(),'194 ms');
   assert.match(await panel.innerText(),/demo-deploy · status/);
   assert.equal(requests[0].get('anchor'),pin.get('id'));
@@ -98,6 +98,48 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   await page.locator('#back').click();
   assert.equal(await panel.isVisible(),false);
   assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
+
+test('compact and full counts keep exact values, units and both sides of each drill', async t => {
+  const page = await inspectDemo(t);
+  const large = '18446744073709551615';
+  let data;
+  await page.route('**/api/activity/reliability?*', async route => {
+    data = await (await route.fetch()).json();
+    const [row] = data.rows;
+    row.metrics.calls.value = row.metrics.execution_known.value = large;
+    row.metrics.execution_failed.value = '0';
+    row.metrics.tool_known.value = '0';
+    row.metrics.undated.value = '0';
+    row.percentiles.p95.witness = null;
+    await route.fulfill({json:data});
+  });
+  await page.locator('#reliability > summary').click();
+  const counts = page.locator('#review .counts').first();
+  await counts.waitFor();
+  assert.match(await counts.innerText(), /No tool verdicts/);
+  assert.equal(await counts.locator('[data-metric=undated]').count(), 0);
+  const group = data.rows[0];
+  const full = await page.context().browser().newPage();
+  await full.route('**/api/activity/reliability?*', r => r.fulfill({json:data}));
+  await full.goto(new URL('/activity/reliability',page.url()).href);
+  const table = full.locator('#results tbody');
+  await table.waitFor({timeout:5000});
+  assert.match(await table.innerText(), /No tool verdicts/);
+  assert.doesNotMatch(await table.innerText(), /NaN|Infinity/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [key,value] of Object.entries({execution_failed:'0',execution_known:large,p50:'194 ms',p95:'Unavailable'})) {
+    const cell = counts.locator(`[data-metric="${key}"]`);
+    const link = table.locator(`td > a[data-metric="${key}"]`);
+    assert.equal(await cell.textContent(),value);
+    assert.equal(await link.textContent(),value);
+    assert.equal(await cell.getAttribute('aria-label'),await link.getAttribute('aria-label'));
+    const href = (group.metrics[key] ?? group.percentiles[key]).href;
+    assert.equal(new URL(await link.getAttribute('href'),page.url()).search,new URL(href,page.url()).search);
+    const read = page.waitForRequest(new URL(href,page.url()).href);
+    await cell.click();
+    await read;
+  }
 });
 
 test('Inspect follows ranked timings and individual calls without leaving the selected failure', async t => {
