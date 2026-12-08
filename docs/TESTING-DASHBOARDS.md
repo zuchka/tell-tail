@@ -253,6 +253,7 @@ python3 scripts/activity_benchmark.py --binary target/release/tell-tail --output
 
 | Check | Evidence compared |
 | --- | --- |
+| [Monitor time selector](../browser-tests/history.test.mjs) | At 360 px, review four saved calls and one unmatched observation, then reopen both downloads offline. Page through 28 groups while a 29th arrives. Verify Refresh, purge, a missing source and Back to the frozen receipt. |
 | [Saved history and workspace filters](../browser-tests/history.test.mjs) | A 125-call rollout has 18 nonzero exits. Adding a matching live result preserves all 125 IDs. The test opens paged members, percentiles and individual source offsets, then compares the reopened incident with the original selection. |
 | [CLI preview](../tests/history.rs) | Preview counts resolve to exact byte offsets, including 101 malformed records across two pages. A changed file invalidates the old cursor. |
 | [Offline incidents](../browser-tests/incident.test.mjs) | The same selectors resolve frozen and reopened membership, ranks, highlights and recovery witnesses. Expired and oversized selections return explicit errors. |

@@ -84,6 +84,19 @@ evidence and incident preview links for that group. An expired pin
 returns HTTP 410. A cursor, saved dataset or export request cannot use
 `anchor`.
 
+Choosing [saved evidence](WEB-DASHBOARD.md#change-the-time-window) sends
+`dataset=saved` or `dataset=unmatched` to the same summary endpoint.
+Each group includes `record_count` and `preview_href` for its complete
+incident. The reader keeps the returned `epoch`, `as_of` and `floor`
+when changing grouping, clock or interval. The dataset also travels with
+every record, preview and download.
+
+While the saved view is visible, `GET /api/activity/history` reports
+capture status, retention limits and changes to the store. A newer
+commit leaves the selection intact. A changed generation or retention
+floor expires it. Neither selecting history nor reading status starts
+capture. The ordinary minute needs no archive request.
+
 Each visible tab requests one complete view at a time, normally 400 ms
 after its previous response. A hidden tab cancels its request. Failures
 retain the displayed view and back off up to eight seconds. Additional
