@@ -118,19 +118,50 @@ function rows(target, compact = false) {
     target.append(row);
   }
 }
-function render(){if(!data)return;if(sourceId){const source=data.sources.find(s=>String(s.id)===sourceId),key=source?JSON.stringify([source.enabled,source.config,source.session_id]):'missing';if(selectionKey!==undefined&&selectionKey!==key&&!busy){location.reload();return;}selectionKey=key;}const note=data.persistent?'Added files are restored when the collector restarts. Settings are saved on this computer.':monitorButton?(document.body.dataset.collector==='standalone'?'Added files last for this session. Stop Tell-Tail to close the launch input.':'Added files last for this collector session.'):'Sources last for this collector session. Use the installed plugin for automatic restoration.';if(persistence)persistence.textContent=note;if(overview){rows(overview,true);document.getElementById('user-sources-note').textContent=note;}
+function render() {
+  const add = dialog.querySelector('[data-add]');
+  const full = data && data.sources.length >= data.limit;
+  add.hidden = !data || full;
+  list.hidden = !data;
+  if (!data) {
+    persistence.textContent = 'Checking file settings…';
+    return;
+  }
+  if (sourceId) {
+    const source = data.sources.find(s => String(s.id) === sourceId);
+    const key = source ? JSON.stringify([source.enabled, source.config, source.session_id]) : 'missing';
+    if (selectionKey !== undefined && selectionKey !== key && !busy) {
+      location.reload();
+      return;
+    }
+    selectionKey = key;
+  }
+  const note = data.persistent ? 'File settings are saved on this computer and restored when the collector restarts.'
+    : !monitorButton ? 'Sources last for this collector session. Use the installed plugin for automatic restoration.'
+    : collector ? 'Added files last for this collector session.'
+    : 'Added files last for this session. Stop Tell-Tail to close the launch input.';
+  persistence.textContent = note + (full && !home.hidden
+    ? ' File limit reached (' + data.limit + '). Remove a file to add another.' : '');
+  if (overview) {
+    rows(overview, true);
+    document.getElementById('user-sources-note').textContent = note;
+  }
  if(select){const optionsKey=JSON.stringify(data.sources.map(s=>[s.id,s.enabled,s.config.name]));if(select.dataset.options!==optionsKey){select.dataset.options=optionsKey;select.replaceChildren(new Option('Desktop logs · aggregate',''));for(const source of data.sources)select.add(new Option(`${source.config.name}${source.enabled?'': ' · paused'}`,String(source.id)));}if(sourceId&&!data.sources.some(s=>String(s.id)===sourceId)){if(![...select.options].some(o=>o.value===sourceId))select.add(new Option('Source unavailable',sourceId));document.getElementById('log-selection-note').textContent='This source was removed or is unavailable. Select another source or open Manage sources.';}else{const s=data.sources.find(s=>String(s.id)===sourceId);document.getElementById('log-selection-note').textContent=s?(s.state==='paused'?'Monitoring paused. Resume in Manage sources to start a new metrics session.':s.error||'Application log · original parsing, charts, and recent error previews.'):'Desktop aggregate and your own application logs share this dashboard.';}select.value=sourceId||'';}
- if(dialog.open&&form.hidden)rows(list);
+ if (!home.hidden && dialog.open) rows(list);
 }
 async function refresh() {
-  if (refreshing || busy || (monitorButton && !dialog.open)) return;
+  if (refreshing || busy || (monitorButton && (!dialog.open || home.hidden))) return;
   refreshing = true;
-  const readers = collector && !home.hidden && refreshReaders();
+  const readers = collector && refreshReaders();
   try {
     data = await request();
     render();
   } catch (e) {
-    if (dialog.open) showStatus(e.message, true);
+    if (monitorButton) {
+      data = null;
+      render();
+      persistence.textContent = 'File settings unavailable. Retrying automatically.';
+    } else if (dialog.open) showStatus(e.message, true);
     if (toolbar) document.getElementById('log-selection-note').textContent = e.message;
     if (overview) document.getElementById('user-sources-note').textContent = e.message;
   } finally {
@@ -138,7 +169,13 @@ async function refresh() {
     refreshing = false;
   }
 }
-function open(){returnFocus=document.activeElement;dialog.showModal();back();refresh();dialog.querySelector('[data-add]').focus();}
+function open() {
+  returnFocus = document.activeElement;
+  if (monitorButton) data = null;
+  back();
+  dialog.showModal();
+  refresh();
+}
 function close(){dialog.close();returnFocus?.focus();}
 function back() {
   editing = null;

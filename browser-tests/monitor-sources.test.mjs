@@ -55,6 +55,37 @@ test('standalone session uses the protected file routes and one bounded snapshot
   assert.deepEqual(frame.rows.slice(1).map(r => r.revision), list.sources.map(s => s.session_id));
   assert.deepEqual((await snapshot()).rows.map(r => r.revision), frame.rows.map(r => r.revision));
   assert.equal((await fetch(server.url + 'api/snapshot')).headers.get('x-tell-tail-streams-available'), '4');
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/File limit reached \(16\)/).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:'Add log file'}).count(),0);
+  await dialog.getByRole('button',{name:'Remove',exact:true}).last().click();
+  await dialog.getByRole('button',{name:'Remove source'}).click();
+  await dialog.getByRole('button',{name:'Add log file'}).waitFor();
+});
+
+test('a failed file registry leaves the launch input visible and hides stale file actions', async t => {
+  const {server, dir, add} = await session(t);
+  await add(join(dir,'worker.log'));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  const sources = page.getByRole('button',{name:'Sources',exact:true});
+  const dialog = page.getByRole('dialog');
+  await sources.click();
+  await dialog.getByRole('button',{name:'Pause source'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.route('**/api/log-sources', r => r.fulfill({status:503}));
+  await sources.click();
+  await dialog.getByText(/File settings unavailable/).waitFor();
+  await dialog.getByText('Launch input').waitFor();
+  assert.equal(await dialog.getByRole('button',{name:/Add log file|Pause source|Edit|Remove/}).count(),0);
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/log-sources');
+  await sources.click();
+  await dialog.getByRole('button',{name:'Pause source'}).waitFor();
 });
 
 test('Sources follows stdin through EOF while Inspect keeps its frozen position', async t => {
