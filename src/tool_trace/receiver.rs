@@ -285,6 +285,7 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
 async fn intake(State(app): State<App>, req: Request) -> Response {
     let result = async {
         let grant = if let Some(name) = req.uri().path().strip_prefix("/v1/agents/") {
+            let name = name.strip_suffix("/check").unwrap_or(name);
             let Some(agent) = Agent::ALL
                 .into_iter()
                 .find(|a| *a != Agent::Codex && a.client() == name)
@@ -314,6 +315,13 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
                 });
             }
             return status;
+        }
+        if req.uri().path().ends_with("/check") {
+            return if req.headers()[header::CONTENT_LENGTH] == "0" {
+                StatusCode::OK
+            } else {
+                StatusCode::BAD_REQUEST
+            };
         }
         let spans = req.uri().path() == "/v1/traces";
         let body =
@@ -380,6 +388,8 @@ async fn serve(listener: TcpListener, app: App, stop: Arc<AtomicUsize>) -> io::R
     let listener = tokio::net::TcpListener::from_std(listener)?;
     let mut router = Router::new()
         .route("/v1/logs", post(intake))
+        .route("/v1/check", post(intake))
+        .route("/v1/agents/{agent}/check", post(intake))
         .route("/v1/agents/{agent}", post(intake));
     if app.inspect {
         router = router.route("/v1/traces", post(intake));
@@ -550,6 +560,13 @@ mod bridge_tests {
                 .as_u16()
         };
         let body = r#"{"version":1,"session":"PRIVATE","call":"PRIVATE","phase":"completed","tool":"bash","command":"PRIVATE"}"#;
+        assert_eq!(send("pi/check", &grant.token, ""), 200);
+        {
+            let s = state.lock().unwrap();
+            assert!(s.results.is_empty() && s.last_received_ms.is_none());
+            assert_eq!(s.accepted_batches, 0);
+            assert_eq!(s.store.snapshot().retained_calls, 0);
+        }
         assert_eq!(send("pi", "wrong", body), 403);
         assert_eq!(send("cursor_editor", &grant.token, body), 403);
         assert_eq!(send("pi", &grant.token, "[]"), 400);

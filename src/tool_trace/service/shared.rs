@@ -164,3 +164,58 @@ pub(super) fn remove_clients(paths: &Paths) -> io::Result<()> {
     let _ = fs::remove_dir(dir);
     Ok(())
 }
+
+/// Authenticated transport only. Checks bypass decoding, queues and archives.
+pub fn check(agent: Agent) -> String {
+    let probe = || -> Option<String> {
+        let paths = Paths::discover().ok()?;
+        let install = paths.install().ok()?;
+        let snapshot = snapshot(install.web_port)?;
+        if snapshot["receiver_version"] != 1 {
+            return Some("Older collector · delivery unverified".into());
+        }
+        let (route, key, kind) = if agent == Agent::Codex {
+            (
+                "check".into(),
+                read(&paths.root.join("trace.key")).ok()?.trim().to_owned(),
+                "application/x-protobuf",
+            )
+        } else {
+            let grant = Grant::read(&paths.root.join("trace.agents"), agent).ok()?;
+            (
+                format!("agents/{}/check", agent.client()),
+                grant.token,
+                "application/json",
+            )
+        };
+        let client: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_millis(750)))
+            .build()
+            .into();
+        let status = client
+            .post(format!(
+                "http://127.0.0.1:{}/v1/{route}",
+                install.trace_port
+            ))
+            .content_type(kind)
+            .header("x-tell-tail-probe-key", &key)
+            .send("")
+            .ok()?
+            .status();
+        if !status.is_success() {
+            return None;
+        }
+        let id = serde_json::to_value(agent).ok()?;
+        let last = snapshot["agent_results"][id.as_str()?].as_i64();
+        Some(match last {
+            None => "Delivery OK · waiting for first result".into(),
+            Some(t) => format!(
+                "Delivery OK · last result {}s ago",
+                (crate::mcp::time::now_ms() - t).max(0) / 1000
+            ),
+        })
+    };
+    probe().unwrap_or_else(|| "Delivery unavailable · check setup or retry".into())
+}

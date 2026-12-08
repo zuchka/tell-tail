@@ -247,3 +247,6 @@ entries include their scope. A missing installation can stay selected while
 you reconnect it. Cancel and Watch once leave the original bytes intact.
 Conflicting edits, duplicate selections and newer formats are preserved
 and reported instead of being overwritten.
+
+Press **v** on a configured agent to test local delivery. The result also
+shows whether that agent has sent a tool result since the collector started.

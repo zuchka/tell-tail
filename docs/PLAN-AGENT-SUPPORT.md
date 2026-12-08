@@ -263,7 +263,7 @@ capture on a machine and showing it in one project.
   activation, interrupted upgrade, retry, repair, disable and uninstall. Turning
   off one agent must leave the others running. Stop a shared service only when
   no remaining consumer needs it. Preserve the existing Codex management CLI.
-- [ ] **3.4 — Verify the full path.** Provide an in-picker check for local
+- [x] **3.4 — Verify the full path.** Provide an in-picker check for local
   delivery, separately showing the last real result from that client.
   Synthetic checks must never enter real history or count as client activity.
   Review first-time consent, restart effects, credential reuse and history

@@ -272,7 +272,7 @@ impl Picker {
                     theme::MUTED,
                 )
             });
-            lines.push(Line::from("↑↓ Move   Space Toggle   a Add file   c Clear"));
+            lines.push(Line::from("↑↓  Space Toggle  a Add file  c Clear  v Check"));
             lines.push(Line::styled(
                 if self.options.pending(self.show_tools()) {
                     "Enter Review changes   Esc Cancel   q Quit"
@@ -390,6 +390,20 @@ impl Picker {
                     self.cursor = self
                         .cursor
                         .saturating_sub(self.capacity(usize::from(size.height)))
+                }
+                #[cfg(feature = "web")]
+                KeyCode::Char('v') => {
+                    let agent = self.options.focused_agent(self.cursor).or_else(|| {
+                        match self.rows.get(self.cursor.wrapping_sub(self.options.len())) {
+                            Some(Source::Agent { agent, .. }) => Some(*agent),
+                            Some(Source::CodexTools) => Some(Agent::Codex),
+                            _ => None,
+                        }
+                    });
+                    self.message = agent.map_or_else(
+                        || "Focus an agent to verify delivery".into(),
+                        crate::tool_trace::service::shared::check,
+                    );
                 }
                 KeyCode::Char('a') => self.prompt = Some(String::new()),
                 KeyCode::Char('c') => self.selected.clear(),

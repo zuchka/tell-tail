@@ -42,3 +42,12 @@ A restart can invalidate an in-memory selection. Saved bookmarks also expire whe
 
 [Diagnose missing telemetry →](doctor.md) [Find less common issues →](operations.md#diagnosing-unexpected-results)
 { .next }
+
+### Check local agent delivery
+
+In the development picker, focus an agent and press **v**. “Delivery OK”
+confirms the local receiver accepted its credential. Look for the separate
+last-result age or “waiting for first result”. The check contributes no
+tool calls or saved activity. Restart the named client if prompted, then
+use a tool and check again. If delivery is unavailable, open **s** to
+review the current setup. A policy lock leaves other sources usable.

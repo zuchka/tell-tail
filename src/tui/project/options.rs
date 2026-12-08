@@ -64,6 +64,13 @@ impl Options {
         settings.add(History, settings.retention.map(|r| r.enabled));
         settings
     }
+    #[cfg(feature = "web")]
+    pub(super) fn focused_agent(&self, index: usize) -> Option<Agent> {
+        match self.choices.get(index)?.key {
+            Monitor(a) | Inspect(a) => Some(a),
+            History => None,
+        }
+    }
     pub(super) fn len(&self) -> usize {
         self.choices.len()
     }
