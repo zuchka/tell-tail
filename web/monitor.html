@@ -56,10 +56,29 @@
         <div id="strip" class="strip" role="group" aria-label="Last 60 seconds"></div>
         <div class="axis"><span>−60s</span><span>−30s</span><span id="edge">Now</span></div>
       </div>
-      <div class="caption"><h2 id="heading"></h2><span id="kind">Error previews</span></div>
-      <div id="columns" class="evidence http" hidden><span>Received</span><span>Request</span><span>Status</span><span>Duration</span><span>ID</span></div>
-      <div id="notes"></div>
+      <div id="recent">
+        <div class="caption"><h2 id="heading"></h2><span id="kind">Error previews</span></div>
+        <div id="columns" class="evidence http" hidden><span>Received</span><span>Request</span><span>Status</span><span>Duration</span><span>ID</span></div>
+        <div id="notes"></div>
+      </div>
       <p id="coverage"></p>
+      <details id="nearby" hidden>
+        <summary>Nearby events</summary>
+        <div class="nearby-filters">
+          <select id="nearby-range" aria-label="Time range">
+            <option value="near">Within 5s</option>
+            <option value="retained">All retained previews</option>
+          </select>
+          <select id="nearby-source" aria-label="Event sources">
+            <option value="current">This source</option>
+            <option value="linked">Same execution</option>
+            <option value="all">All sources</option>
+          </select>
+          <label><input type="checkbox" id="failures-only"> Failures only</label>
+        </div>
+        <p id="nearby-count" role="status"></p>
+        <div id="nearby-events"></div>
+      </details>
     </section>
     <p id="empty">Waiting for the first observation…</p>
   </main>

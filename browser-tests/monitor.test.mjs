@@ -216,6 +216,55 @@ test('split focus keeps the selected identity and honest outcomes at both sides 
   assert.equal(await page.locator('#rail').isVisible(), false);
 });
 
+test('Inspect filters a frozen interval across sources without changing the selected result', async t => {
+  const {page,url} = await setup(t);
+  const frame = structuredClone(fixture);
+  let seq = 0;
+  await page.route('**/api/monitor/browser', r => r.fulfill({json:{...frame, sequence:String(++seq)}}));
+  await page.setViewportSize({width:360, height:760});
+  await page.goto(url);
+  const tools = page.locator('#rail .source').nth(2);
+  await tools.click();
+  const mark = page.locator('#strip .mark').nth(28);
+  await mark.click();
+  const receipt = await page.locator('#when').innerText();
+  const events = page.locator('#nearby-events');
+  const source = page.getByLabel('Event sources');
+  await wait(page, '#nearby-count', 'No other');
+  assert.equal(await source.inputValue(), 'current');
+  assert.equal(await events.getByText(/req-608/).count(), 0);
+  await source.selectOption('all');
+  await wait(page, '#nearby-events', 'req-608');
+  assert.equal(await events.locator('details').count(), 1);
+  assert.match(await page.locator('#nearby-count').innerText(), /Timing alone/);
+  await page.getByLabel('Time range').selectOption('retained');
+  await page.getByLabel('Failures only').check();
+  assert.equal(await events.locator('details').count(), 4);
+  const failed = events.locator('details').filter({hasText:'docs MCP'});
+  await failed.locator('summary').click();
+  await failed.getByText('Recovered after 18s').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  frame.rows[0].notes[1].title = 'NEW RECORD';
+  frame.rows[2].status = 'Stopped';
+  await wait(page, '#connection', 'Stopped');
+  await page.getByLabel('Time range').selectOption('near');
+  await wait(page, '#nearby-events', 'req-608');
+  assert.equal(await page.locator('#when').innerText(), receipt);
+  await page.locator('#back').click();
+  assert.ok(await mark.evaluate(el => el === document.activeElement));
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
+  await page.locator('#rail .source').last().click();
+  await page.locator('#inspect').click();
+  assert.equal(await page.getByLabel('Failures only').isChecked(), false);
+  await source.selectOption('linked');
+  await page.getByLabel('Time range').selectOption('retained');
+  assert.equal(await events.locator('summary').count(), 1);
+  assert.match(await events.innerText(), /docs MCP #9/);
+  await page.locator('#freeze').click();
+  await page.locator('#rail .source').first().click();
+  await wait(page, '#notes', 'NEW RECORD');
+});
+
 test('reconnect rejects invalid data and hidden tabs resume without losing pinned evidence', async t => {
   const { page, url } = await setup(t);
   const frame = structuredClone({ ...fixture, rows: fixture.rows.slice(0,1) });

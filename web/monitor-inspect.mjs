@@ -102,3 +102,42 @@ export function nearbyEvents(frame, row, note, mark, { source, failures, range }
   events.sort((a,b) => (b.item.received_ms ?? -Infinity) - (a.item.received_ms ?? -Infinity));
   return {events:events.slice(0,20), total:events.length, partial};
 }
+
+export function renderNearby(frame, row, note, mark) {
+  const panel = document.getElementById('nearby');
+  const range = document.getElementById('nearby-range');
+  const source = document.getElementById('nearby-source');
+  const failures = document.getElementById('failures-only');
+  const list = document.getElementById('nearby-events');
+  range.options[0].text = mark !== null ? 'Selected 2s' : 'Within 5s';
+  range.options[0].disabled = mark === null && note?.received_ms == null;
+  source.options[1].disabled = !note?.investigation?.scope;
+  source.options[2].disabled = frame.rows.length < 2;
+  if (source.selectedOptions[0].disabled) source.value = 'current';
+  function update() {
+    const result = nearbyEvents(frame, row, note, mark, {
+      range:range.value, source:source.value, failures:failures.checked,
+    });
+    const count = result.total > result.events.length ? 'Latest 20 of ' + result.total
+      : result.total ? String(result.total) : 'No';
+    const messages = [count + ' other matching ' + (result.total === 1 ? 'preview' : 'previews') + '.'];
+    if (result.partial) messages.push('Coverage is partial.');
+    if (source.value !== 'linked') messages.push('Timing alone cannot establish a connection.');
+    document.getElementById('nearby-count').textContent = messages.join(' ');
+    list.replaceChildren();
+    for (const {reader, item} of result.events) {
+      const event = element('details', '');
+      const summary = element('summary', '');
+      summary.append(element('span', item.received_ms === null ? 'Unknown' : timestamp(item.received_ms)),
+        element('span', reader.label + ' #' + item.id));
+      if (item.failed) summary.append(element('span', reader.measure.Log ? 'Error' : 'Failed', 'bad'));
+      summary.append(element('span', item.title));
+      const more = element('div', '');
+      renderFacts(more, item, reader);
+      event.append(summary, more);
+      list.append(event);
+    }
+  }
+  panel.onchange = update;
+  update();
+}

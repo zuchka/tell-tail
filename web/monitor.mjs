@@ -2,7 +2,7 @@ import { drawStrip } from './time-strip.mjs';
 import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
 import { updateInputs } from './log-sources.mjs';
-import { renderFacts } from './monitor-inspect.mjs';
+import { renderFacts, renderNearby } from './monitor-inspect.mjs';
 
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
@@ -213,6 +213,10 @@ function inspect(mark = null, index = selected) {
   }
   const restore = inspection?.restore || { target: document.activeElement, y: scrollY, rail: $('rail').scrollTop };
   inspection = { mark, notes, index: Math.min(index, Math.max(0, notes.length - 1)), restore };
+  $('nearby-range').value = mark !== null || notes.length ? 'near' : 'retained';
+  $('nearby-source').value = 'current';
+  $('failures-only').checked = false;
+  $('nearby').open = !!(row.measure.Calls || row.measure.Server);
   frozen = true;
   paint();
   status(connection);
@@ -225,6 +229,8 @@ function detail(row) {
   document.body.classList.toggle('inspecting', open);
   for (const id of ['detail', 'back', 'steps']) $(id).hidden = !open;
   for (const id of ['watch', 'inspect']) $(id).hidden = open;
+  $('recent').hidden = open && !!(row.measure.Calls || row.measure.Server);
+  $('nearby').hidden = !open || !shown.rows.some(r => r.measure.Calls || r.measure.Server);
   if (!open) return;
   const { notes, index, mark } = inspection;
   const note = notes[index];
@@ -242,6 +248,7 @@ function detail(row) {
   const missing = mark !== null && row.marks[mark].errors !== '0';
   text($('preview'), note ? note.title : missing ? 'Error evidence unavailable for this interval.' : 'No retained preview for this selection.');
   renderFacts($('facts'), note, row);
+  if (!$('nearby').hidden) renderNearby(shown, row, note, mark);
   if (mark !== null && BigInt(row.marks[mark].errors) > notes.filter(n => n.failed).length) {
     $('facts').append('\nSome error previews for this interval are unavailable.');
   }
@@ -268,6 +275,8 @@ function leave(resume) {
   inspection = null;
   frozen = !resume;
   $('context').open = false;
+  $('nearby').onchange = null;
+  $('nearby-events').replaceChildren();
   paint();
   status(connection);
   if (restore) {
