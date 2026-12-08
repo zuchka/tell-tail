@@ -1,16 +1,16 @@
 """Opt-in offline client probes. No inherited keys, prompts or user settings."""
 
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from check_attached_terminal import collector, request
 
@@ -121,10 +121,6 @@ def interactive_codex(root, client):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
 
-    def setup():
-        os.setsid()
-        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-
     proc = subprocess.Popen(
         [
             "codex",
@@ -139,7 +135,7 @@ def interactive_codex(root, client):
         stdin=slave,
         stdout=slave,
         stderr=slave,
-        preexec_fn=setup,
+        start_new_session=True,
     )
     try:
         end = time.monotonic() + 30
@@ -207,6 +203,7 @@ supports_websockets = false
                 ],
                 cwd=root,
                 env=client,
+                check=False,
                 capture_output=True,
                 timeout=35,
             )
@@ -382,9 +379,10 @@ def claude(root, inspect, *, nested=False):
             cwd=root,
             env=client,
             timeout=30,
+            check=False,
             capture_output=True,
         )
-        assert run.returncode == 0
+        assert run.returncode == 0, f"Claude Code exit {run.returncode}"
         if nested:
             # Confirm the client actually ran the Read inside its subagent.
             assert any(
@@ -505,10 +503,11 @@ def pi(root, inspect):
             ],
             cwd=root,
             env=client,
+            check=False,
             capture_output=True,
             timeout=30,
         )
-        assert run.returncode == 0, (run.returncode, run.stderr[:500])
+        assert run.returncode == 0, f"Pi exit {run.returncode}"
         page = calls(port, 2)
         results = page["calls"]
         assert len(results) == 2 and all(c["origin"]["agent"] == "pi" for c in results)
@@ -519,13 +518,11 @@ def pi(root, inspect):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ["codex"]:
-        interactive = name == "codex-tui"
-        nested = name == "claude-nested"
-        if interactive:
-            name = "codex"
-        elif nested:
-            name = "claude"
+    clients = {"codex": codex, "claude": claude, "pi": pi}
+    for probe in sys.argv[1:] or ["codex"]:
+        name = {"codex-tui": "codex", "claude-nested": "claude"}.get(probe, probe)
+        if name not in clients:
+            raise SystemExit(f"Unknown client probe {probe}")
         assert shutil.which(name), f"{name} not installed"
         for inspect in (False, True):
             with tempfile.TemporaryDirectory(prefix="agent smoke ") as tmp:
@@ -537,10 +534,10 @@ if __name__ == "__main__":
                     stderr=subprocess.DEVNULL,
                     text=True,
                 ).strip()
-                if interactive:
+                if probe == "codex-tui":
                     codex(root, inspect, interactive=True)
-                elif nested:
+                elif probe == "claude-nested":
                     claude(root, inspect, nested=True)
                 else:
-                    globals()[name](root, inspect)
-                print(version, "inspection", inspect, "passed")
+                    clients[name](root, inspect)
+                print(probe, version, "inspection", inspect, "passed")

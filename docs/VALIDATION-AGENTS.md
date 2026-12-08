@@ -226,3 +226,7 @@ Updated the tracing and operations references and bundled Codex guidance. The pr
 ## 4.4 · Verify nested Claude calls without inferring a parent from timing
 
 On macOS arm64 with CLI 2.1.220, `python scripts/check_agent_clients.py claude-nested claude pi` passed six checks. Repeating against the optimized executable with `codex codex-tui` added passed all ten. A mock keyed only to request order initially made the parent run the Read. The new probe routes by synthetic child context and verifies the tool ID in the disposable subagent transcript. Agent and Read each delivered one timed result with no private fields or unsupported parent link, with inspection off and on. The test alone checks the private child transcript. Production lookup remains limited to the matching session file. The next Claude check needs an isolated Desktop Code tab.
+
+## 4.1b · Start the interactive Codex probe safely alongside the mock server
+
+The local Python lint configuration flagged a child setup callback in the multithreaded probe. Switched to a new process session and limited dispatch to named probes. An unknown executable name was rejected before launch. `ruff check --select PLW,I,F scripts/check_agent_clients.py` and formatting passed. With `TELL_TAIL_TEST_BINARY` pointing at the optimized build, `python scripts/check_agent_clients.py codex-tui codex claude claude-nested pi` again passed all ten checks. Failure messages omit captured client output.
