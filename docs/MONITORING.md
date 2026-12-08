@@ -45,7 +45,9 @@ terminal are available; redirected output normally becomes text. Use
 also works manually. A finite stdin stream leaves the web server showing final
 metrics until Ctrl+C. `--once --output web` is not supported.
 
-## One file or pipe at 48 × 14
+<a id="one-file-or-pipe-at-48--14"></a>
+
+## One file or pipe in a 48 × 14 pane
 
 In source builds the compact monitor fills panes at least 48 columns wide
 and 14 rows high. It expands when [80 × 24](#one-file-or-pipe-at-80--24) fits.
@@ -84,7 +86,9 @@ available backlog. A preview can end at the 512-byte capture limit. If the
 selected record leaves the 20-entry buffer, press Home in Watch to start
 following the newest again.
 
-## One file or pipe at 80 × 24
+<a id="one-file-or-pipe-at-80--24"></a>
+
+## One file or pipe in a 80 × 24 pane
 
 Widen a live pane to at least 80 columns and 24 rows. The same 30 marks
 become a six-row chart. Each bar shows the average records/s for its pair of
@@ -108,7 +112,9 @@ severity counts and shares, and parser guidance. End jumps to the bottom.
 Resize in either direction while reviewing. Esc returns to the frozen Watch
 selection and Space brings the latest data into view.
 
-## Several sources at 48 × 14
+<a id="several-sources-at-48--14"></a>
+
+## Several sources in a 48 × 14 pane
 
 Build this checkout with `cargo build --locked` and use `target/debug/tell-tail`
 for the following examples. File monitoring also works without the web feature.
@@ -139,7 +145,9 @@ When only one remains, its strip and previews expand in place. A frozen view
 preserves its evidence if the source is paused, removed or restarted. Returning
 live keeps the same source when possible, otherwise the nearest remaining one.
 
-## Several sources at 80 × 24
+<a id="several-sources-at-80--24"></a>
+
+## Several sources in a 80 × 24 pane
 
 Widen the same session. Each source keeps its place and gets a strip beside
 its name. The second line shows what was measured and how many seconds were
