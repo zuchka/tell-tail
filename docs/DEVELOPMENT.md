@@ -2,6 +2,24 @@
 
 [Return to the user guides](README.md)
 
+## Build and test
+
+Run from the checkout root. The terminal monitor checks use the Python
+dependencies in [the dashboard validation guide](TESTING-DASHBOARDS.md).
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo build --locked
+python3 scripts/check_terminal.py --monitor --alerts
+python3 scripts/check_backpressure.py
+cargo build --release --locked
+python3 scripts/benchmark.py
+python3 scripts/soak.py --seconds 60
+python3 scripts/soak.py --seconds 60 --tui
+```
+
 ## Integrating and developing
 
 | Guide | What it defines |
