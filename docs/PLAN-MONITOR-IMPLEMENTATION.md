@@ -10,9 +10,10 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-**Phase 1 is implemented in this checkout.** Try the
-[single-input monitor](MONITORING.md#one-file-or-pipe-at-48--14).
-Phases 2–5 remain proposals.
+**Phases 1 and 2 are implemented in this checkout.** Try
+[one file or pipe](MONITORING.md#one-file-or-pipe-at-48--14) or
+[several sources](MONITORING.md#several-sources-at-48--14).
+Phases 3–5 remain proposals.
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -125,6 +126,16 @@ The [HTTP proposal](PLAN-HTTP-STATUS.md) is independent of this milestone.
   stdout. Run the terminal checks below before connecting more inputs.
 
 ## 2. Keep 48 × 14 and add sources
+
+**Implementation notes.** The [projection](../src/monitor/frame.rs) backs
+[the four-row pane](../src/tui/monitor/multi.rs), local file sessions and
+[explicit attachments](../src/tui/attach.rs). Each version 1 snapshot carries
+bounded evidence so Inspect can pin the exact observation without a second
+lookup. The first attachment scope is collector-wide. Chat-scoped requests
+are rejected. The viewer pages within 64 rows and reports additional omissions.
+[Regression checks](TESTING-DASHBOARDS.md#freshness-performance-and-evidence)
+cover the approved 14 lines, real file followers and two successive attachments.
+The original implementation checklist follows.
 
 ### 2a. Prove the dock with deterministic inputs
 

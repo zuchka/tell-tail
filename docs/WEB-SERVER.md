@@ -36,6 +36,25 @@ member pages, record details and export links carry a snapshot pin. The
 `incident open` command starts a separate read-only loopback viewer from a
 validated file. [Reliability HTTP reads](DESKTOP-ACTIVITY.md#reliability-http-reads)
 
+## Terminal monitor snapshot
+
+Source builds of the AI and MCP web collectors also serve
+`GET /api/monitor/snapshot` for [read-only terminal attachment](MONITORING.md#attach-to-a-running-collector).
+The request requires one `X-Tell-Tail-Monitor: 1` header and the normal local
+host and origin checks. The header identifies the protocol version. It is
+not a credential. This route is collector-wide. It rejects query strings
+and requests with `X-Tell-Tail-Thread`.
+
+The independent version 1 frame includes a collector epoch, receipt cutoff,
+typed rows and bounded evidence. File previews can contain sensitive log
+text. Tool arguments, raw output and exporter credentials stay out of the
+projection. The server reuses existing readers, coalesces reads for 150 ms
+and allocates no SSE slot. A frame holds up to 64 rows and 20 observations
+per row. Over 512 KiB, the server reduces long lists to three previews,
+marks the affected rows and fails the read if it still exceeds the limit.
+The terminal polls the selected IPv4 loopback port, bypasses proxies,
+refuses redirects and verifies the epoch after a disconnect.
+
 ## Routes and events
 
 The following routes describe the log metrics dashboard.

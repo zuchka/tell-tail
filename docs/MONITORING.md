@@ -32,8 +32,9 @@ tell-tail worker.ndjson --level-field severity
 tell-tail capture.ndjson --once
 ```
 
-One process observes one file or stdin. `--apple-unified` is a separate macOS
-source; see [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
+The primary input is one file or stdin. Source builds can follow
+[additional files in the terminal](#several-sources-at-48--14).
+`--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
 end unless `--from start` is supplied. Reading existing content may produce a
 large initial throughput spike because history uses the time of processing.
 
@@ -81,6 +82,85 @@ severity breakdown, pending and skipped bytes, discarded partial lines and
 available backlog. A preview can end at the 512-byte capture limit. If the
 selected record leaves the 20-entry buffer, press Home in Watch to start
 following the newest again.
+
+## Several sources at 48 × 14
+
+Build this checkout with `cargo build --locked` and use `target/debug/tell-tail`
+for the following examples. File monitoring also works without the web feature.
+
+```sh
+tell-tail api.log --add-source worker.log
+my-app 2>&1 | tell-tail - --add-source worker.log
+tell-tail api.log --add-source worker.log --add-source queue.log --add-source proxy.log
+```
+
+The first file or pipe owns the session, alerts and final text report. EOF on
+a pipe ends the session. Each added file has its own reader, position and
+rotation handling. Added files inherit the primary parser and starting
+position. The terminal keeps up to 16 extra files for this session only.
+File-only launches open no network listener and write no source registry.
+
+| Key in Watch | Effect |
+| --- | --- |
+| ↑ / ↓ | Move between sources. The cursor, highlight and bottom two lines follow the selected source. |
+| PgUp / PgDn, Home / End | Move four rows or jump to the first or last source. With five or more, the scale shows the position. |
+| Enter, then ← / → | Pin the displayed frame and inspect older or newer evidence for that source. Use ↑ / ↓ to scroll details. |
+| Esc, Space | Esc returns to the frozen view. Space freezes a live view or catches up from Watch or Inspect. |
+| `a`, `r`, `p`, `d` | While live, add a file by path, rename an added file, pause or resume it, or remove it from the session. Resume starts a new reader at the end. Removing a source leaves the file on disk. |
+| `f`, `?`, `q` | Filter a log's previews to fatals, open help, or quit. |
+
+Four pairs of rows fit above the dock. A fifth source scrolls the list.
+When only one remains, its strip and previews expand in place. The multi-source
+layout stays at 48 × 14 in larger panes in this phase. A frozen view preserves
+its evidence if the source is paused, removed or restarted. Returning live
+keeps the same source when possible, otherwise the nearest remaining one.
+
+### Reading different sources together
+
+Every strip covers the same minute, in two-second intervals. Last measures
+time since receipt. Files show the latest completed rate and the number of
+records in the covered seconds. A blank means unobserved time, a dot means
+observed inactivity and `!` marks an error or failure. A leading `~` warns of
+partial coverage, including a file reader whose last bucket has yet to arrive.
+Inspect shows the publication time and retained evidence.
+
+For classified errors, a complete JSON preview with `method`, `path` and
+numeric `status` can supply the compact HTTP line. The dock groups timeouts
+only when every counted error has retained evidence with an explicit `error`
+of `timeout` or `upstream timeout`. HTTP 504 alone leaves the ordinary error count.
+
+To combine files with a synthetic collector, use a separate terminal session.
+
+```sh
+tell-tail ai --demo --output tui --add-source api.log --add-source worker.log
+tell-tail mcp --demo --output tui
+```
+
+The demo label applies to the collector. Files passed by path are real.
+Omit `--demo` to use the existing [desktop inputs](DESKTOP-ACTIVITY.md).
+Tool rows require tool observations. Calls count distinct first receipts,
+while bars and result counts use outcome receipt time. A late result can
+appear after its call has left the minute. Inspect distinguishes a completed
+host call from a process that exited with code 1. MCP rows show observed
+events. An `o` marks readiness in another run. Only a later ready event in
+the same known execution can establish recovery (`+`). Adjacency on the
+strips gives timing, never a causal link.
+
+### Attach to a running collector
+
+Run `tell-tail --attach 8765` with the **dashboard port** printed by a
+compatible local `ai` or `mcp` web collector. This is a read-only view of
+that entire collector, including its existing managed files. For a local
+example, start `tell-tail ai --demo --output web --web-port 8765` in another
+terminal first. No browser, token or exporter port is needed to attach.
+Use the existing dashboard to manage its files. Pressing `q` detaches and
+leaves collection running. A disconnect keeps the last frame visible.
+If the collector identity changes, start a fresh attachment.
+
+The viewer pages through up to 64 rows and shows `+N` for additional omitted
+rows. Each row carries up to 20 observations. The [local snapshot](WEB-SERVER.md#terminal-monitor-snapshot)
+can shorten that list to stay within its byte limit. The counts remain independent
+of preview retention.
 
 ## Three different time scopes
 

@@ -58,8 +58,8 @@ tool and MCP evidence. Its retention limits apply across collector restarts.
 The [one-monitor decision](PLAN-ONE-MONITOR.md), [approved layouts](DESIGN.md)
 and [implementation plan](PLAN-MONITOR-IMPLEMENTATION.md) describe the next
 interface. Source builds include the [48 × 14 terminal monitor](MONITORING.md#one-file-or-pipe-at-48--14)
-for a single file or pipe. The larger dashboard and browser still use their
-existing layouts.
+for one file or pipe and [several sources](MONITORING.md#several-sources-at-48--14).
+The larger single-file dashboard and browser still use their existing layouts.
 
 The [agento11y release comparison](AGENTO11Y-COMPARISON-2026-12-04.md) records the
 tested versions and findings that informed the [five reliability milestones](PLAN-RELIABILITY-ANALYTICS.md).

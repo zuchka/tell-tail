@@ -183,12 +183,22 @@ a virtual environment and run the existing observation harness:
 python3 -m venv work/validation-venv
 work/validation-venv/bin/pip install -r scripts/requirements-validation.txt
 work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
+work/validation-venv/bin/python scripts/check_multi_terminal.py
+work/validation-venv/bin/python scripts/check_attached_terminal.py
 work/validation-venv/bin/python scripts/check_freshness.py
 ```
 
 The monitor check reconstructs the visible terminal cells from PTY output.
 It covers a followed file, `--from start`, stdin, `NO_COLOR`, partial lines,
 rotation, truncation, live selection, Inspect, alerts and terminal restoration.
+The [four-source cell test](../src/tui/monitor/multi/tests.rs) compares all
+14 rows with [the approved reference](DESIGN.md#several-sources). The multi-source
+PTY check adds, pauses, renames and removes files, exercises stdin and checks
+the synthetic AI and MCP sessions. The attachment check uses an isolated
+temporary home, two followed files, synthetic desktop events and loopback
+tool receipts. It attaches twice, checks session identity and deduplication,
+and exercises frozen review, restart and disconnection.
+
 The freshness check measures producer-write-to-visible-terminal acknowledgment under controlled
 low load. It is distinct from the **activity age** shown in a snapshot, and from
 browser transport freshness. The built-in demo is paced, synthetic input and is

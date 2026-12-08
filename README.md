@@ -63,6 +63,12 @@ live. Enter pins the displayed record or opens input diagnostics on a clean
 stream. Esc returns to the frozen view and Space catches up. See the
 [small terminal guide](docs/MONITORING.md#one-file-or-pipe-at-48--14).
 
+**To follow another file**, press `a` in the small pane or start with
+`tell-tail api.log --add-source worker.log`. Each source gets its own strip.
+↑/↓ moves focus and the two lines below the strips show the selected source.
+See [several sources at 48 × 14](docs/MONITORING.md#several-sources-at-48--14)
+for session controls and read-only attachment to a running local collector.
+
 Press `q` to quit, Space to freeze or resume, `f` to filter for fatals and `?`
 for help. On the full dashboard, scrolling freezes the display. Counting and
 alerts continue. Tell-Tail retains up to 20 error/fatal previews, each capped
