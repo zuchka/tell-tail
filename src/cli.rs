@@ -158,7 +158,7 @@ pub struct MonitorOptions {
     pub window: u32,
     #[arg(long, value_enum, default_value = "auto")]
     pub output: Output,
-    /// Local web port (0 selects an available port); requires --output web.
+    /// Port for web output (0 selects an available port).
     #[cfg(feature = "web")]
     #[arg(long)]
     pub web_port: Option<u16>,

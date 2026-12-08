@@ -1,14 +1,12 @@
 # Browser monitor and log diagnostics
 
-Implemented October 20, 2026. The dashboard uses the production
-[frame contract](WEB-FRAMES.md) and [loopback server](WEB-SERVER.md).
-
-Parsing coverage, severity histories and their 30-second comparison, activity
-ages, and the built-in demo require **0.3.0 or later**. Read [Understanding a live log stream](MONITORING.md) for formulas,
-examples, time scopes, and limitations, or start with the [demo walkthrough](DEMO.md).
+Follow a file in [Watch](#live-monitor). Select an error to inspect it, then
+choose **Back** and **Go live**. Open [Log diagnostics](#log-diagnostics)
+for exact counts and parsing details.
 
 ```sh
-tell-tail app.log --from start --output web --open
+tell-tail app.log --open
+tell-tail --demo --output web --open
 tell-tail desktop --open  # System logs on macOS or systemd Linux (0.6.0 or later)
 my-app 2>&1 | tell-tail --output web
 ```
@@ -158,7 +156,10 @@ normal EOF retrieves the server's retained final frame.
 
 ## Browser opening
 
-`--open` requires `--output web`. It passes only the bound dashboard URL as one
+With a file in a source build, `--open` selects web output automatically.
+For a pipe, the built-in log demo or a file on 0.6.0, use `--output web --open`.
+Use `--output web` alone to print the address without opening a tab.
+The [loopback server](WEB-SERVER.md) passes only the bound dashboard URL as one
 argument to `open` on macOS or `xdg-open` on Linux, without a shell, after the
 listener and initial frame are ready. Standard input/output/error are redirected
 to null, and the opener gets its own process group. Spawn/exit failures produce a

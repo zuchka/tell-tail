@@ -1,9 +1,9 @@
 # Production loopback server and lifecycle
 
-Implemented October 20, 2026. `--output web` serves the production
+`--output web` serves the production
 [web frame contract](WEB-FRAMES.md) over loopback HTTP and SSE. The root page serves
 the [live monitor](WEB-DASHBOARD.md#live-monitor) in a source build. Use
-`--open` to launch it in the default browser. The log charts at `/logs`
+`tell-tail app.log --open` to launch it in the default browser. The log charts at `/logs`
 still read the v1 frame and SSE stream.
 
 ## Run
@@ -17,7 +17,8 @@ tell-tail desktop --open
 
 Tell-Tail prints `http://127.0.0.1:<port>/` through its bounded stderr diagnostic
 path. Port zero, the default, asks the OS for an available port. `--web-port`
-accepts 0 through 65535 and requires explicit web output. Binding happens before
+accepts 0 through 65535 and requires web output. For a file, `--open`
+selects web output automatically in the source build. Binding happens before
 input is opened or ingestion/alert workers start. An occupied requested port exits
 with code 1. Invalid arguments exit with code 2.
 

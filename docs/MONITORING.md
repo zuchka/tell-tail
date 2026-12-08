@@ -1,35 +1,19 @@
 # Understanding a live log stream
 
-This guide covers parsing coverage, severity history, activity freshness, and
-expanded format recognition in **0.3.0 or later**. See the
-[installation instructions](../README.md#install-and-try-it) and the
-[built-in demo walkthrough](DEMO.md).
-
-Tell-Tail helps answer four questions: are records arriving, can their severity
-be recognized, is the severity mix changing, and which recent errors can I
-inspect? It measures physical log records, not requests, successful jobs, or
-application health. It does not infer root causes or predict incidents.
+Start in a [48 × 14 pane](#one-file-or-pipe-at-48--14). The same minute
+expands at [80 × 24](#one-file-or-pipe-at-80--24) and in the
+[browser](WEB-DASHBOARD.md#live-monitor). These controls use the
+[source build](COMMANDS.md#install-and-try-it).
 
 ## Start with your own logs
 
-Install or upgrade to 0.3.0 or later, then replace example files and programs
-with your own.
+Replace `app.log` with your own file. To practice without one, run the
+[synthetic demo](DEMO.md#a-guided-first-minute).
 
 ```sh
-# Watch new records in a file using the terminal dashboard
 tell-tail app.log
-
-# Include existing contents, then follow new records in a browser
-tell-tail app.log --from start --output web --open
-
-# Watch a Python worker; -u prevents Python's stdout buffering
-python3 -u worker.py 2>&1 | tell-tail --window 10
-
-# Select a top-level string severity field in JSON records
-tell-tail worker.ndjson --level-field severity
-
-# Count a completed capture and print a final report
-tell-tail capture.ndjson --once
+my-app 2>&1 | tell-tail
+tell-tail app.log --open
 ```
 
 The primary input is one file or stdin. Source builds can follow
@@ -39,11 +23,9 @@ from **Manage sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
 end unless `--from start` is supplied. Reading existing content may produce a
 large initial throughput spike because history uses the time of processing.
 
-`--output auto` uses the terminal dashboard when stdout and a controlling
-terminal are available; redirected output normally becomes text. Use
-`--output web` for a browser. `--open` only launches the browser; the printed URL
-also works manually. A finite stdin stream leaves the web server showing final
-metrics until Ctrl+C. `--once --output web` is not supported.
+For a pipe in the browser, use `my-app 2>&1 | tell-tail --output web --open`.
+At EOF the browser keeps the final report until Ctrl+C. See
+[inputs and output](COMMANDS.md#inputs-and-output) for scans and redirection.
 
 <a id="one-file-or-pipe-at-48--14"></a>
 
@@ -88,7 +70,7 @@ following the newest again.
 
 <a id="one-file-or-pipe-at-80--24"></a>
 
-## One file or pipe in a 80 × 24 pane
+## One file or pipe in an 80 × 24 pane
 
 Widen a live pane to at least 80 columns and 24 rows. The same 30 marks
 become a six-row chart. Each bar shows the average records/s for its pair of
@@ -147,7 +129,7 @@ live keeps the same source when possible, otherwise the nearest remaining one.
 
 <a id="several-sources-at-80--24"></a>
 
-## Several sources in a 80 × 24 pane
+## Several sources in an 80 × 24 pane
 
 Widen the same session. Each source keeps its place and gets a strip beside
 its name. The second line shows what was measured and how many seconds were
