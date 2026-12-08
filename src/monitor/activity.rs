@@ -159,6 +159,7 @@ impl Batch {
                 row.notes.push(Note {
                     #[cfg(feature = "web")]
                     investigation: Some(Box::new(Investigation::Tool {
+                        plugin: i.plugin.clone(),
                         host: status,
                         verdict,
                         first_ms: i.received_ms,

@@ -29,6 +29,7 @@ test('reject inconsistent, oversized or ambiguous snapshots before painting', ()
     f => f.rows[0].notes[0].title = '界'.repeat(180000), f => f.rows[2].measure = {},
     f => f.rows[0].notes[0].details = ['ok', 1], f => f.rows[0].cues[0] = 'Success',
     f => f.rows[2].notes[0].investigation.duration_ms = 12,
+    f => f.rows[2].notes[0].investigation.plugin = {name:'unverified'},
     f => f.rows[2].notes[0].investigation.verdict.nonzero_exit = null,
     f => f.rows[2].notes[0].investigation.host = 'success',
     f => f.rows[3].notes[2].investigation.recovery.ready = f.rows[3].notes[1].id,

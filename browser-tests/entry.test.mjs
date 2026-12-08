@@ -77,7 +77,9 @@ test('live searches open beside the frozen tool or server investigation', async 
     assert.equal(await page.locator('#state').innerText(),'Frozen');
     assert.equal(await page.locator('#when').innerText(),receipt);
   }
-  await page.locator('#inspect').click();
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  await page.locator('#facts').getByText('demo-deploy').waitFor();
+  await page.locator('#facts').getByText('194 ms · source reported').waitFor();
   await page.locator('#context summary').click();
   assert.equal(await page.locator('#server-search').isVisible(),false);
   await search('#tool-search', '[data-view=tools][aria-current=page]');

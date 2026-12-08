@@ -38,6 +38,7 @@ function validateInvestigation(note, row) {
   }
   const v = e.verdict;
   check(row.measure.Calls && e.kind === 'tool' && v
+    && (e.plugin === undefined || string(e.plugin))
     && ['running','completed','failed','cancelled','denied','incomplete','conflict'].includes(e.host)
     && time(e.first_ms) && e.first_ms !== null && time(e.result_ms)
     && boolean(e.start_observed) && boolean(e.gap)

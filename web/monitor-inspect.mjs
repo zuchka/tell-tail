@@ -30,6 +30,7 @@ export function requestFields(note) {
 
 function toolFacts(list, e) {
   const v = e.verdict;
+  if (e.plugin) field(list, 'Plugin', e.plugin);
   field(list, 'Host', e.host[0].toUpperCase() + e.host.slice(1));
   const execution = v.execution_basis === 'failed_terminal_phase' ? 'Failed terminal phase'
     : v.execution === null ? 'Unknown' : v.execution ? 'Reported success' : 'Reported failure';

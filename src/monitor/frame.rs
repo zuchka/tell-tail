@@ -75,6 +75,8 @@ pub struct Note {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Investigation {
     Tool {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        plugin: Option<String>,
         host: crate::tool_trace::model::Status,
         verdict: crate::activity::reliability::ToolVerdict,
         first_ms: i64,

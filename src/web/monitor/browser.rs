@@ -128,12 +128,14 @@ mod tests {
     fn tool_inspection_uses_the_frozen_verdict_without_capturing_inputs() {
         let mut b = crate::monitor::fixture::batch();
         let item = &mut b.items[7];
+        item.plugin = Some("demo-deploy".into());
         item.duration_ms = Some(u64::MAX);
         item.duration_basis = Some("source_reported");
         item.terminal_received_ms = Some(item.received_ms + 500);
         let f = b.project(b.since_ms + 60_000);
         let v: Value = serde_json::from_slice(&encode(&f, 1).unwrap()).unwrap();
         let tool = &v["rows"][0]["notes"][0]["investigation"];
+        assert_eq!(tool["plugin"], "demo-deploy");
         assert_eq!(tool["host"], "completed");
         assert_eq!(tool["verdict"]["execution"], true);
         assert_eq!(tool["verdict"]["nonzero_exit"], 1);
