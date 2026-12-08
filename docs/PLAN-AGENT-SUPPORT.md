@@ -278,7 +278,7 @@ restart clears, and what a managed policy prevents.
 
 ## Step 4 · Prove Codex compatibility, then add Claude Code
 
-- [ ] **4.1 — Cover Codex CLI alongside Desktop.** Turn the mock-model
+- [x] **4.1 — Cover Codex CLI alongside Desktop.** Turn the mock-model
   `codex exec` test into a reproducible isolated check. Exercise a shared
   config, alternate `CODEX_HOME`, tools with and without inspection, and
   existing exporters. Verify a real interactive session when available.

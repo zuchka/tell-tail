@@ -176,3 +176,7 @@ macOS 27 arm64, default build. `cargo test --locked --lib service::preferences` 
 ## 8.3d · Keep archive checks available in builds without incident replay
 
 `cargo fmt --check`, default clippy and `cargo test --locked` passed (383 passed, two isolated tests ignored). The first minimal and notifications runs exposed a web-only import and incident test dependency. Gated those assertions while preserving the archive tests. `cargo clippy --all-targets --locked --no-default-features -- -D warnings` now passes. Full reduced suites are running. Next, exercise the interactive client.
+
+## 4.1 · Exercise interactive Codex with the same isolated exporter checks
+
+During installed validation, `python scripts/check_agent_clients.py codex-tui codex` passed all four runs on 0.171.0-alpha.13.2 with a local mock model. Each produced one real timed call, matching command and exit code only when requested. The first ad hoc TUI probe started a temporary daemon that raced cleanup. The repeatable test uses the inline UI with `--no-daemon` and disables network Git transports. Shared native IDs are covered by store tests. Simultaneous Desktop and CLI delivery still needs a disposable Desktop profile.

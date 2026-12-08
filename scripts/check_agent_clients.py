@@ -107,7 +107,71 @@ def calls(port, count):
         time.sleep(0.1)
 
 
-def codex(root, inspect):
+def interactive_codex(root, client):
+    """Run the real inline UI. Supply cursor replies, never answer prompts."""
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
+
+    def setup():
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+    proc = subprocess.Popen(
+        [
+            "codex",
+            "--no-daemon",
+            "--no-alt-screen",
+            "--sandbox",
+            "read-only",
+            "Use the local test tool",
+        ],
+        cwd=root,
+        env=client,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        preexec_fn=setup,
+    )
+    try:
+        end = time.monotonic() + 30
+        stop = None
+        tail = b""
+        while proc.poll() is None:
+            now = time.monotonic()
+            assert now < end, "interactive Codex timed out"
+            if stop is not None and now >= stop:
+                os.write(master, b"\x03")
+                stop = float("inf")
+            if not select.select([master], [], [], 0.1)[0]:
+                continue
+            buf = os.read(master, 65536)
+            for query, response in (
+                (b"\x1b[6n", b"\x1b[1;1R"),
+                (b"\x1b[c", b"\x1b[?1;2c"),
+                (b"\x1b[?u", b"\x1b[?0u"),
+            ):
+                if query in buf:
+                    os.write(master, response)
+            tail = (tail + buf)[-4096:]
+            if stop is None and b"Done" in tail:
+                os.write(master, b"\x03")
+                stop = now + 0.5
+        assert proc.returncode == 0, f"Codex TUI exit {proc.returncode}"
+    finally:
+        os.close(master)
+        os.close(slave)
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=6)
+
+
+def codex(root, inspect, interactive=False):
     home = root / ("alternate home" if inspect else ".codex")
     home.mkdir()
     with collector(root, inspect) as (_, port, _), model(responses) as url:
@@ -119,24 +183,31 @@ base_url = "{url}/v1"
 wire_api = "responses"
 supports_websockets = false
 '''
+        if interactive:
+            config += f'\n[projects.{json.dumps(str(root.resolve()))}]\ntrust_level = "trusted"\n'
+            config = "check_for_update_on_startup = false\n" + config
         (home / "config.toml").write_text(config + (root / "otel.toml").read_text())
         client = env(root)
         client["CODEX_HOME"] = str(home)
-        run = subprocess.run(
-            [
-                "codex",
-                "exec",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "read-only",
-                "Use the local test tool",
-            ],
-            cwd=root,
-            env=client,
-            capture_output=True,
-            timeout=35,
-        )
-        assert run.returncode == 0, f"Codex exit {run.returncode}"
+        client.update(GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0")
+        if interactive:
+            interactive_codex(root, client)
+        else:
+            run = subprocess.run(
+                [
+                    "codex",
+                    "exec",
+                    "--skip-git-repo-check",
+                    "--sandbox",
+                    "read-only",
+                    "Use the local test tool",
+                ],
+                cwd=root,
+                env=client,
+                capture_output=True,
+                timeout=35,
+            )
+            assert run.returncode == 0, f"Codex exit {run.returncode}"
         page = calls(port, 1)
         assert len(page["calls"]) == 1
         call = page["calls"][0]
@@ -392,6 +463,9 @@ def pi(root, inspect):
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["codex"]:
+        interactive = name == "codex-tui"
+        if interactive:
+            name = "codex"
         assert shutil.which(name), f"{name} not installed"
         for inspect in (False, True):
             with tempfile.TemporaryDirectory(prefix="agent smoke ") as tmp:
@@ -403,5 +477,8 @@ if __name__ == "__main__":
                     stderr=subprocess.DEVNULL,
                     text=True,
                 ).strip()
-                globals()[name](root, inspect)
+                if interactive:
+                    codex(root, inspect, interactive=True)
+                else:
+                    globals()[name](root, inspect)
                 print(version, "inspection", inspect, "passed")
