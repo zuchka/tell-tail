@@ -241,7 +241,7 @@ function detail(row) {
   text($('when'), [interval, note && `Received ${clock(note.received_ms)} · #${note.id}`].filter(Boolean).join(' · ') || 'Source details');
   const missing = mark !== null && row.marks[mark].errors !== '0';
   text($('preview'), note ? note.title : missing ? 'Error evidence unavailable for this interval.' : 'No retained preview for this selection.');
-  renderFacts($('facts'), note);
+  renderFacts($('facts'), note, row);
   if (mark !== null && BigInt(row.marks[mark].errors) > notes.filter(n => n.failed).length) {
     $('facts').append('\nSome error previews for this interval are unavailable.');
   }

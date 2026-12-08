@@ -95,6 +95,12 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#name').getByText(/MCP/).waitFor();
   assert.equal(await page.getByRole('button',{name:'More'}).count(),0);
   assert.equal(await page.getByRole('link',{name:'MCP diagnostics'}).count(),1);
+  await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
+  await page.locator('#facts').getByText(/reauthentication required/).waitFor();
+  await page.locator('#facts').getByText(/Sign in to this server again/).waitFor();
+  assert.equal(await page.locator('#record-link').isVisible(), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator('#back').click();
   await page.getByRole('button',{name:'Sources',exact:true}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText('Tool results and trace setup').waitFor();

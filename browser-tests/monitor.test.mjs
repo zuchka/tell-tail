@@ -196,6 +196,16 @@ test('split focus keeps the selected identity and honest outcomes at both sides 
   await page.locator('#inspect').click();
   assert.equal(await page.locator('#rail').isVisible(), false);
   await wait(page, '#facts', 'Recovered after 18s');
+  await wait(page, '#facts', 'Failure #9 at 10:42:13.000 UTC');
+  await wait(page, '#facts', 'Ready #11 at 10:42:31.000 UTC');
+  await wait(page, '#facts', '#10 · Server reported ready · run B');
+  await page.locator('#next').click();
+  await wait(page, '#facts', 'Other run · no recovery evidence');
+  assert.equal(await page.locator('#facts .good').count(), 0);
+  await page.locator('#strip .failure').click();
+  await wait(page, '#when', '#9');
+  await wait(page, '#facts', 'Ready #11');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.locator('#back').click();
   assert.equal(await page.locator('#rail').isVisible(), true);
   frame.rows = [frame.rows[0]];
