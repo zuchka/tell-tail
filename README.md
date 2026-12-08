@@ -28,7 +28,7 @@ The stream goes quiet for six seconds, then starts up again. Press **Space**
 to freeze the display while counting continues, **?** for help or **q** to quit.
 
 To try the [AI Activity demo](#ai-activity), run `tell-tail ai --demo --open`.
-Both demos use synthetic data and leave your own logs alone.
+Both demos use synthetic data and read none of your logs.
 
 <a id="built-in-demo"></a>
 <details>
@@ -98,66 +98,58 @@ on macOS and the system journal on Linux with systemd. Linux requires
 
 ## AI Activity
 
-Open one timeline for desktop connections, tool results and MCP diagnostics.
-On macOS, Tell-Tail automatically watches supported Codex Desktop events and
-Claude Desktop MCP logs. Codex tool results appear when tracing is enabled.
+See which tools your assistant ran, how long each call took and what failed.
+Try it in your browser with synthetic calls and MCP events.
 
 ```sh
-tell-tail ai --open
-tell-tail ai --source claude-desktop --open
 tell-tail ai --demo --open
 ```
 
-Open **Tools & MCP → Reliability** to drill from a
-tool or server count to the exact calls or events behind it. Follow a percentile
-to its ranked sample or an MCP recovery to the ready event that qualified it.
-[Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability)
+Select **demo-deploy · status**. The call failed after **194 ms**. Choose
+**Show calls in this execution** to see what else ran. The view stays still
+while collection continues. Choose **Return to live** to catch up or press
+**Ctrl+C** in the terminal to stop the demo.
 
-- Run `tell-tail doctor` for a read-only check of collection and signal receipt.
-  [Doctor checks and exit codes](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor)
-- Run `tell-tail history preview` to review saved fields and limits before enabling
-  local history. [Retention and imports](docs/DESKTOP-ACTIVITY.md#saved-reliability-history)
-- To add a Codex CLI run, preview the selected file with
-  `tell-tail history import --format codex-rollout --file rollout.jsonl --dry-run`.
-  Registered workspaces are available as filters. [Workspace and CLI history](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
-- Choose **Investigate → Preview incident export → Save selected incident**.
-  Reopen it with `tell-tail incident open tell-tail-incident.json`.
-  [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
+![AI Activity demo with the failed demo-deploy call selected and its duration and outcome in the inspector](docs/design/ai-demo-failed-call.png)
 
-### MCP diagnostics
-
-Watch existing Codex Desktop and Claude Desktop MCP logs on macOS:
-
-```sh
-tell-tail mcp --open
-# Synthetic failures and recovery; reads no client logs:
-tell-tail mcp --demo --open
-```
-
-The local dashboard groups reported failures by server and execution, shows a
-live searchable timeline, and distinguishes history, recovery, and source
-freshness. No server configuration change, plugin, or account is needed.
-See [MCP diagnostics](docs/MCP.md) for sources, headless output, and coverage limits.
-Read the [hosted MCP guide](https://tell-tail.dev/docs/mcp/) for installation
-and usage. MCP diagnostics require 0.4.0 or later; no source build is needed.
+On macOS, run `tell-tail ai --open` to watch supported Codex Desktop events
+and MCP logs from Codex Desktop and Claude Desktop. To follow your app in
+the same browser dashboard, choose [Logs → Manage sources](docs/LOG-SOURCES.md#add-and-inspect-a-file).
+Live Codex tool results require [tracing](#tool-call-tracing).
 
 ### Tool-call tracing
 
-Capture exported Codex tool results across hosted plugin namespaces, with a
-compact table, automatic provider filters, durations and execution outcomes.
-On macOS, enable a persistent local collector and exporter with:
+On macOS, `tell-tail tracing enable` configures Codex to send tool results
+to a local collector that starts at login. Restart Codex once, run a tool,
+then use `tell-tail tracing status` to find the dashboard and `tell-tail doctor`
+to check that results are arriving. [Setup and removal](docs/PLUGIN-TRACING.md#persistent-macos-setup) · [Desktop plugin](docs/PLUGIN-TRACING.md#install-the-desktop-plugin)
 
-```sh
-tell-tail tracing enable
-```
+By default, tracing keeps result metadata in memory. Codex can report
+a completed tool call even when the command it ran exits with an error. To see the
+command, exit code and available failure output, opt into
+[local call inspection](docs/PLUGIN-TRACING.md#local-call-inspection) separately.
 
-Restart Codex once after first setup. Tracing stays enabled across future app
-restarts and starts at login. Use `tracing status` or `tracing disable` to manage
-it. Default tracing keeps result metadata in memory. To inspect a selected call’s
-command, matching local request and failure output, explicitly enable
-[local call inspection](docs/PLUGIN-TRACING.md#local-call-inspection).
-See the [desktop plugin installation guide](docs/PLUGIN-TRACING.md#install-the-desktop-plugin)
-for the Apple Silicon bundle and setup instructions.
+### MCP diagnostics
+
+Run `tell-tail mcp --open` to watch existing MCP logs without changing server
+settings or enabling tracing. On macOS, Tell-Tail finds supported desktop
+logs automatically. On Linux, [specify a supported log directory](docs/MCP.md#cli-options).
+Try a synthetic failure and recovery on either platform with
+`tell-tail mcp --demo --open`.
+
+A quiet server log alone can’t tell you whether the server recovered.
+Tell-Tail looks for a **ready** event from the same client, server and
+execution as the failure. [How MCP diagnostics work](docs/MCP.md)
+
+### Investigate a failure
+
+In [Tools & MCP → Reliability](docs/DESKTOP-ACTIVITY.md#investigate-reliability),
+select a failure count to see the calls behind it. Select **p95** to see
+which call set the 95th percentile for duration.
+
+- **Missing results?** [Check collection](docs/DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor) with `tell-tail doctor`. It leaves your settings alone.
+- **Need history after a restart?** Run `tell-tail history preview` to review what [optional local history](docs/DESKTOP-ACTIVITY.md#saved-reliability-history) saves. You can also [import a Codex CLI session](docs/DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history).
+- **Revisiting an incident?** Choose **Investigate → Preview incident export → Save selected incident**. [Reopen it offline](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident) with `tell-tail incident open tell-tail-incident.json`.
 
 ## Everyday workflows
 
