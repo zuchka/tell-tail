@@ -51,7 +51,7 @@ export function renderDetail(container,item,group,loadRelated,onSelect,inputUrl,
     if(mode==='nearby'&&item.occurred_ms===null)continue;
     const section=disclosure(mode==='linked'?'Linked evidence':'Nearby in time');
     const list=el('ul','evidence-list');
-    section.append(el('p','',mode==='linked'?'Results with the same execution identifier.':'Within five seconds of the source timestamp. Timing does not establish a causal link.'),list);
+    section.append(el('p','',mode==='linked'?'Matching the current filters and the same execution identifier.':'Within the current filters and five seconds of the source timestamp. Timing alone cannot establish a link.'),list);
     let loaded=false;
     section.addEventListener('toggle',async()=>{
       if(!section.open||loaded)return;loaded=true;

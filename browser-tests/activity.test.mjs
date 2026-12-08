@@ -94,6 +94,41 @@ test('unified tool activity freezes revisions, pages dense data and searches bey
 
 });
 
+test('opening related evidence keeps the applied filters and never enables hidden diagnostics',async t=>{
+  const server=await monitorDesktop(['--demo']);
+  t.after(()=>server.close());
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(7000);
+  const reads=[];
+  page.on('request',r=>{
+    const url=new URL(r.url());
+    if (url.pathname.startsWith('/api/activity/')) reads.push(url);
+  });
+  await page.goto(server.url+'activity?view=tools');
+  await page.locator('.event-row').first().waitFor();
+  await page.locator('#pause').click();
+  await page.locator('button[data-category="tools"]').click();
+  await page.locator('#search').fill('demo-deploy');
+  await page.waitForFunction(()=>document.querySelectorAll('.event-row').length===1);
+  const items=()=>reads.filter(url=>url.pathname.endsWith('/items'));
+  const original=items().at(-1).searchParams;
+  assert.equal(original.get('q'),'demo-deploy');
+  await page.locator('.event-row').click();
+  const inspector=page.locator('#detail-content');
+  for(const name of ['Linked evidence','Nearby in time']) {
+    const next=page.waitForRequest('**/api/activity/items?*');
+    await inspector.getByText(name,{exact:true}).click();
+    const q=new URL((await next).url()).searchParams;
+    for(const [key,value] of original) assert.equal(q.get(key),value,key);
+    assert.equal(q.has('diagnostics'),false);
+    assert.ok(name==='Linked evidence' ? q.has('scope') : q.has('since') && q.has('until'));
+  }
+  assert.equal(reads.filter(u=>u.pathname.endsWith('/events')).length,1);
+  assert.ok(reads.every(u=>!u.searchParams.has('input')));
+});
+
 test('empty, expired and restarted views stay explicit; exact times and narrow inspection are accessible',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'tell-tail-activity-states-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const file=join(dir,'desktop.log');await writeFile(file,'');
