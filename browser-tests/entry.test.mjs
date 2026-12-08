@@ -57,6 +57,7 @@ test('the MCP-only monitor includes live exported calls without inspection input
   await page.locator('#facts').getByText('Reported failure').waitFor();
   await page.locator('#facts').getByText('123 ms · source reported').waitFor();
   assert.equal(await page.locator('#record-link').isVisible(),false);
+  assert.equal(await page.locator('#reliability').isVisible(),false);
   await page.locator('#context summary').click();
   assert.equal(await page.locator('#tool-search').getAttribute('href'), '/mcp?view=traces');
   await page.getByLabel('Failures only').check();
@@ -155,7 +156,7 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#traces-tab[aria-selected=true]').waitFor();
 });
 
-test('More keeps four collector-wide routes, even without a selected source', async t => {
+test('More keeps only the timeline and saved evidence, even without a selected source', async t => {
   const {server,page} = await launch(t,monitorDesktop,['--demo']);
   const more = page.getByRole('button',{name:'More',exact:true});
   for (const path of ['', 'monitor?source=999']) {
@@ -168,7 +169,7 @@ test('More keeps four collector-wide routes, even without a selected source', as
     assert.equal(await more.getAttribute('aria-expanded'),'true');
     const routes = await page.locator('nav a:visible, #investigations a:visible').evaluateAll(links =>
       links.map(a => a.getAttribute('href')));
-    assert.deepEqual(routes, ['/activity','/activity/reliability',
+    assert.deepEqual(routes, ['/activity',
       '/activity/reliability?dataset=saved&range=all','/activity/reliability?dataset=unmatched&range=all']);
     assert.equal(await page.evaluate(() => document.activeElement.textContent),'Activity timeline');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -182,7 +183,7 @@ test('More keeps four collector-wide routes, even without a selected source', as
   }
 });
 
-test('the timeline reaches tools, problems and MCP diagnostics with no source selected at 360px', async t => {
+test('the timeline reaches tools, problems, reliability and MCP diagnostics without a source at 360px', async t => {
   const dir = await mkdtemp(join(tmpdir(),'tt-empty-'));
   t.after(() => rm(dir, {recursive:true,force:true}));
   const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
@@ -195,6 +196,9 @@ test('the timeline reaches tools, problems and MCP diagnostics with no source se
     await page.locator('[data-view='+view+'][aria-current=page]').waitFor();
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('link',{name:'Reliability',exact:true}).click();
+  await page.getByText(/No retained observations match/).waitFor();
+  await page.getByRole('link',{name:'Tools & MCP'}).click();
   await page.getByRole('link',{name:'MCP diagnostics'}).click();
   await page.locator('#timeline-tab[aria-selected=true]').waitFor();
 });

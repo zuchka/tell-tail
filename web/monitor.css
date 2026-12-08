@@ -207,13 +207,13 @@ nav { flex-wrap: wrap }
 }
 #explore { color: var(--tt-accent); cursor: pointer }
 #explore[aria-expanded=true] { background: var(--tt-selected) }
-#investigations { border-top: 1px solid var(--tt-border); display: grid; grid-template-columns: repeat(4,auto); justify-content: end; padding: 8px 20px; gap: 20px }
+#investigations { border-top: 1px solid var(--tt-border); display: flex; justify-content: end; padding: 8px 20px; gap: 20px }
 #investigations a, #record-link { display: block; width: fit-content; padding: 6px 0 }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
-@media (max-width: 640px) {
-  #investigations { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 8px 12px; gap: 0 12px }
+@media (max-width: 480px) {
+  #investigations { flex-direction: column; padding: 6px 12px; gap: 0 }
   #investigations a { padding-block: 10px }
 }
