@@ -22,6 +22,62 @@ async function json(server,href) {
   const r=await fetch(new URL(href,server.url));if(!r.ok)assert.fail(href+' returned '+r.status+' '+await r.text());
   const v=await r.json();assert.doesNotMatch(JSON.stringify(v),/PRIVATE_/);return v;
 }
+async function monitorPage(t,server,path='') {
+  const browser=await chromium.launch();t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:360,height:780}});
+  page.setDefaultTimeout(6000);
+  const errors=[],historyRequests=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  t.after(()=>assert.deepEqual(errors,[]));
+  page.on('request',r=>{
+    if(/\/api\/activity\/(history|reliability)/.test(r.url())) historyRequests.push(new URL(r.url()));
+  });
+  await page.goto(server.url+path);
+  const time=page.getByLabel('Time window',{exact:true});
+  const panel=page.locator('#history-panel');
+  return {page,time,panel,historyRequests};
+}
+
+test('the time selector isolates saved and unmatched records and restores a frozen investigation',async t=>{
+  const {cli,start}=await fixture(t);
+  cli('history','enable','--days','3','--mib','12');
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  cli('history','disable');
+  const server=await start();
+  const {page,time,panel,historyRequests}=await monitorPage(t,server);
+  await page.locator('#inspect').click();
+  const receipt=await page.locator('#clock').innerText();
+  assert.deepEqual(historyRequests,[]);
+  for(const [lane,n] of [['saved',4],['unmatched',1]]){
+    await time.selectOption(lane);
+    await panel.getByText(/Capture disabled · 3 days · 12 MiB/).waitFor();
+    assert.equal(await page.locator('#layout').isVisible(),false);
+    assert.equal(await page.locator('#manage-monitor').isVisible(),false);
+    assert.equal(await panel.getByRole('button',{name:'Save selected incident'}).count(),0);
+    await panel.getByText('Preview incident export').click();
+    await panel.getByText('Save selected incident').waitFor();
+    await panel.getByRole('button',{name:n+' records',exact:true}).click();
+    await panel.locator('.members tbody').waitFor();
+    assert.equal(await panel.locator('.members tbody tr').count(),n);
+    await panel.getByRole('button',{name:/^Record /}).first().click();
+    await panel.getByText('Imported history',{exact:true}).waitFor();
+    assert.equal(new URL(await panel.locator('a').first().getAttribute('href'),server.url).searchParams.get('dataset'),lane);
+    assert.doesNotMatch(await panel.innerText(),/PRIVATE/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await time.inputValue(),'minute');
+  assert.ok(await page.locator('#detail').isVisible());
+  assert.equal(await page.locator('#clock').innerText(),receipt);
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+  await time.selectOption('saved');
+  await panel.getByText('Preview incident export').waitFor();
+  await page.getByRole('button',{name:'Go live'}).click();
+  await page.locator('#state').getByText('Live',{exact:true}).waitFor();
+  assert.equal(await page.locator('#detail').isVisible(),false);
+  assert.equal(await panel.locator('.members').count(),0);
+});
+
 test('saved and unmatched groups preview exactly their own retained incident',async t=>{
   const {cli,start}=await fixture(t);
   cli('history','enable');

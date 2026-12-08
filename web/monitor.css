@@ -32,6 +32,15 @@ button:disabled { cursor: default; opacity: .6 }
 #scope, .identity h1, .evidence span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 #scope:not(:empty)::before { content: "/"; margin-right: 14px }
 .window, #finding, .clock, #kind { margin-left: auto }
+#time-window { field-sizing: content; font: inherit; min-width: 0; color: var(--tt-text); background: var(--tt-surface); border: 1px solid var(--tt-border); border-radius: 6px; padding: 7px }
+.past :is(#layout, #notice, #missing, #scope, #omitted, footer, #manage-monitor, #explore, #investigations) { display: none }
+#history-panel { padding: 18px 20px; font-size: 13px; overflow-wrap: anywhere }
+#history-refresh { margin-left: auto }
+#history-status { color: var(--tt-muted); margin: 4px 0 12px }
+#history-results > p { margin-bottom: 8px }
+#history-results summary { cursor: pointer; padding-block: 7px }
+#history-results .archive-rail button:hover { background: #222a24 }
+#history-results .archive-rail button[aria-pressed=true] { background: #2a3c2c }
 #state { color: var(--info); font-weight: 550 }
 #state::before { content: "●"; margin-right: 6px; font-size: 10px }
 #freeze[aria-pressed=true], .primary { background: #7ee787; color: #17251c; border-color: transparent }
@@ -79,7 +88,8 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
   .brand img { width: 26px; height: 26px }
   #scope, #kind, #columns, .evidence.http span:nth-child(n+4) { display: none }
   .window { font-size: 12px }
-  #focus, #empty { padding: 14px 12px }
+  #focus, #empty, #history-panel { padding: 14px 12px }
+  #time-window { min-height: 38px; font-size: 12px }
   .identity, .measure { gap: 7px }
   .measure > div { flex-basis: 100% }
   #finding { margin: 0 auto 0 0 }
@@ -88,7 +98,12 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
   .clock { margin-left: 0 }
   button { min-height: 38px; padding-inline: 10px }
 }
-@media (max-width: 345px) { .window { display: none } #state { margin-left: auto } }
+@media (max-width: 460px) {
+  body[data-kind=activity] .brand { font-size: 0; gap: 0 }
+  #history-panel .identity { flex-wrap: wrap }
+  #history-title { white-space: normal }
+}
+@media (max-width: 345px) { #minute-label { display: none } #state { margin-left: auto } }
 #inspect, #steps { margin-left: auto }
 #steps { display: flex; align-items: center; gap: 9px; font: 12px var(--mono) }
 #steps, #inspect, #back { flex: none }

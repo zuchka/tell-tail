@@ -7,6 +7,8 @@ import { renderFacts, renderNearby, requestFields } from './monitor-inspect.mjs'
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
 const mcp = document.body.dataset.kind === 'mcp';
+$('time-window').hidden = !activity;
+$('minute-label').hidden = activity;
 $('explore').hidden = !activity;
 $('diagnostics').hidden = !mcp;
 if (activity || mcp) $('tool-search').href = activity ? '/activity?view=tools' : '/mcp?view=traces';
@@ -329,10 +331,6 @@ function paint() {
   text($('empty'), 'No sources yet. Add a log file or wait for activity.');
   $('empty').hidden = !!row || !!requestedKey;
   $('focus').hidden = !row;
-  $('freeze').disabled = !row;
-  $('freeze').setAttribute('aria-pressed', String(frozen));
-  text($('freeze'), frozen ? 'Go live' : 'Freeze');
-  text($('edge'), frozen || ['Complete', 'Stopped', 'Failed'].includes(row?.status) ? 'End' : 'Now');
   text($('clock'), clock(shown.at_ms));
   if (!row) return;
   const [value, unit, finding, tone, description] = readout(row);
@@ -356,26 +354,85 @@ function paint() {
   evidence(row);
 }
 
+// Keep the minute and its open investigation mounted. Back must restore
+// the exact selection, even if the collector has since dropped that row.
+let archive;
+async function openHistory() {
+  const dataset = $('time-window').value;
+  if (dataset === 'minute') return returnToMinute(false);
+  const y = archive?.y ?? scrollY;
+  archive?.controller.abort();
+  const controller = new AbortController();
+  archive = {controller, y};
+  frozen = true;
+  document.body.classList.add('past');
+  $('history-panel').hidden = false;
+  text($('history-title'), $('time-window').selectedOptions[0].text);
+  text($('history-scope'), dataset === 'saved'
+    ? 'Local archive · All workspaces. Unmatched imports are counted separately.'
+    : 'All workspaces · Imports without a reliable match. Excluded from saved counts.');
+  text($('history-status'), 'Reading local history…');
+  $('history-results').replaceChildren();
+  status(connection);
+  try {
+    const {readHistory} = await import('./monitor-history.mjs');
+    if (!controller.signal.aborted) readHistory(dataset, controller.signal);
+  } catch {
+    if (!controller.signal.aborted) text($('history-status'), 'History unavailable. Refresh to retry.');
+  }
+}
+function returnToMinute(resume) {
+  const {controller, y} = archive;
+  controller.abort();
+  archive = null;
+  document.body.classList.remove('past');
+  $('time-window').value = 'minute';
+  $('history-panel').hidden = true;
+  $('history-results').replaceChildren();
+  if (resume || !currentRow()) leave(true);
+  else status(connection);
+  $('time-window').focus({preventScroll:true});
+  window.scrollTo(0, resume ? 0 : y);
+}
+if (activity) {
+  $('time-window').onchange = $('history-refresh').onclick = openHistory;
+  $('history-back').onclick = () => returnToMinute(false);
+}
+
 let connection = 'Connecting';
 function status(value) {
   connection = value;
   const trouble = ['Stale', 'Invalid frame', 'Reconnecting'].includes(value);
   updateInputs(latest, trouble ? value : null);
+  $('freeze').disabled = !archive && !currentRow();
+  $('freeze').setAttribute('aria-pressed', String(frozen));
+  text($('freeze'), frozen ? 'Go live' : 'Freeze');
+  text($('edge'), frozen || ['Complete', 'Stopped', 'Failed'].includes(currentRow()?.status) ? 'End' : 'Now');
+  text($('state'), frozen ? 'Frozen' : trouble ? 'Offline' : value);
+  if (archive) return;
   const now = latest?.rows.find(r => r.key === currentRow()?.key);
   const changed = frozen && (!now || now.revision !== currentRow()?.revision
     || ['Complete','Stopped','Failed','Paused','Stale'].includes(now.status) && currentRow()?.status !== now.status);
   $('notice').hidden = !trouble && !changed;
   $('retry').hidden = !trouble;
   text($('connection'), trouble ? value + (shown ? ' · Last valid view retained' : ' · Waiting for data') : changed ? (now ? 'Current source · ' + now.status + ' · Go live to refresh' : 'Source removed · Frozen evidence retained') : '');
-  text($('state'), frozen ? 'Frozen' : trouble ? 'Offline' : value);
 }
 function freeze() {
+  if (archive) return returnToMinute(true);
   if (currentRow()) leave(frozen);
 }
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.target.closest('dialog')) return;
+  if (archive) {
+    if (event.key === 'Escape') returnToMinute(false);
+    if (event.key === ' ' && event.target === document.body) {
+      event.preventDefault();
+      returnToMinute(true);
+    }
+    return;
+  }
   if (event.key === 'Escape' && !$('investigations').hidden) return toggleMore();
   if (!shown) return;
   if (event.key === 'Escape' && inspection) return leave(false);

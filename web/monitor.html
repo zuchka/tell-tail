@@ -16,7 +16,12 @@
   <header class="top">
     <div class="brand"><img src="/logo.svg" width="30" height="30" alt="">tell-tail</div>
     <span id="scope"></span>
-    <span class="window">Last 60s</span>
+    <span class="window" id="minute-label">Last 60s</span>
+    <select class="window" id="time-window" aria-label="Time window" hidden>
+      <option value="minute">Last 60s</option>
+      <option value="saved">Saved history</option>
+      <option value="unmatched">Unmatched imports</option>
+    </select>
     <span id="state" role="status">Connecting</span>
     <button id="freeze" disabled>Freeze</button>
   </header>
@@ -94,6 +99,16 @@
     <div class="legend"><span><b>▅</b> <span id="legend-unit">Records/s</span></span><span><b class="bad">!</b> <span id="legend-error">Error</span></span><span id="recovery" hidden><b class="good">+</b> Recovery</span><span id="other" hidden><b>o</b> Other run</span><span>2s each</span></div>
     <span class="clock">Window ends · <time id="clock">—</time></span>
   </footer>
+  <main id="history-panel" hidden>
+    <div class="identity">
+      <button id="history-back">← Back</button>
+      <h1 id="history-title"></h1>
+      <button id="history-refresh">Refresh</button>
+    </div>
+    <p id="history-scope"></p>
+    <p id="history-status" role="status"></p>
+    <div id="history-results" class="review"></div>
+  </main>
   <nav aria-label="Monitor options">
     <button id="manage-monitor" aria-haspopup="dialog">Sources</button>
     <a id="diagnostics" href="/mcp?view=timeline" hidden>MCP diagnostics</a>
