@@ -1,5 +1,5 @@
-import {el} from './activity-format.mjs';
-import {coverageText, metricName} from './reliability-render.mjs';
+import {clientNames, el} from './activity-format.mjs';
+import {coverageText, evidence, metricName, record} from './reliability-render.mjs';
 
 // Watch places results on the strip. Reliability uses the first receipt
 // of a call, which can be earlier. Only widen the range on request.
@@ -30,7 +30,7 @@ function readerLink(label, href) {
   return a;
 }
 
-function counts(group) {
+function counts(group, link) {
   const list = el('dl','counts');
   const rest = new Set(Object.keys(group.metrics));
   function add(label, ...metrics) {
@@ -38,9 +38,9 @@ function counts(group) {
     for (const key of metrics) {
       const cell = group.metrics[key] ?? group.percentiles[key];
       const display = cell.unit ? cell.value : cell.witness ? cell.witness.ms + ' ms' : 'Unavailable';
-      const a = readerLink(display, cell.href);
+      const a = link(display, cell.href);
       a.dataset.metric = key;
-      a.setAttribute('aria-label', metricName(key) + ', ' + display + ' (new tab)');
+      a.setAttribute('aria-label', metricName(key) + ', ' + display);
       if (value.childElementCount) value.append(' / ');
       value.append(a);
       rest.delete(key);
@@ -66,6 +66,76 @@ function counts(group) {
   return [main,extra];
 }
 
+// Follow signed pages and their witnesses in place. Keep only URLs for
+// retracing steps, not an accumulating copy of a busy collector's records.
+function drill(target, pin, lifetime, expired) {
+  let pending, origin;
+  const trail = [];
+  function link(label, href) {
+    const button = el('button','drill',label);
+    button.onclick = () => {
+      if (!target.contains(button)) {
+        origin?.removeAttribute('aria-pressed');
+        origin = button;
+        origin.setAttribute('aria-pressed','true');
+        trail.length = 0;
+      }
+      if (trail.at(-1) !== href) trail.push(href);
+      show(href);
+    };
+    return button;
+  }
+  async function show(href) {
+    pending?.abort();
+    pending = new AbortController();
+    const signal = AbortSignal.any([lifetime,pending.signal]);
+    const close = el('button','','Return to counts');
+    close.onclick = () => {
+      pending.abort();
+      target.replaceChildren();
+      origin.removeAttribute('aria-pressed');
+      origin.focus();
+    };
+    const content = el('div');
+    content.setAttribute('role','region');
+    content.setAttribute('aria-label','Contributing records');
+    content.textContent = 'Reading frozen records…';
+    target.replaceChildren(close);
+    if (trail.length > 1) {
+      const prev = el('button','','Previous evidence');
+      prev.onclick = () => { trail.pop(); show(trail.at(-1)); };
+      target.append(prev);
+    }
+    target.append(content);
+    close.focus();
+    try {
+      const url = new URL(href,location.origin);
+      const id = url.pathname.match(/^\/api\/activity\/item\/(\d+)$/)?.[1];
+      if (url.origin !== location.origin || (!id && url.pathname !== '/api/activity/reliability/evidence')
+        || url.searchParams.has('input') || url.searchParams.get('epoch') !== pin.epoch
+        || url.searchParams.get('as_of') !== pin.as_of) throw Error();
+      const r = await fetch(url,{signal,cache:'no-store'});
+      if (signal.aborted) return;
+      if (r.status === 410) return expired();
+      if (!r.ok) throw Error();
+      const data = await r.json();
+      if (signal.aborted) return;
+      content.replaceChildren();
+      if (id) {
+        if (data.id !== id) throw Error();
+        record(content,data);
+      } else {
+        if (data.epoch !== pin.epoch || data.as_of !== pin.as_of) throw Error();
+        evidence(content,data,link);
+        if (data.next_href) content.append(link('Next page',data.next_href));
+      }
+    } catch {
+      if (!signal.aborted) content.textContent = 'Records unavailable. Select the count to retry.';
+    }
+  }
+  return link;
+}
+
 export function reviewSelection(target, frame, row, note, mark, signal) {
   const server = !!row.measure.Server;
   const by = choice('Reliability group', server
@@ -83,14 +153,16 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
     pending?.abort();
     pending = new AbortController();
     const current = AbortSignal.any([signal,pending.signal]);
+    function expired() {
+      if (current.aborted) return;
+      pending.abort();
+      body.textContent = 'This snapshot expired. Go live and select a new observation.';
+    }
     body.textContent = 'Reading frozen counts…';
     try {
       const r = await fetch(query(frame,row,note,mark,by.value,range.value), {signal:current,cache:'no-store'});
       if (current.aborted) return;
-      if (r.status === 410) {
-        body.textContent = 'This snapshot expired. Go live and select a new observation.';
-        return;
-      }
+      if (r.status === 410) return expired();
       if (!r.ok) throw Error();
       const data = await r.json();
       if (current.aborted) return;
@@ -101,10 +173,15 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
         return;
       }
       const d = group.dimensions;
-      const title = [d.provider,d.tool,d.server,d.scope,d.client].filter(Boolean).join(' · ');
+      const client = frame.demo ? 'Demo' : clientNames[d.client] || d.client;
+      const title = [d.provider,d.tool,d.server,d.scope && 'Run containing #' + note.id,client].filter(Boolean).join(' · ');
+      const members = el('div');
+      members.id = 'members';
+      const link = drill(members,data,current,expired);
       body.replaceChildren(el('strong','',title),
         el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'),
-        ...counts(group), el('p','context',coverageText(data.coverage)),
+        ...counts(group,link), link('Highlights and records',group.investigation_href), members,
+        el('p','context',coverageText(data.coverage)),
         readerLink('Full investigation at this snapshot (new tab)',group.investigation_href));
     } catch {
       if (!current.aborted) body.textContent = 'Reliability unavailable. Reopen to retry.';

@@ -111,7 +111,25 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #review .counts { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,auto); margin: 0; max-width: 460px }
 #review .counts > * { border-bottom: 1px solid var(--tt-border); padding: 7px 0; margin: 0 }
 #review .counts dd { text-align: right; padding-left: 8px }
-#review .counts a { padding: 6px 4px; font-family: var(--mono) }
+#review .drill { color: var(--tt-accent); text-decoration: underline; background: transparent; border: 0; min-height: 0; padding: 0; text-align: left; overflow-wrap: anywhere }
+#review .drill[aria-pressed] { background: var(--tt-selected); outline: 2px solid var(--tt-accent) }
+#review .counts button { padding: 6px; margin-block: -6px; font-family: var(--mono) }
+#members:not(:empty) { margin-block: 12px; container-type: inline-size }
+#members > button { margin: 0 6px 6px 0 }
+#members h2 { margin-block: 8px; font-size: 15px }
+#members dl { display: grid; grid-template-columns: minmax(0, 38%) minmax(0,1fr); gap: 6px 10px }
+#members dt { color: var(--tt-muted) }
+#members dd { margin: 0 }
+#members table { width: 100%; table-layout: fixed; border-collapse: collapse }
+#members th, #members td { padding: 7px 6px; border-bottom: 1px solid var(--tt-border); text-align: left; vertical-align: top }
+#members tr[data-witness] { background: var(--tt-selected) }
+@container (max-width: 580px) {
+  #members table, #members tbody { display: block }
+  #members thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  #members tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--tt-border); padding-block: 6px }
+  #members td { padding: 3px 6px; border: none }
+  #members td .context { margin: 0 }
+}
 .nearby-filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center }
 .nearby-filters select { font: inherit; background: var(--tt-surface); color: inherit; border: 1px solid var(--tt-border); border-radius: 5px; padding: 6px; max-width: 100% }
 .nearby-filters label { display: flex; align-items: center; gap: 4px; cursor: pointer; min-height: 32px }

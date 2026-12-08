@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, monitorDesktop } from './helpers.mjs';
@@ -46,8 +46,8 @@ test('a frozen record resolves exactly one qualified group before summary pagina
   assert.equal((await fetch(new URL(href.replace(first.epoch,'old'),url))).status,410);
 });
 
-async function inspectDemo(t) {
-  const server = await monitorDesktop(['--demo']);
+async function launch(t, args = ['--demo']) {
+  const server = await monitorDesktop(args);
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -57,6 +57,10 @@ async function inspectDemo(t) {
   page.on('pageerror',e => errors.push(e.message));
   t.after(() => assert.deepEqual(errors,[]));
   await page.goto(server.url);
+  return page;
+}
+async function inspectDemo(t) {
+  const page = await launch(t);
   await page.locator('#notes button').filter({hasText:'status'}).click();
   return page;
 }
@@ -92,4 +96,57 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   await page.locator('#back').click();
   assert.equal(await panel.isVisible(),false);
   assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
+
+test('Inspect follows ranked timings and individual calls without leaving the selected failure', async t => {
+  const page = await inspectDemo(t);
+  const receipt = await page.locator('#when').innerText();
+  await page.locator('#reliability > summary').click();
+  await page.getByLabel('Reliability group').selectOption('execution');
+  const p95 = page.locator('[data-metric=p95]');
+  await p95.click();
+  const records = page.locator('#members');
+  await records.getByText(/Nearest rank 3 of 3/).waitFor();
+  const witness = records.locator('tr[data-witness] button');
+  const title = await witness.innerText();
+  await witness.click();
+  await records.getByRole('heading',{name:title+' · list'}).waitFor();
+  await records.getByText('265 ms').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await records.getByText('Previous evidence').click();
+  await records.getByText(/Nearest rank 3 of 3/).waitFor();
+  await records.getByText('Return to counts').click();
+  assert.ok(await p95.evaluate(b=>b===document.activeElement));
+  await page.locator('[data-metric=reported_failure]').click();
+  await records.locator('tbody').waitFor();
+  assert.equal(await records.locator('tbody tr').count(),1);
+  assert.match(await records.innerText(), /status/);
+  assert.equal(await page.locator('#when').innerText(), receipt);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
+
+test('an MCP count keeps the matching Ready and failures pinned while intake advances', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'tt-mcp-review-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const file = join(dir,'desktop.log');
+  await writeFile(file,'');
+  const page = await launch(t,['--source','codex-desktop','--log-dir',dir]);
+  await page.locator('#name').getByText('Desktop logs').waitFor();
+  const event = (n,status,run) => '2026-12-07T10:42:0'+n+'Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status='+status+' threadId=PRIVATE_'+run+' hostId=local\n';
+  await appendFile(file,event(1,'failed','A')+event(2,'ready','B')+event(3,'ready','A'));
+  await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
+  await page.locator('#reliability > summary').click();
+  await page.locator('[data-metric=recovered]').getByText('1',{exact:true}).click();
+  const records = page.locator('#members');
+  await appendFile(file,event(4,'failed','A'));
+  await records.getByText(/^Ready record/).click();
+  await records.getByText('2026-12-07T10:42:03.000Z',{exact:true}).waitFor();
+  await records.getByText('Previous evidence').click();
+  await records.getByText(/^Group /).click();
+  await records.getByText('2026-12-07T10:42:01.000Z',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-metric=failures]').innerText(),'1');
+  assert.doesNotMatch(await records.innerText(),/PRIVATE/);
+  await page.locator('#freeze').click();
+  await page.locator('#finding').getByText('Unresolved').waitFor();
 });
