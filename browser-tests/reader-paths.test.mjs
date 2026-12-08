@@ -310,7 +310,9 @@ for (const replay of [false,true]) {
     const failure = replay ? 'tool_error' : 'execution_failed';
     await page.goto(server.url + (replay ? '' : '?view=tools'));
     const row = page.locator(`.event-row[data-outcome="${failure}"]`);
-    await row.click();
+    // Press near the top edge. Revealing Return to live on focus used to
+    // move this row below the pointer before the click could complete.
+    await row.click({position:{x:24,y:12}});
     const id = await row.getAttribute('data-id');
     const detail = page.locator('#detail-content');
     await detail.getByText('Synthetic replay',{exact:true}).waitFor();
