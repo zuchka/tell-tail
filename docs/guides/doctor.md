@@ -1,6 +1,8 @@
 # Troubleshoot missing telemetry with doctor
 
-In `tell-tail .`, press **s** if Watch opens. Check that **Monitor tool calls and timing** is on and **Show Codex tools here** is selected. A checked MCP client supplies server events independently of tool calls.
+In `tell-tail .`, press **s** if Watch opens. Focus a configured Mac observer and press **v** to check delivery and its last real result. For Codex, check **Monitor tool calls and timing** and **Show Codex tools here**. A checked MCP client supplies server events independently of tool calls.
+
+The collector's **tools.result** check accepts a recognized result from any configured agent. Use **v** to verify a specific client. A disabled Codex exporter is normal when Pi or Claude Code uses the receiver alone.
 
 If the dashboard is empty, check whether the collector received anything. This command reads configuration and status without sending a test call, changing settings or creating an archive.
 
@@ -14,7 +16,7 @@ tell-tail doctor
 | --- | --- |
 | Collector unavailable | For a managed Mac installation, run `tell-tail tracing status`. Use its dashboard address. |
 | Receiver unavailable | Check that the configured exporter and the running collector use the same receiver port. |
-| `tools.receiver` is `ok` and `tools.result` is `waiting` | Restart Codex after setup, run a tool, then check again. A listening port alone proves only that a connection is possible. |
+| `tools.receiver` is `ok` and `tools.result` is `waiting` | Reload the configured client after setup, run a tool, then check again. A listening port alone proves only that a connection is possible. |
 | History has a gap | Check `tell-tail history status`. A gap marks an interruption or missed updates. The number of missed calls is unknown. |
 
 Open **Sources** in an agent session. Check how many files the collector follows and whether it’s receiving tool results. **Coverage and trace setup** shows rejected input and unreadable files. **Host capabilities** tells you which signals each client can supply.

@@ -50,7 +50,7 @@
       "action": "No action needed.",
       "age_ms": 0,
       "code": "tools.batch",
-      "finding": "The receiver accepted an OTLP batch.",
+      "finding": "The receiver accepted a telemetry batch.",
       "observed_at_ms": 172800000,
       "source": "trace_snapshot",
       "status": "ok"
@@ -59,7 +59,7 @@
       "action": "No action needed.",
       "age_ms": 0,
       "code": "tools.result",
-      "finding": "The live collector accepted a recognizable Codex tool result.",
+      "finding": "The live collector accepted a recognizable tool result.",
       "observed_at_ms": 172800000,
       "source": "authenticated_tool_results",
       "status": "ok"
