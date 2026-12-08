@@ -3,6 +3,8 @@
 pub mod agent;
 #[cfg(feature = "web")]
 mod chat_names;
+#[cfg(feature = "web")]
+mod claude_inspect;
 mod correlate;
 pub(crate) mod identity;
 pub mod inspection;

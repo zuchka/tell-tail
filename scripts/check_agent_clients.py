@@ -227,7 +227,13 @@ def claude(root, inspect):
         grant = grants / "claude_code.grant"
         grant.write_text(
             json.dumps(
-                dict(agent="claude_code", port=trace, token=token, inspect=inspect)
+                dict(
+                    agent="claude_code",
+                    port=trace,
+                    token=token,
+                    inspect=inspect,
+                    projects=str(root / ".claude/projects") if inspect else None,
+                )
             )
         )
         grant.chmod(0o600)
@@ -275,7 +281,19 @@ def claude(root, inspect):
             capture_output=True,
         )
         assert run.returncode == 0
-        results = calls(port, 2)["calls"]
+        page = calls(port, 2)
+        results = page["calls"]
+        if inspect:
+            for c in results:
+                path = f"/api/traces/call/{c['id']}?as_of={page['as_of']}&input=1"
+                detail = request(
+                    port, path, headers={"X-Tell-Tail-Inspect": "local-input"}
+                )
+                assert Path(json.loads(detail)["input"]).name == (
+                    "demo.log" if c["execution_success"] else "absent.log"
+                )
+        else:
+            assert all("inspection" not in c for c in results)
         assert len(results) == 2
         assert sorted(c["execution_success"] for c in results) == [False, True]
         assert all(
@@ -289,7 +307,7 @@ def claude(root, inspect):
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["codex"]:
         assert shutil.which(name), f"{name} not installed"
-        for inspect in (False,) if name == "claude" else (False, True):
+        for inspect in (False, True):
             with tempfile.TemporaryDirectory(prefix="agent smoke ") as tmp:
                 root = Path(tmp)
                 version = subprocess.check_output(

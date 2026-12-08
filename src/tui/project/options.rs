@@ -69,7 +69,7 @@ impl Options {
                         c.agent,
                         service::claude::read(root, &home),
                         service::claude::settings,
-                        false,
+                        true,
                         "Restart Claude Code to reload user settings.",
                     );
                 }

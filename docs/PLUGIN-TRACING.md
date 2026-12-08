@@ -412,3 +412,12 @@ destinations alone. A global or logs-specific destination can block setup.
 The receiver requires the Claude Code service resource and matches the
 tool-use ID inside its session. It discards prompts, outputs and error
 messages. A rejected decision carries no execution verdict or timing.
+
+**Optional Claude Code inspection** checks the exact session and tool-use
+ID against the last 1 MiB of a matching local session when a result arrives.
+It checks up to 128 project folders and 256 recent lines, with at most 16
+lookups per batch. Bash commands and Read, Edit or Write paths may be
+sensitive. At most 1,536 bytes are available through the private input
+request. Missing files, late writes and unmatched IDs leave the input
+unknown. No additional trace destination or prompt logging is enabled.
+Conversation branch IDs do not establish tool parents.

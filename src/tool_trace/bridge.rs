@@ -18,6 +18,8 @@ use std::{
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<PathBuf>,
     pub agent: Agent,
     pub port: u16,
     pub token: String,

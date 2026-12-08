@@ -79,3 +79,16 @@ Verified with Claude Code CLI 2.1.220 on macOS arm64. An isolated probe confirme
 ## 4.3 · Stage Claude Code user telemetry in the project picker
 
 `cargo test --locked --lib service::claude` passed repeat, signal isolation and exact disable fixtures. All nine `python scripts/check_project_terminal.py` cases passed after a default build, including Claude review, cancel, watch-once protection and managed skip. The CLI probe used isolated user settings with the same fields. Full installed picker-to-client acceptance remains separate. Next, bound optional inspection.
+
+### Baseline CI follow-up
+
+[Main Checks](https://github.com/zuchka/tell-tail/actions/runs/48131412552)
+finished with two Linux dashboard failures. Saved MCP recovery failed during
+history status and the log source edit test read text from an absent node.
+[Main Release](https://github.com/zuchka/tell-tail/actions/runs/48131412030)
+reported a cancelled macOS archive and skipped publication. No workflow
+was dispatched or retried. Recheck both browser cases in Step 8.
+
+## 4.4 · Look up Claude tool inputs by exact session and invocation on opt-in
+
+`cargo test --locked --lib -- claude_inspect service::claude` passed both fixtures. After a default build, both `python scripts/check_agent_clients.py claude` variants passed with 2.1.220. A trace probe using enhanced telemetry yielded tool spans and IDs but no proven parent or command for the Read pair. Local input lookup distinguished both concurrent paths, with no inspection fields when off. Bash is fixture only. Nested Claude agents and denials need live verification. No extra trace destination or duplicate hook installed.

@@ -113,6 +113,7 @@ impl Running {
         let queue_state = shared.clone();
         let queued_events = Arc::new(AtomicUsize::new(0));
         let consumer_events = queued_events.clone();
+        let grants = key_path.with_extension("agents");
         let consumer = thread::Builder::new()
             .name("tell-tail-trace-store".into())
             .spawn(move || {
@@ -125,6 +126,18 @@ impl Running {
                             {
                                 Arc::make_mut(context).chat = names.get(&observation.execution_id);
                             }
+                        }
+                    }
+                    if batch
+                        .observations
+                        .first()
+                        .is_some_and(|o| o.origin.agent == Agent::ClaudeCode)
+                        && let Ok(grant) = Grant::read(&grants, Agent::ClaudeCode)
+                        && grant.inspect
+                        && let Some(root) = grant.projects
+                    {
+                        for o in batch.observations.iter_mut().take(16) {
+                            super::claude_inspect::enrich(&root, o);
                         }
                     }
                     let count = batch.observations.len() + batch.links.len();
@@ -539,6 +552,7 @@ mod bridge_tests {
         let grants = path.with_extension("agents");
         fs::create_dir(&grants).unwrap();
         let grant = Grant {
+            projects: None,
             agent: Agent::Pi,
             token: "a".repeat(64),
             inspect: false,

@@ -49,3 +49,9 @@ decoding a bounded event. One agent's permission to inspect commands does
 not apply to other agents. With inspection off, command text and parent
 references from the observer are discarded. A saved project list contains
 neither credentials nor event content.
+
+Claude Code inspection is separate from Codex inspection. It checks a
+bounded local session tail for the selected tool identifier and can expose
+a command or file path in private detail. Turning it off restarts the shared
+collector and clears the live in-memory record. Saved summaries omit those
+inputs.

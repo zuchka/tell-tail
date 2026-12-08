@@ -68,6 +68,7 @@ impl Client {
             (
                 file.before.clone(),
                 Grant {
+                    projects: None,
                     agent,
                     port,
                     token,
@@ -108,6 +109,11 @@ impl Client {
         if let Some(installed) = installed {
             let mut grant = self.grant.clone();
             grant.inspect = inspect;
+            grant.projects = if inspect && grant.agent == Agent::ClaudeCode {
+                file.path.parent().map(|dir| dir.join("projects"))
+            } else {
+                None
+            };
             permission.after = Some(serde_json::to_string(&grant)?);
             receipt.after = Some(serde_json::to_string(&Receipt {
                 version: 1,
