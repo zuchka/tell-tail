@@ -57,6 +57,8 @@ test('standalone activity bookmarks survive reload, history and a second tab wit
   const url = server.url + 'activity?view=tools#setup';
   async function bookmark(tab) {
     assert.equal(tab.url(),url);
+    assert.match(await tab.title(),/How to add agent activity/);
+    assert.equal(await tab.locator('script[src="/monitor.mjs"]').count(),0);
     await checkGuide(tab.getByRole('main'));
     assert.equal(await tab.getByRole('link',{name:'Log diagnostics'}).getAttribute('href'),'/logs');
     assert.equal(await tab.getByRole('link',{name:/Monitor/}).getAttribute('href'),'/monitor');
@@ -94,10 +96,10 @@ for (const [input, width] of [['file',1280], ['stdin',360]]) {
     const write = line => input === 'stdin' ? server.child.stdin.write(line) : appendFile(join(dir,'api.log'),line);
     const reads = observe(page, server);
     await page.goto(server.url + 'activity');
-    await checkGuide(page.locator('main'));
+    await checkGuide(page.getByRole('main'));
     await write('ERROR first receipt\n');
     assert.deepEqual(reads, ['/activity']);
-    await page.locator('.tt-monitor').click();
+    await page.getByRole('link',{name:/Monitor/}).click();
     await page.locator('#notes button').filter({hasText:'first receipt'}).waitFor();
     assert.equal(page.url(), server.url + 'monitor');
     assert.deepEqual([...new Set(reads)], ['/activity', '/monitor', '/api/monitor/browser']);

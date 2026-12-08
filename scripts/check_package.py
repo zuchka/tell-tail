@@ -78,6 +78,7 @@ def check_web_install(binary, directory, mcp=False):
                         diagnostic.extend(os.read(child.stderr.fileno(), 4096))
             assert (directory / 'opened-url').read_text() == url
             assets = [('/mcp', 'text/html', b'src="/mcp.mjs"'),
+                      ('/activity', 'text/html', b'src="/mcp.mjs"'),
                       ('/mcp.css', 'text/css', b'.mcp-table'),
                       ('/mcp.mjs', 'text/javascript', b'new EventSource')]
         else:
@@ -86,6 +87,7 @@ def check_web_install(binary, directory, mcp=False):
             assert frame['metrics']['totals']['levels']['warn'] == '1'
             assert 'schema_version' not in frame['metrics']
             assets = [('/logs', 'text/html', b'src="/dashboard.mjs"'),
+                      ('/activity', 'text/html', b'How to add agent activity'),
                       ('/dashboard.mjs', 'text/javascript', b'new EventSource'),
                       ('/frame.mjs', 'text/javascript', b'parseFrame'),
                       ('/render.mjs', 'text/javascript', b'textContent')]
@@ -110,7 +112,12 @@ def check_web_install(binary, directory, mcp=False):
                 assert response.getheader('Content-Type').startswith(mime), path
                 assert response.getheader('Cache-Control') == 'no-store', path
                 assert "script-src 'self'" in response.getheader('Content-Security-Policy'), path
-                assert marker in response.read(), f'{path} is missing {marker!r}'
+                body = response.read()
+                assert marker in body, f'{path} is missing {marker!r}'
+                if path == '/activity' and not mcp:
+                    assert b'data-guide' in body and b'/monitor.mjs' not in body
+                    assert b'tell-tail ai --open' in body and b'tell-tail ai --demo --open' in body
+                    assert b'href="/monitor"' in body and b'href="/logs"' in body
             finally:
                 connection.close()
         assert child.poll() is None, 'web output exited at normal EOF'

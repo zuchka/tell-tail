@@ -173,8 +173,9 @@
     <a id="timeline" href="/activity" hidden>Activity timeline</a>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
-  <template id="standalone-sources">
-    <details class="agent-guide">
+  <main id="standalone-sources">
+    <h1>Sources</h1>
+    <details class="agent-guide" open>
       <summary>How to add agent activity</summary>
       <p>Keep this monitor running. For real activity, start a separate local dashboard in another terminal.</p>
       <code>tell-tail ai --open</code>
@@ -182,7 +183,11 @@
       <p>Try the synthetic demo without reading client logs or setting up tracing.</p>
       <code>tell-tail ai --demo --open</code>
     </details>
-  </template>
+    <nav aria-label="Return to logs">
+      <a href="/monitor">← Monitor</a>
+      <a href="/logs">Log diagnostics</a>
+    </nav>
+  </main>
   <template id="collector-sources">
     <section class="readers" aria-label="Collector inputs">
       <article class="log-source-row">
