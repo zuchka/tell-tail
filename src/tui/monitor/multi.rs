@@ -15,6 +15,7 @@ use ratatui::{
 
 mod dock;
 mod expanded;
+mod outcomes;
 mod standard;
 #[cfg(test)]
 mod tests;

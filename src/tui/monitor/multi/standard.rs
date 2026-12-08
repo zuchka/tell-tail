@@ -30,7 +30,8 @@ fn description(r: &Row) -> &'static str {
         Measure::Log { .. } if !r.notes.is_empty() => "File · error previews",
         Measure::Log { .. } => "File · receipt counts",
         Measure::Calls { .. } => "Agent · tool results",
-        Measure::Server { .. } => "Server · startup events",
+        Measure::Server { .. } if outcomes::startups(r) => "Server · startup events",
+        Measure::Server { .. } => "Server · events",
         Measure::Unavailable => "No current measurements",
     }
 }

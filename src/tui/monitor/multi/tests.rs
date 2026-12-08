@@ -279,3 +279,31 @@ fn quiet_dock_uses_nonempty_measured_intervals_and_no_log_previews() {
             .contains("Input received")
     );
 }
+
+#[test]
+fn dock_separates_host_completion_from_exit_and_requires_a_matching_run() {
+    let mut f = four();
+    let mut v = Viewer::default();
+    v.sync(&f);
+    v.key(KeyCode::Down, &f);
+    v.key(KeyCode::Down, &f);
+    let rows = sized(&mut v, &f, 80, 24);
+    assert_eq!(rows[13], "  Codex    Process exited with code 1");
+    assert!(rows[17].contains("Exit 1") && rows[17].ends_with("Host completed"));
+    assert!(!rows.join("").contains("secret command"));
+    assert!(!rows.join("").contains("Exit 0"));
+    v.key(KeyCode::End, &f);
+    let rows = sized(&mut v, &f, 80, 24);
+    assert_eq!(rows[13], "  docs MCP    Run A recovered after 18s");
+    assert!(rows[14].ends_with("2 runs, 1 recovery in 60s"));
+    assert!(rows[17].contains("Recovered") && rows[17].ends_with("Same execution"));
+    assert!(rows[18].contains("Other run") && rows[18].ends_with("Different execution"));
+    assert!(rows[19].contains("Failed"));
+    let mut batch = crate::monitor::fixture::batch();
+    batch.items.pop();
+    f.rows[3] = batch.project(f.at_ms).rows.remove(1);
+    let rows = sized(&mut v, &f, 80, 24);
+    assert!(rows[13].contains("Unresolved"));
+    assert!(rows[17].contains("Other run"));
+    assert!(!rows.join("").contains("Recovered"));
+}

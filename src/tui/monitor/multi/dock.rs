@@ -160,6 +160,8 @@ impl Viewer {
             } else if errors == 0 {
                 e.title = "Errors outside the completed interval".into();
             }
+        } else {
+            e.outcomes(row, at);
         }
         if row.partial {
             e.proof.insert_str(0, "Partial coverage   ·   ");
