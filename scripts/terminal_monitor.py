@@ -57,11 +57,48 @@ def exercise(child, screen, master, slave, path, action, drain, check_alert):
     while not screen.display[10].startswith('›'):
         assert time.monotonic() < deadline, screen.display
         drain(.025)
-    pinned = expect('FROZEN', 'ERROR #2', 'ERROR second', 'Esc Back', key=b'\r')
+    # Follow the same older record through both previous and new breakpoints.
+    for width, height in [(59, 17), (60, 18), (79, 24), (80, 23), (80, 24), (120, 40), (80, 24)]:
+        resize(width, height)
+        standard = width >= 80 and height >= 24
+        deadline = time.monotonic() + 4
+        while True:
+            rows = screen.display
+            selected = next((row for row in rows if row.startswith('›')), '')
+            if ('ERROR second' in selected and 'LIVE' in rows[0]
+                    and rows[-1].endswith('Space Freeze')
+                    and ('2s averages' if standard else '2s / mark') in rows[5]):
+                break
+            assert time.monotonic() < deadline and child.poll() is None, (width, height, rows)
+            drain(.025)
+    assert screen.display[18].startswith('›')
+    if path:
+        assert screen.buffer[18][79].bg == '29312b'
+        # The marked interval can move left while resizing on a busy host.
+        assert any(screen.buffer[11][x].fg == 'f0a398' for x in range(8, 68, 2))
+    else:
+        assert '!' in screen.display[11][9:68:2]
+        assert all(cell.fg == cell.bg == 'default'
+                   for row in screen.buffer.values() for cell in row.values())
+    expect('Add file', key=b'a')
+    assert screen.display[-1].startswith('Add file')
+    expect('Space Freeze', key=b'\x1b')
+    wide = expect('FROZEN', 'ERROR #2', 'Recent evidence', 'Esc Back', key=b'\r')
+    assert screen.display[5].strip() == '^'
+    expect('Window ', 'MiB/s', key=b'\x1b[6~')
+    assert expect('Recent evidence', 'ERROR #2', key=b'\x1b[H') == wide
+    expect('Close help', key=b'?')
+    resize(48, 14)
+    expect('Close help', 'UTC receipt')
+    pinned = expect('FROZEN', 'ERROR #2', 'ERROR second', 'Esc Back', key=b'\x1b')
     write(b'ERROR fourth\n')
     check_alert(4, 75)
     drain(.3)
     assert '\n'.join(screen.display) == pinned
+    resize(80, 24)
+    assert expect('FROZEN', 'Recent evidence', 'ERROR #2') == wide
+    resize(48, 14)
+    assert expect('FROZEN', 'ERROR #2', 'Pending 0 B') == pinned
     expect('FATAL #3', key=b'\x1b[C')
     expect('ERROR #2', key=b'\x1b[D')
     expect('Close help', key=b'?')
@@ -75,6 +112,11 @@ def exercise(child, screen, master, slave, path, action, drain, check_alert):
     expect('LIVE', 'ERROR fourth', 'ERROR second', key=b' ')
     assert screen.display[11].startswith('›')
     expect('Fatal only', 'FATAL third', key=b'f')
+    resize(80, 24)
+    filtered = expect('Fatal only', 'FATAL third', '2s averages')
+    assert 'ERROR second' not in filtered
+    resize(48, 14)
+    expect('Fatal only', '2s / mark')
     expect('ERROR fourth', key=b'f')
     if action == 'q':
         path.write_bytes(b'ERROR cut\n')
