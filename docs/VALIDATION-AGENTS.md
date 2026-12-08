@@ -43,3 +43,7 @@ was on another revision. No publication workflow was run for this work.
 ## 2.3 · Stage keyed capture choices and scroll newly discovered project sources
 
 `cargo build --locked` and all eight `python scripts/check_project_terminal.py` PTY cases passed. First launch and rescan start new candidates unchecked. A 25-file rescan, Home/End, resizing, review, watch once and cancellation passed. Newly inventoried clients remain unavailable until their adapters land. Next, negotiate subsets.
+
+## 2.4 · Negotiate agent subsets and project evidence before projecting attachments
+
+Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eight picker PTYs passed after `cargo build --locked`. The v2 request bypasses the all-source cache. Legacy collectors retain Codex-only requests, including the passive MCP subset. Next, stage reviewed client edits.

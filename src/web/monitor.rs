@@ -152,8 +152,7 @@ impl Monitor {
         let Input::Activity(collector, _) = &mut self.input else {
             return Err(io::Error::other("No desktop activity on this collector"));
         };
-        let mut frame = collector.frame(crate::mcp::time::now_ms())?;
-        scope.retain(&mut frame);
+        let frame = collector.scoped(crate::mcp::time::now_ms(), Some(scope))?;
         Self::encode(frame)
     }
 

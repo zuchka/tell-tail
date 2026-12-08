@@ -51,7 +51,7 @@ fn fetch(agent: &ureq::Agent, port: u16, scope: Option<AgentScope>) -> io::Resul
         .get(format!("http://127.0.0.1:{port}/api/monitor/snapshot"))
         .header("X-Tell-Tail-Monitor", "1");
     if let Some(selected) = scope {
-        request = request.header("X-Tell-Tail-Agents", selected.header());
+        request = request.header("X-Tell-Tail-Agents", &selected.header());
     }
     let mut response = request
         .call()
@@ -108,7 +108,15 @@ pub(super) fn with_reader(
     watch: impl FnOnce(&dyn Fn() -> io::Result<Frame>) -> io::Result<i32>,
 ) -> io::Result<i32> {
     let agent = client();
-    let initial = fetch(&agent, port, scope)?;
+    let initial = match fetch(&agent, port, scope) {
+        Ok(f) => f,
+        Err(_) if scope.is_some() => {
+            let mut f = Frame::new("offline".into(), crate::mcp::time::now_ms());
+            f.connection = Some("Disconnected");
+            f
+        }
+        Err(e) => return Err(e),
+    };
     let epoch = initial.epoch.clone();
     let latest = Arc::new(Mutex::new(initial));
     let slot = latest.clone();

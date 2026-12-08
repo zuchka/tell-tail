@@ -82,3 +82,7 @@ Run `tell-tail desktop` or `tell-tail desktop --open`. On macOS this reads new u
 
 [Watch tool calls →](watch.md) [Check an MCP server →](servers.md)
 { .next }
+
+An older collector can still serve the original Codex feed. If a selected
+agent is offline, the file rows continue updating. Open **s** to check
+settings and press **Enter** to retry the connection.

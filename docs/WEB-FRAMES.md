@@ -270,3 +270,10 @@ A project-scoped reader admits only matching local evidence before indexing
 or counting it. Project tokens are internal. A client's workspace list
 alone cannot identify one of several roots. Missing or remote context stays
 unattributed. Selecting a source never changes the scope of an old archive.
+
+The project attachment advertises `agent_scope: 2` in the receiver snapshot.
+The original `tools` selection always requests Codex only. A v2 subset
+carries explicit agent and project masks and an opaque local root token.
+The collector filters before computing row counts and notes. Subset requests
+bypass the shared unfiltered frame cache. Project attachments reject an
+unavailable subset instead of falling back to desktop-wide results.

@@ -45,6 +45,13 @@ impl Collector {
     }
 
     pub fn frame(&mut self, at: i64) -> io::Result<Frame> {
+        self.scoped(at, None)
+    }
+    pub fn scoped(
+        &mut self,
+        at: i64,
+        scope: Option<super::scope::AgentScope>,
+    ) -> io::Result<Frame> {
         let mut batch = Batch {
             epoch: self.epoch.clone(),
             sequence: 0,
@@ -59,7 +66,9 @@ impl Collector {
             let s = activity
                 .lock()
                 .map_err(|_| io::Error::other("Activity collector unavailable"))?;
-            if let Some(cached) = self.cached(&s.epoch, s.sequence, at) {
+            if scope.is_none()
+                && let Some(cached) = self.cached(&s.epoch, s.sequence, at)
+            {
                 return Ok(cached);
             }
             let snapshot = s.snapshot();
@@ -87,7 +96,8 @@ impl Collector {
                 .map_err(io::Error::other)?
                 .into_iter()
                 .filter(|i| {
-                    i.facts.is_some()
+                    scope.is_none_or(|s| s.allows(i))
+                        && i.facts.is_some()
                         && (!i.historical || self.demo)
                         && (i.client != "synthetic_replay" || self.demo)
                 })
@@ -113,8 +123,9 @@ impl Collector {
                     .mcp
                     .lock()
                     .map_err(|_| io::Error::other("MCP collector unavailable"))?;
-                if let Some(cached) =
-                    self.cached(&self.epoch, s.sequence.saturating_add(watermark), at)
+                if scope.is_none()
+                    && let Some(cached) =
+                        self.cached(&self.epoch, s.sequence.saturating_add(watermark), at)
                 {
                     return Ok(cached);
                 }
@@ -157,6 +168,12 @@ impl Collector {
                         item
                     }));
             }
+        }
+        if let Some(s) = scope {
+            batch.items.retain(|i| s.allows(i));
+            let mut frame = batch.project(at);
+            s.retain(&mut frame);
+            return Ok(frame);
         }
         let mut frame = batch.project(at);
         #[cfg(feature = "web")]

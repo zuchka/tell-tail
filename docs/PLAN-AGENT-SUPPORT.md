@@ -222,7 +222,7 @@ host completion versus tool failure, and unknown versus zero.
   Separate actual state, proposed changes and per-project visibility. Test
   keyboard navigation, scrolling, dependency toggles, changed settings on
   reopen, watch once, cancellation and rescan at 48 × 14, then 80 × 24.
-- [ ] **2.4 — Generalize attachment.** Replace Codex-only assumptions in
+- [x] **2.4 — Generalize attachment.** Replace Codex-only assumptions in
   [desktop attachment](../src/tui/project/desktop.rs) and the collector
   subset request. Negotiate capabilities with older collectors. A legacy
   `tools` request must not suddenly expose every agent. Do not start duplicate

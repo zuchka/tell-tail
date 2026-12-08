@@ -487,9 +487,15 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
     let sources = editor.sources;
     let paths = files(editor.root, sources)?;
     let session = Session::project(&paths)?;
-    let tools = sources.contains(&Source::CodexTools);
-    if tools && let Some(receiver) = desktop::receiver() {
-        return desktop::managed(receiver, sources, &signals, |read| {
+    let root = crate::project::scope::Project::at(editor.root)
+        .ok_or_else(|| io::Error::other("Project moved"))?;
+    let scope = crate::monitor::scope::AgentScope::selected(sources, root);
+    let tools = Agent::ALL.into_iter().any(|a| scope.includes(a));
+    if tools
+        && let Some(receiver) = desktop::receiver()
+        && (receiver.2 || scope.includes(Agent::Codex))
+    {
+        return desktop::managed(receiver, root, sources, &signals, |read| {
             if let Some(settings) = save {
                 settings.save(sources)?;
             }
@@ -509,7 +515,7 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
                 None => Frame::new("project".into(), crate::mcp::time::now_ms()),
             };
             if tools {
-                f.push(desktop::offline(f.at_ms));
+                desktop::fill(&mut f, scope, false, false);
             }
             Ok(f)
         },
