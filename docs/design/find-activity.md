@@ -25,6 +25,33 @@ The cost is losing sight of the sources during search. **Back** has to restore
 the exact source, selected observation and scroll position. A reset to the
 first source would break this design.
 
+### At 360 px
+
+Keep a single reading column. Start in the [four-source Watch view](find-activity-watch-360.png)
+with Codex selected. Choose **Find activity**. Select the connection close at
+10:42:36 to read its evidence. In the other direction, **Results** returns to
+that row and **Back** returns to frozen Watch. Only **Go live** catches up.
+
+| Find the event | Inspect the event |
+| --- | --- |
+| ![The results list with the ChatGPT transport close selected](find-activity-results-360.png) | ![The close is app-wide. The nearby retry and open are separate records.](find-activity-event-360.png) |
+
+### Outside the minute
+
+Search for `demo-deploy`. There are zero matches in the minute. Choose
+**Search all retained** and open the one result from 10:38:05. The search
+keeps its text and the frozen clock still reads 10:42:43. Placing that older
+record on the current minute strip would invent a time, so the strip gives
+way to an explicit **Outside the frozen minute** label.
+
+| No match in this minute | Found in collector memory |
+| --- | --- |
+| ![No match for demo-deploy with Search all retained available](find-activity-empty-360.png) | ![The older failure shows both timestamps and the unchanged end of Watch](find-activity-older-360.png) |
+
+The mockups simplify the surrounding controls. **Full timeline** stands in
+for the existing live reader. The production link should say that it opens
+live in a new tab.
+
 ## Keep sources
 
 Keep the original sources visible. Show the matches in the evidence pane.
