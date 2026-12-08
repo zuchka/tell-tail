@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise visible 48 × 14 frames with real followers and a controlling terminal."""
+"""Exercise compact and standard frames with real followers and a controlling terminal."""
 import fcntl
 import os
 from pathlib import Path
@@ -81,10 +81,12 @@ class Pane:
     def __exit__(self, *args):
         if self.proc.poll() is None:
             self.proc.kill()
-            self.proc.wait()
         self.proc.stdin.close()
+        # Release the PTY before waiting. A failed resize check may leave
+        # output queued while the child is restoring its terminal.
         os.close(self.master)
         os.close(self.slave)
+        self.proc.wait(timeout=4)
 
 
 def append(path, line):
@@ -101,9 +103,30 @@ def files(root):
         t.expect("Add file", key=b"a")
         t.expect("already monitored", key=b"api.log\r")
         t.expect("› worker.log", "↑↓ Focus", key=b"aworker.log\r")
+        t.resize(80, 24)
+        t.expect("› worker.log", "Last receipt", "Observation")
+        assert t.screen.display[13].startswith("  worker.log")
+        t.expect("Rename", key=b"r")
+        assert t.screen.display[-1].startswith("Rename")
+        t.expect("Space Freeze", key=b"\x1b")
         for p in paths[2:]:
             t.expect("› " + p.name, key=b"a" + p.name.encode() + b"\r")
         t.expect("5/5", "› queue.log", absent=["api.log"])
+        for width, height in [(120, 40), (80, 24), (80, 23), (79, 24), (79, 23),
+                              (60, 18), (59, 17), (48, 14)]:
+            t.resize(width, height)
+            standard = width >= 80 and height >= 24
+            deadline = time.monotonic() + 4
+            while True:
+                rows = t.screen.display
+                if (rows[-1].endswith("Space Freeze")
+                        and ("Observation" in rows[-8] if standard else "2s per mark" in rows[-4])
+                        and any(row.startswith("› queue.log") for row in rows)):
+                    break
+                assert time.monotonic() < deadline, (width, height, rows)
+                t.drain(.03)
+            if height == 40:
+                assert "api.log" in t.screen.display[3]
         t.expect("› api.log", "1/5", key=b"\x1b[H")
         for p in paths:
             append(p, "ERROR " + p.stem + " timeout")
@@ -116,18 +139,28 @@ def files(root):
         append(paths[1], "FATAL new event")
         t.drain(.4)
         assert "\n".join(t.screen.display) == frozen
+        t.resize(80, 24)
+        wide = t.expect("FROZEN", "Recent evidence", "worker timeout", absent=["new event"])
+        t.expect("Publication", "Backlog", key=b"\x1b[F")
+        assert t.expect("Recent evidence", key=b"\x1b[H") == wide
+        t.expect("Close help", key=b"?")
+        assert t.screen.display[-1].strip() == "Esc Close help"
+        t.expect("Recent evidence", key=b"\x1b")
         t.resize(47, 13)
         t.expect("Resize to 48")
         t.resize(48, 14)
         assert t.expect("ERROR #1", "Esc Back") == frozen
         t.expect("FROZEN", "› worker.log", key=b"\x1b", absent=["new event"])
         t.expect("LIVE", "› worker.log", "new event", key=b" ")
+        t.resize(80, 24)
+        t.expect("Fatal only", "new event", "FATAL", key=b"f", absent=["worker timeout"])
+        t.expect("worker timeout", key=b"f")
         t.expect("Paused", key=b"p")
         t.expect("Following", key=b"p", absent=["Paused"])
         t.expect("› worker-2", key=b"rworker-2\r")
         for n in ("cache.log", "auth.log", "queue.log"):
             t.expect("› " + n, key=b"d")
-        t.expect("↑↓ Error", "api timeout", key=b"d")
+        t.expect("↑↓ Error", "api timeout", "2s averages", key=b"d")
         t.quit()
         assert b"final source=api.log" in t.raw and b"records=2 " in t.raw
     with Pane(root, "-", "--add-source", "worker.log", color=False) as t:
@@ -135,7 +168,9 @@ def files(root):
         t.proc.stdin.write(b"ERROR first\n")
         t.proc.stdin.flush()
         t.expect("ERROR first")
-        t.expect("FROZEN", "ERROR #1", key=b"\r")
+        t.resize(80, 24)
+        t.expect("ERROR first", "Last receipt", "↑↓ Focus")
+        t.expect("FROZEN", "Recent evidence", "ERROR #1", key=b"\r")
         assert all(c.fg == c.bg == "default" for row in t.screen.buffer.values() for c in row.values())
         t.quit(eof=True)
         assert b"final source=stdin" in t.raw and b"records=1 " in t.raw
@@ -147,6 +182,8 @@ def agents(root):
         with Pane(root, mode, "--demo", "--output=tui", "--add-source=api.log",
                   "--add-source=worker.log") as t:
             t.expect("DEMO", "api.log", "worker.log", "demo-calend")
+            t.resize(80, 24)
+            t.expect("DEMO", "Observation", "↑↓ Focus")
             if mode == "ai":
                 t.expect("4 calls", "1 failed")
                 t.expect("› Codex", key=b"\x1b[B\x1b[B")
@@ -154,7 +191,8 @@ def agents(root):
                 t.expect("› Codex", "LIVE", key=b" ")
             else:
                 t.expect("› demo-calend", key=b"\x1b[B\x1b[B")
-                t.expect("FROZEN", "Client ", key=b"\r")
+                t.expect("FROZEN", "Recent evidence", key=b"\r")
+                t.expect("Client ", key=b"\x1b[F")
             t.quit()
     print("AI and MCP: synthetic collectors with two real files passed")
 
