@@ -139,7 +139,12 @@ impl Batch {
             }
             if row.notes.len() < MAX_NOTES {
                 let mut details = vec![
-                    format!("Host {status:?} · call #{}", i.id),
+                    format!(
+                        "Host {status:?} · call #{} · {}",
+                        i.id,
+                        i.duration_ms
+                            .map_or_else(|| "Duration unknown".into(), |ms| format!("{ms} ms"))
+                    ),
                     format!(
                         "Execution {} · tool error {}",
                         known(verdict.execution),

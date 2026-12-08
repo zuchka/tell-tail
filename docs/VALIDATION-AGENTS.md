@@ -140,3 +140,7 @@ Four project reader and settings tests passed with `cargo test --locked --lib --
 ## 8.1a · Keep long mixed-agent reviews navigable at 48 × 14
 
 All eleven `python scripts/check_project_terminal.py` cases passed against the default build. A compact eleven-choice review kept confirmation keys visible, scrolled to the last restart warning and cancelled without creating an extension or login service. Next, exercise two files and two agent rows together.
+
+## 8.1b · Show tool duration while inspecting a mixed project in the terminal
+
+Eighteen `cargo test --locked --lib -- monitor::activity tui::monitor::multi` checks passed. The mixed_agents PTY case passed first at 48 × 14 and then 80 × 24. Codex and Pi remained distinct beside two files, a frozen Pi call showed 30 ms, Back stayed frozen, Space resumed and the selected file showed the intervening error. A stopped collector left Pi historical and Codex offline after resume. Next, wide and narrow Chromium.

@@ -257,6 +257,54 @@ def legacy(home):
     assert saved.read_bytes() == original and not (home / "history").exists()
 
 
+def mixed_agents(home):
+    from check_attached_terminal import collector, result
+    root = home / "project"
+    root.mkdir()
+    for name in ("api.log", "worker.log"):
+        (root / name).touch()
+    sessions = home / ".pi/agent/sessions"
+    sessions.mkdir(parents=True)
+    path = sessions / "local.jsonl"
+    append(path, json.dumps(dict(type="session", cwd=str(root), version=3, id="PRIVATE")))
+    with collector(home) as (child, port, trace):
+        app = home / "Library/Application Support/Tell-Tail"
+        app.mkdir(parents=True)
+        config = home / ".codex/config.toml"
+        config.parent.mkdir()
+        for file in (config, app / "otel.toml"):
+            file.write_text("[otel]\nexporter = 'test-only'\n")
+        (app / "install.json").write_text(json.dumps({
+            "command": "ai", "version": "0.7.0", "inspect_calls": True, "trace_links": True,
+            "web_port": port, "trace_port": trace, "config": str(config)}))
+        plist = home / "Library/LaunchAgents/ing.ding.tell-tail.tracing.plist"
+        plist.parent.mkdir()
+        plist.touch()
+        with Pane(home, "project") as t:
+            t.expect("0 selected", "Show Codex")
+            t.expect("4 selected", key=b" " + b"\x1b[B "*3)
+            names = ["api.log","worker.log","Codex","Pi"]
+            t.expect("LIVE", *names, key=b"\r")
+            result(home, trace, 1, 1)
+            append(path, json.dumps(dict(type="message",message=dict(role="toolResult",toolCallId="PRIVATE",
+                   toolName="read",isError=True,durationMs=30,timestamp=int(datetime.now().timestamp()*1000)))))
+            t.expect("1 failed", *names, absent=["PRIVATE"])
+            t.expect("› Pi","read",key=b"\x1b[B"*3)
+            t.expect("FROZEN","Host","30 ms",key=b"\r")
+            append(root/"api.log","ERROR while-frozen")
+            t.expect("FROZEN",key=b"\x1b")
+            t.expect("LIVE",*names,key=b" ")
+            t.resize(80,24)
+            t.expect("LIVE","Pi","Codex","while-frozen",key=b"\x1b[A"*3,absent=["PRIVATE"])
+            t.quit()
+        with Pane(home,"project") as t:
+            t.expect("LIVE",*names,absent=["Project sources"])
+            child.terminate()
+            child.wait(timeout=4)
+            t.expect("Offline","Historical","worker.log")
+            t.quit()
+
+
 def managed(home):
     from check_attached_terminal import collector, result, manage, event
     root = home / "project"
@@ -327,7 +375,7 @@ def managed(home):
 if __name__ == "__main__":
     # Keep the host's installed CLIs out of the disposable inventory.
     os.environ["PATH"] = "/usr/bin:/bin"
-    for check in [project, empty, rescan, pi_saved] + ([desktop, history, unmanaged, legacy, managed, agent_review, long_review] if sys.platform == "darwin" else []):
+    for check in [project, empty, rescan, pi_saved] + ([desktop, history, unmanaged, legacy, managed, agent_review, long_review, mixed_agents] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")
