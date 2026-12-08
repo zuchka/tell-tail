@@ -172,6 +172,7 @@ async fn snapshot(State(app): State<App>, req: Request) -> Response {
 }
 enum Query {
     Items,
+    WatchDetail(u64),
     Bins,
     Problems,
     Sources,
@@ -181,6 +182,9 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
+    read_query(app, p, kind)
+}
+fn read_query(app: &App, p: BTreeMap<String, String>, kind: Query) -> Response {
     let mut f = match filters(&p) {
         Ok(f) => f,
         Err(e) => return failure(e),
@@ -198,7 +202,7 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
             return failure("Invalid Watch clock");
         };
         let end = at_ms / 1000 * 1000;
-        if !matches!(kind, Query::Items)
+        if !matches!(kind, Query::Items | Query::WatchDetail(_))
             || !p.contains_key("epoch")
             || !p.contains_key("as_of")
             || !matches!((f.since_ms, f.until_ms), (None, None))
@@ -216,6 +220,10 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         });
     }
     match kind {
+        Query::WatchDetail(id) => match s.watch_detail(&f, at, id) {
+            Ok(v) => json(&v, 16 * 1024),
+            Err(e) => failure(e),
+        },
         Query::Items => match s.page(&f, at, p.get("cursor").map(String::as_str)) {
             Ok(v) => json(&v, 64 * 1024),
             Err(e) => failure(e),
@@ -276,6 +284,16 @@ fn record_detail(item: &crate::activity::model::Item, limit: usize) -> Response 
     )
 }
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
+    // Find shares the list predicate. Archive and private-input parameters
+    // are deliberately outside this allowlist.
+    if let Ok(p) = super::trace::query(&req, QUERY)
+        && p.contains_key("watch_at")
+    {
+        if p.contains_key("cursor") {
+            return failure("Unexpected detail cursor");
+        }
+        return read_query(&app, p, Query::WatchDetail(id));
+    }
     let p = match super::trace::query(&req, &["epoch", "as_of", "input", "floor", "dataset"]) {
         Ok(p) => p,
         Err(e) => return e.into_response(),

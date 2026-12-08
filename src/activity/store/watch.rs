@@ -1,5 +1,8 @@
 //! Receipt-time evidence across a complete filtered view, before cursor paging.
-use super::query::WatchClock;
+use super::{
+    Store,
+    query::{Filter, Row, WatchClock},
+};
 use crate::activity::{
     model::{Category, Item, Severity},
     reliability::{
@@ -9,6 +12,64 @@ use crate::activity::{
 };
 use serde::Serialize;
 use std::collections::HashMap;
+
+#[derive(Serialize)]
+pub struct WatchDetail {
+    #[serde(flatten)]
+    item: Item,
+    watch_ms: i64,
+    result_receipt: bool,
+    reliability_verdict: Option<crate::activity::reliability::ToolVerdict>,
+    nearby: Vec<Row>,
+}
+
+impl Store {
+    /// Look on both sides of the selected receipt, including other pages.
+    /// Matching the filter again keeps follow-up reads in the same scope.
+    pub fn watch_detail(
+        &self,
+        filter: &Filter,
+        at: u64,
+        id: u64,
+    ) -> Result<WatchDetail, &'static str> {
+        let clock = filter.watch.ok_or("Missing Watch clock")?;
+        let all = self.view(at)?;
+        let mut item = all
+            .iter()
+            .copied()
+            .find(|i| i.id == id && filter.matches(i))
+            .ok_or("Activity item unavailable in this view")?
+            .clone();
+        let watch_ms = item.watch_receipt(clock.at_ms);
+        let distance = |i: &Item| watch_ms.abs_diff(i.watch_receipt(clock.at_ms));
+        let mut peers: Vec<_> = all
+            .into_iter()
+            .filter(|i| {
+                i.id != id
+                    && i.category == item.category
+                    && distance(i) <= 5000
+                    && filter.matches(i)
+            })
+            .collect();
+        peers.sort_unstable_by_key(|i| (distance(i), i.ordinal.abs_diff(item.ordinal), i.id));
+        let nearby = peers
+            .into_iter()
+            .take(2)
+            .map(|i| Row::for_watch(i, clock))
+            .collect();
+        let reliability_verdict = tool_verdict(&item);
+        // Preserve the authorized verdict without shipping inspection context.
+        item.inspection = None;
+        let result_receipt = item.watch_result(clock.at_ms).is_some();
+        Ok(WatchDetail {
+            item,
+            watch_ms,
+            result_receipt,
+            reliability_verdict,
+            nearby,
+        })
+    }
+}
 
 #[derive(Default, Serialize)]
 pub struct Mark {
@@ -78,6 +139,64 @@ pub(super) fn strip(all: &[&Item], matches: &[&Item], clock: WatchClock, start: 
 mod tests {
     use super::*;
     use crate::activity::store::{Store, query::Filter};
+
+    #[test]
+    fn nearby_uses_filtered_receipts_across_pages_without_private_inputs() {
+        let mut s = Store::default();
+        let mut item = crate::monitor::fixture::batch().items.pop().unwrap();
+        item.subject = "docs".into();
+        item.received_ms = 40_000;
+        let id = s.accept("selected".into(), item.clone()).unwrap();
+        for n in 0..120 {
+            let mut unrelated = Item::observation(Category::Connections, "close", "Closed");
+            unrelated.received_ms = 40_001;
+            s.accept(n.to_string(), unrelated).unwrap();
+        }
+        for (n, ms) in [35_000, 45_000, 45_001, 40_000, 40_001]
+            .into_iter()
+            .enumerate()
+        {
+            let mut peer = item.clone();
+            peer.received_ms = ms;
+            peer.occurred_ms = None;
+            peer.diagnostic = n == 3;
+            if n == 4 {
+                peer.subject = "other".into();
+                peer.server = Some("other".into());
+            }
+            s.accept(format!("peer-{n}"), peer).unwrap();
+        }
+        let f = Filter {
+            watch: Some(WatchClock {
+                at_ms: 70_000,
+                demo: false,
+            }),
+            search: "docs".into(),
+            ..Default::default()
+        };
+        let at = s.sequence;
+        s.accept("later".into(), item).unwrap();
+        let detail = s.watch_detail(&f, at, id).unwrap();
+        assert_eq!(
+            detail.nearby.iter().map(|r| r.watch_ms).collect::<Vec<_>>(),
+            [Some(35_000), Some(45_000)]
+        );
+        let tool = crate::monitor::fixture::batch().items[7].clone();
+        let id = s.accept("tool".into(), tool).unwrap();
+        assert!(s.watch_detail(&f, s.sequence, id).is_err());
+        let detail = s
+            .watch_detail(
+                &Filter {
+                    search: String::new(),
+                    ..f
+                },
+                s.sequence,
+                id,
+            )
+            .unwrap();
+        assert!(detail.item.inspection.is_none());
+        assert_eq!(detail.reliability_verdict.unwrap().nonzero_exit, Some(1));
+    }
 
     #[test]
     fn a_tied_ready_or_a_filtered_out_failure_supplies_no_recovery_cue() {

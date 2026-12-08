@@ -146,6 +146,15 @@ impl From<&Item> for Row {
         }
     }
 }
+impl Row {
+    pub(super) fn for_watch(item: &Item, clock: WatchClock) -> Self {
+        let mut row = Self::from(item);
+        row.watch_ms = Some(item.watch_receipt(clock.at_ms));
+        row.result_receipt = Some(item.watch_result(clock.at_ms).is_some());
+        row.inspection = None;
+        row
+    }
+}
 #[derive(Serialize)]
 pub struct Facets {
     pub plugins: Vec<String>,
@@ -268,16 +277,10 @@ impl Store {
             .iter()
             .filter(|i| before.is_none_or(|b| i.ordinal < b))
         {
-            let mut row = Row::from(*i);
-            if let Some(clock) = filter.watch {
-                row.watch_ms = Some(i.watch_receipt(clock.at_ms));
-                row.result_receipt = Some(
-                    i.category == Category::Tools
-                        && i.terminal_received_ms.is_some_and(|t| t <= clock.at_ms),
-                );
-                // Find only needs a safe summary. Leave opt-in inspection to detail.
-                row.inspection = None;
-            }
+            let row = match filter.watch {
+                Some(clock) => Row::for_watch(i, clock),
+                None => Row::from(*i),
+            };
             let size = serde_json::to_vec(&row)
                 .map_err(|_| "Invalid activity row")?
                 .len();
