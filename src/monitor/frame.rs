@@ -51,6 +51,11 @@ pub enum Measure {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Note {
+    // The browser can select an interval. Keep its exact projection separate
+    // from the v1 terminal wire format and rounded receipt timestamps.
+    #[serde(skip)]
+    #[allow(dead_code)]
+    pub mark: Option<usize>,
     pub id: u64,
     pub received_ms: Option<i64>,
     pub title: String,
@@ -144,14 +149,23 @@ impl Row {
     }
 
     pub fn log(key: String, label: String, p: &PublishedSnapshot, at_ms: i64) -> Self {
+        Self::project_log(key, label, p, Some(at_ms))
+    }
+
+    #[cfg(feature = "web")]
+    pub fn single(label: String, p: &PublishedSnapshot) -> Self {
+        Self::project_log("primary".into(), label, p, None)
+    }
+
+    fn project_log(key: String, label: String, p: &PublishedSnapshot, at: Option<i64>) -> Self {
         let s = &p.snapshot;
         let observed_ms = (s.observed_at_unix_seconds * 1000.).round() as i64;
         // Retain the reader's own bucket boundaries, rounded to the nearest
         // common second. Never move an old sample to the live edge.
         let end = (s.observed_at_unix_seconds - s.elapsed_seconds.fract()).round() as i64;
-        let offset = (at_ms / 1000 - end).clamp(-61, 61);
+        let offset = at.map_or(0, |t| (t / 1000 - end).clamp(-61, 61));
         let v = LogView::aligned(s, offset);
-        let stale = at_ms.abs_diff(observed_ms) > 1500;
+        let stale = at.is_some_and(|t| t.abs_diff(observed_ms) > 1500);
         let status = match s.state {
             State::Waiting => "Waiting",
             State::Stopped => "Stopped",
@@ -200,6 +214,12 @@ impl Row {
             .iter()
             .take(MAX_NOTES)
             .map(|e| Note {
+                mark: {
+                    let age = s.elapsed_seconds.floor() as i64 - e.elapsed_seconds.floor() as i64;
+                    let position = age - 1 + offset;
+                    (age > 0 && age <= s.history.len() as i64 && (0..60).contains(&position))
+                        .then(|| MARKS - 1 - position as usize / 2)
+                },
                 id: e.record,
                 received_ms: Some(
                     observed_ms - ((s.elapsed_seconds - e.elapsed_seconds) * 1000.).round() as i64,

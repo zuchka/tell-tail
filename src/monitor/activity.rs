@@ -156,6 +156,7 @@ impl Batch {
                 }
                 row.notes.push(Note {
                     id: i.id,
+                    mark: result,
                     received_ms: Some(timestamp),
                     title: i.subject.clone(),
                     details,
@@ -272,6 +273,7 @@ impl Batch {
                 }
                 row.notes.push(Note {
                     id: i.id,
+                    mark: position(at, i.received_ms),
                     received_ms: Some(i.received_ms),
                     title: format!("{server} · {kind:?}"),
                     details,

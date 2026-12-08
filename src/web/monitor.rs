@@ -1,5 +1,6 @@
 //! The local terminal reads a single versioned, bounded projection. It
 //! does not acquire a file registry lock, start followers or consume SSE.
+pub(super) mod browser;
 use crate::{
     log_sources::Manager,
     monitor::{
@@ -87,15 +88,18 @@ impl Monitor {
     }
 }
 
-pub(super) async fn read(monitor: Arc<Mutex<Monitor>>, req: Request) -> Response {
+fn forbidden(req: &Request) -> bool {
     let headers = req.headers();
     // The v1 endpoint is explicitly local and collector-wide. Never widen a
     // chat-scoped request or accept query parameters as ambient authority.
-    if req.uri().query().is_some()
+    req.uri().query().is_some()
         || headers.contains_key("x-tell-tail-thread")
         || headers.get_all("x-tell-tail-monitor").iter().count() != 1
         || headers.get("x-tell-tail-monitor").is_none_or(|v| v != "1")
-    {
+}
+
+pub(super) async fn read(monitor: Arc<Mutex<Monitor>>, req: Request) -> Response {
+    if forbidden(&req) {
         return StatusCode::FORBIDDEN.into_response();
     }
     match tokio::task::spawn_blocking(move || monitor.lock().ok()?.snapshot().ok()).await {

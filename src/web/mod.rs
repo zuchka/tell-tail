@@ -279,8 +279,12 @@ fn secure_response(mut response: Response) -> Response {
     response
 }
 
-fn router(app: App) -> Router {
+fn router(app: App, reader: SnapshotReader) -> Router {
     assets::routes()
+        .route(
+            "/api/monitor/browser",
+            get(move |req: Request| monitor::browser::read(reader, req)),
+        )
         .route("/api/snapshot", get(snapshot))
         .route("/api/events", get(events))
         .layer(middleware::from_fn_with_state(app.clone(), local_request))
@@ -360,11 +364,14 @@ impl Server {
         let mut subscription = reader.subscribe()?;
         let initial = subscription.changed().await.expect("initial publication");
         let (tx, frames) = watch::channel(Arc::new(Delivery::encode(initial)?));
-        let app = router(App {
-            frames,
-            streams: Arc::new(Semaphore::new(STREAMS)),
-            host: host.clone(),
-        });
+        let app = router(
+            App {
+                frames,
+                streams: Arc::new(Semaphore::new(STREAMS)),
+                host: host.clone(),
+            },
+            reader,
+        );
         let connections = Arc::new(Semaphore::new(CONNECTIONS));
         let mut tasks = JoinSet::new();
         let mut control = tokio::time::interval(Duration::from_millis(10));
