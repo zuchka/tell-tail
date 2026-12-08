@@ -3,6 +3,73 @@
 These examples use the [0.7.0 monitor](COMMANDS.md#install-and-try-it). Each
 launch owns its inputs. Older 0.6.0 builds have a Logs / AI Activity switch.
 
+## Watch a project
+
+Run `tell-tail .` in a project directory with the CLI built from this checkout.
+The picker opens in your terminal. You can also pass a directory such as
+`tell-tail ~/code/api`.
+
+| Key | What happens |
+| --- | --- |
+| ↑/↓ and Space | Move and toggle individual sources. Desktop sources start unchecked. |
+| c | Clear the selection. |
+| a | Type a project-relative path, including a file that will be created later. |
+| Enter | Remember these sources for this directory and open Watch. |
+| w | Watch once without changing the saved list. |
+| q or Esc | Leave the picker without saving. |
+
+The next `tell-tail .` starts Watch with the saved list. Use
+`tell-tail . --choose` to discover new files, add agents or change the list.
+Watch starts at the end of existing files. A missing file waits for its first
+line. Changes made inside live Watch last until you quit.
+
+### What is discovered?
+
+The picker looks for regular `.log`, `.jsonl` and `.ndjson` files down to five
+subdirectory levels. It skips hidden entries, symlinks and common dependency
+and build directories. It checks at most 8,192 entries and lists up to 256
+candidates. **Partial scan** means a limit or a read error affected coverage.
+Use **a** to enter a missed file. Up to 16 files start checked. Numbered and
+compressed rotations are outside the default search. Selected paths follow
+replacement and truncation. New filenames need another scan.
+
+Tell-Tail saves only the relative file paths and the desktop sources you
+choose. Each canonical project path gets a separate private settings file in
+`~/Library/Application Support/Tell-Tail/projects` on macOS or
+`$XDG_CONFIG_HOME/tell-tail/projects` on Linux (default
+`~/.config/tell-tail/projects`). Nothing goes in the checkout. The saved list
+contains no log lines, chat text, credentials, read offsets or metrics.
+
+### What do I need to install?
+
+| What you want | What you need |
+| --- | --- |
+| Project logs or piped output | The Tell-Tail CLI alone. No account, plugin or background service. |
+| Codex Desktop and Claude Desktop MCP events | On macOS, choose each client's existing logs. Tell-Tail follows supported server events as they arrive. No exporter or server wrapper. |
+| Codex tool names, reported outcomes and durations | Select **Codex tools**. On first setup, review the prompt and press **y** to enable capture, then restart Codex once. This runs `tell-tail tracing enable`. |
+| Linked calls, chat names and local command inspection | Optional `tell-tail tracing upgrade --inspect-calls` on an existing installation. This adds a trace exporter and can expose private command inputs. Restart Codex when changing exporter settings. [Inspection limits](PLUGIN-TRACING.md#local-call-inspection) |
+| A panel beside a chat | The optional [desktop plugin](PLUGIN-TRACING.md#install-the-desktop-plugin). The terminal works independently. |
+| Investigations across restarts | Optional `tell-tail history enable` stores bounded local evidence. Saved source choices work without history. |
+
+Codex already includes the OpenTelemetry exporter. Tell-Tail configures
+authenticated local delivery to its own receiver and runs it as a macOS
+login service. There is no separate OpenTelemetry Collector, cloud backend
+or per-plugin installation. Existing third-party exporter settings are
+preserved. Closing Watch, choosing **w** or deselecting tools leaves capture
+running. To stop it, use `tell-tail tracing disable` and restart Codex.
+
+**Desktop activity covers all local chats.** Choosing a project limits the
+files. It cannot establish which project caused a tool call or a server
+failure. The tool feed depends on exported results. Starts, cancellations,
+subagents and every provider error are not guaranteed. Claude Desktop MCP
+events do not include Claude Code sessions. [Coverage](PLUGIN-TRACING.md#verified-scope)
+
+If tools are missing, check `tell-tail tracing status`. A collector from
+before the shared monitor needs `tell-tail tracing upgrade` using the new
+binary. This restarts collection and clears the in-memory view. An offline
+collector leaves selected files running. Run `tell-tail .` again after the
+collector is available. [Troubleshoot collection](OPERATIONS.md)
+
 ## Add a worker
 
 Start with `tell-tail app.log`. While live, press `a` and enter the path
@@ -38,8 +105,9 @@ settings. [File controls, limits and privacy](LOG-SOURCES.md)
 
 ## Combine files with agent activity
 
-Start an agent collector first. A standalone file run cannot absorb a separate
-collector. For a practice session, run `tell-tail ai --demo --open` and add
+In the terminal, [choose logs and agents together](#watch-a-project).
+For a browser session, start the agent collector first and add the files
+in **Sources**. For a practice session, run `tell-tail ai --demo --open` and add
 the two files above. The tool and server events are synthetic. Files you
 select are real. For the terminal equivalent, use
 `tell-tail ai --demo --output tui --add-source app.log --add-source worker.log`.

@@ -2,9 +2,27 @@
 
 **See what’s busy, what’s gone quiet and what failed.**
 
-Leave Tell-Tail beside your code. It follows local logs, measures activity
-and keeps recent errors close at hand. One file works offline without an
-account or background service. [Install Tell-Tail](#install-and-try-it)
+Watch your application logs, Codex tool results and MCP servers in one
+terminal. [Install Tell-Tail](#install-and-try-it)
+
+## Watch a project
+
+In a build from this checkout, run this in your project directory.
+
+```sh
+tell-tail .
+```
+
+Use **↑/↓** and **Space** to choose sources. Press **Enter** to save and
+watch. Run the same command again to resume, or `tell-tail . --choose` to
+edit the list. Press **w** to try a selection without saving it.
+
+Files work offline. On macOS, the picker also offers supported desktop
+activity across all chats. Codex tool results need one-time setup, which
+the picker offers when it finds Codex logs.
+[What gets discovered and what needs setup?](docs/WORKSPACES.md#watch-a-project)
+
+## Watch one file
 
 <a id="watch-your-own-logs"></a>
 

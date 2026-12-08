@@ -32,6 +32,8 @@ Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
 
 | Command | Purpose |
 | --- | --- |
+| `tell-tail .` | [Choose project logs and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. Requires the project picker build. |
+| `tell-tail . --choose` | Review the saved list and scan again. |
 | `tell-tail app.log` | Follow new records. Add `--from start` to include existing ones. |
 | `my-app 2>&1 \| tell-tail` | Measure stdout and stderr. Tell-Tail consumes the stream and emits reports. |
 | <span id="built-in-demo"></span>`tell-tail --demo` | Try a [synthetic log stream](DEMO.md) offline. |
