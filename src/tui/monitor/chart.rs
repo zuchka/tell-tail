@@ -1,5 +1,6 @@
 //! A tall view of the same completed two-second intervals as the compact strip.
-use super::{LogView, Mark, dim, theme};
+use super::{Mark, dim, theme};
+use crate::monitor::log::MARKS;
 use ratatui::text::{Line, Span};
 
 pub(super) fn scale(marks: &[Mark]) -> f64 {
@@ -17,13 +18,13 @@ fn tick(value: f64) -> String {
 }
 
 pub(super) fn history(
-    v: &LogView<'_>,
+    marks: &[Mark; MARKS],
     width: usize,
     height: usize,
     plain: bool,
 ) -> Vec<Line<'static>> {
-    let ceiling = scale(&v.strip);
-    let pos = |i: usize| 8 + i * (width - 20) / v.strip.len();
+    let ceiling = scale(marks);
+    let pos = |i: usize| 8 + i * (width - 20) / marks.len();
     let mut rows = Vec::with_capacity(height + 1);
     for y in (0..height).rev() {
         let axis = if y == height - 1 {
@@ -34,7 +35,7 @@ pub(super) fn history(
             String::new()
         };
         let mut line = Line::from(dim(format!("{axis:>6}  ")));
-        for (i, mark) in v.strip.iter().enumerate() {
+        for (i, mark) in marks.iter().enumerate() {
             let bar = match mark.rate() {
                 None => " ".into(),
                 Some(0.) if y == 0 => dim("·"),
@@ -74,11 +75,12 @@ pub(super) fn history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::log::LogView;
     #[test]
     fn chart_uses_pair_means_and_keeps_failures_visible_in_plain_text() {
         let s = crate::monitor::log::tests::minute(1);
         let v = LogView::new(&s);
-        let rows = history(&v, 80, 6, false);
+        let rows = history(&v.strip, 80, 6, false);
         assert_eq!(rows.len(), 7);
         assert!(rows[0].to_string().starts_with("   200  "));
         assert!(rows[3].to_string().starts_with("   100  "));
@@ -89,7 +91,7 @@ mod tests {
             "        −60s                        −30s                        Now"
         );
         assert_eq!(
-            history(&v, 80, 6, true)[5]
+            history(&v.strip, 80, 6, true)[5]
                 .to_string()
                 .trim_end()
                 .chars()
@@ -99,7 +101,11 @@ mod tests {
             "!█!█!█"
         );
         for w in [80, 81, 100, 120] {
-            assert!(history(&v, w, 6, false).iter().all(|l| l.width() <= w));
+            assert!(
+                history(&v.strip, w, 6, false)
+                    .iter()
+                    .all(|l| l.width() <= w)
+            );
         }
     }
 
@@ -108,7 +114,7 @@ mod tests {
         let mut s = crate::monitor::log::tests::minute(60);
         s.history = vec![1, 0, 0, u64::MAX, 0];
         s.severity_history = vec![Default::default(); 5];
-        let rows = history(&LogView::new(&s), 80, 6, true);
+        let rows = history(&LogView::new(&s).strip, 80, 6, true);
         assert_eq!(
             rows[5].to_string().trim_end(),
             format!("{}▁ · █", " ".repeat(62))

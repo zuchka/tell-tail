@@ -81,25 +81,15 @@ pub(super) fn column(text: &str, width: usize) -> String {
     value
 }
 
-fn request_line(
-    v: &LogView<'_>,
-    review: &Review,
-    entry: &RecentError,
+pub(super) fn request_line(
+    time: &str,
     http: &Http<'_>,
     width: usize,
     selected: bool,
 ) -> Line<'static> {
-    let tag = match v.period(entry.elapsed_seconds) {
-        Period::Open => "new",
-        Period::Older => "old",
-        Period::Covered => "",
-    };
     let line = Line::from(vec![
         Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
-        dim(column(
-            &format!("{} {tag}", receipt(v.snapshot, entry, review)),
-            14,
-        )),
+        dim(column(time, 14)),
         column(&http.route(), 22).into(),
         Span::styled(column(&http.status(), 15), theme::INCIDENT),
         column(&http.duration(), 13).into(),
@@ -215,7 +205,15 @@ pub(super) fn lines(
         for (i, entry) in visible.iter().enumerate() {
             let current = start + i == selected;
             lines.push(match &requests {
-                Some(http) => request_line(v, review, entry, &http[i], width, current),
+                Some(http) => {
+                    let tag = match v.period(entry.elapsed_seconds) {
+                        Period::Open => " new",
+                        Period::Older => " old",
+                        Period::Covered => "",
+                    };
+                    let time = format!("{}{tag}", receipt(v.snapshot, entry, review));
+                    request_line(&time, &http[i], width, current)
+                }
                 None => preview(v, entry, width, current, review),
             });
         }
