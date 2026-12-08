@@ -69,6 +69,7 @@ fn help_and_argument_errors_have_stable_exit_contracts() {
     ] {
         assert!(help.contains(flag), "{flag}");
     }
+    assert!(help.starts_with("Watch local logs"));
     assert!(help.contains("tell-tail app.log"));
     assert!(help.contains("Enter to inspect"));
     assert!(help.contains("Space to resume"));

@@ -67,7 +67,6 @@ pub enum From {
 #[derive(Clone, Debug, Parser)]
 #[command(
     version,
-    about,
     after_help = "Start with one file or pipe
   tell-tail app.log                     Watch new lines in the terminal
   my-app 2>&1 | tell-tail               Watch a stream from stdin
