@@ -86,8 +86,8 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   const {server,page} = await launch(t,monitorMcp,['--demo']);
   await page.goto(server.url);
   await page.locator('#name').getByText(/MCP/).waitFor();
-  await page.locator('#explore').click();
-  assert.equal(await page.locator('#investigations [data-ai]:visible').count(),0);
+  assert.equal(await page.getByRole('button',{name:'More'}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'MCP diagnostics'}).count(),1);
   await page.getByRole('button',{name:'Sources',exact:true}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText('Tool results and trace setup').waitFor();
@@ -97,6 +97,41 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#diagnostics').click();
   await page.locator('#timeline-tab[aria-selected=true]').waitFor();
   assert.equal(new URL(page.url()).pathname,'/mcp');
+  await page.goto(server.url + 'monitor?source=999');
+  await page.locator('#missing').waitFor();
+  await page.getByRole('link',{name:'MCP diagnostics'}).click();
+  await page.locator('#timeline-tab[aria-selected=true]').waitFor();
+  await page.goto(server.url);
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  await dialog.getByText('Tool results and trace setup').click();
+  await page.locator('#traces-tab[aria-selected=true]').waitFor();
+});
+
+test('More gives each investigation one stable route, even without a selected source', async t => {
+  const {server,page} = await launch(t,monitorDesktop,['--demo']);
+  const more = page.getByRole('button',{name:'More',exact:true});
+  for (const path of ['', 'monitor?source=999']) {
+    await page.goto(server.url + path);
+    if (path) await page.locator('#missing').waitFor();
+    else await page.locator('#inspect').click();
+    const receipt = await page.locator('#when').textContent();
+    await more.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await more.getAttribute('aria-expanded'),'true');
+    const routes = await page.locator('nav a:visible, #investigations a:visible').evaluateAll(links =>
+      links.map(a => a.getAttribute('href')));
+    assert.deepEqual(routes, ['/activity','/activity?view=tools','/activity?view=problems','/mcp?view=timeline',
+      '/activity/reliability','/activity/reliability?dataset=saved&range=all','/activity/reliability?dataset=unmatched&range=all']);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent),'Activity timeline');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.keyboard.press('Escape');
+    assert.ok(await more.evaluate(b => b === document.activeElement));
+    assert.equal(await more.getAttribute('aria-expanded'),'false');
+    if (!path) {
+      assert.ok(await page.locator('#detail').isVisible());
+      assert.equal(await page.locator('#when').textContent(),receipt);
+    }
+  }
 });
 
 test('Sources reports missing access and keeps setup available if coverage fails', async t => {

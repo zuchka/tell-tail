@@ -5,15 +5,21 @@ import { updateInputs } from './log-sources.mjs';
 
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
-$('explore').hidden = document.body.dataset.collector !== 'managed';
+const mcp = document.body.dataset.kind === 'mcp';
+$('explore').hidden = !activity;
+$('diagnostics').hidden = !mcp;
 for (const link of document.querySelectorAll('[data-ai]')) link.hidden = !activity;
-for (const link of document.querySelectorAll('[data-mcp]')) link.hidden = activity;
-$('explore').onclick = () => {
+for (const link of document.querySelectorAll('[data-mcp]')) link.hidden = !mcp;
+function toggleMore() {
   const panel = $('investigations');
   panel.hidden = !panel.hidden;
   $('explore').setAttribute('aria-expanded', String(!panel.hidden));
-  if (!panel.hidden) panel.scrollIntoView({block:'nearest'});
-};
+  if (!panel.hidden) {
+    panel.scrollIntoView({block:'nearest'});
+    panel.querySelector('a').focus({preventScroll:true});
+  } else $('explore').focus();
+}
+$('explore').onclick = toggleMore;
 function text(el, value) {
   if (el.textContent !== value) el.textContent = value;
 }
@@ -302,10 +308,7 @@ function paint() {
   text($('freeze'), frozen ? 'Go live' : 'Freeze');
   text($('edge'), frozen || ['Complete', 'Stopped', 'Failed'].includes(row?.status) ? 'End' : 'Now');
   text($('clock'), clock(shown.at_ms));
-  if (!row) {
-    $('diagnostics').hidden = true;
-    return;
-  }
+  if (!row) return;
   const [value, unit, finding, tone, description] = readout(row);
   const mixed = shown.rows.some(r => r.measure.Calls || r.measure.Server);
   text($('legend-unit'), mixed ? 'Input' : 'Records/s');
@@ -322,10 +325,6 @@ function paint() {
   $('finding').className = tone;
   text($('age'), row.last_ms === null ? 'No receipt yet' : 'Last ' + last(shown, row));
   text($('summary'), description);
-  const link = $('diagnostics');
-  link.hidden = !(row.measure.Calls || row.measure.Server);
-  link.href = row.measure.Calls ? activity ? '/activity?view=tools' : '/mcp?view=traces' : '/mcp?view=timeline';
-  text(link, row.measure.Calls ? 'Tool details' : 'MCP diagnostics');
   strip($('strip'), row);
   detail(row);
   evidence(row);
@@ -349,8 +348,10 @@ function freeze() {
 }
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || !shown) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.target.closest('dialog, input, select, textarea')) return;
+  if (event.key === 'Escape' && !$('investigations').hidden) return toggleMore();
+  if (!shown) return;
   if (event.key === 'Escape' && inspection) return leave(false);
   if (inspection && !event.target.closest('#strip') && ['ArrowRight','ArrowLeft'].includes(event.key)) {
     event.preventDefault();

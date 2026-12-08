@@ -152,12 +152,12 @@ nav { flex-wrap: wrap }
 #manage-monitor { color: var(--tt-accent); margin-right: auto }
 @media (max-width: 480px) {
   nav { justify-content: space-between; gap: 3px }
-  nav a, nav button { font-size: 12px; padding-inline: 0 }
+  nav a, nav button { font-size: 12px; min-width: 44px; padding-inline: 4px }
   #manage-monitor { margin: 0 }
 }
 #explore { color: var(--tt-accent); cursor: pointer }
 #explore[aria-expanded=true] { background: var(--tt-selected) }
-#investigations { border-top: 1px solid var(--tt-border); display: grid; grid-template-columns: repeat(auto-fit,minmax(min(215px,100%),1fr)); padding: 18px 20px; gap: 20px }
+#investigations { border-top: 1px solid var(--tt-border); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 18px 20px; gap: 20px }
 #investigations h2 { margin-bottom: 8px }
 #investigations a, #record-link { display: block; width: fit-content; padding: 6px 0 }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
@@ -165,6 +165,7 @@ nav { flex-wrap: wrap }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
 @media (max-width: 480px) {
-  body[data-collector=managed] nav { display: grid; grid-template-columns: 1fr 1fr; text-align: center }
+  #investigations { padding: 12px; gap: 12px }
+  #investigations h2 { font-size: 14px }
   #investigations a { padding-block: 10px }
 }
