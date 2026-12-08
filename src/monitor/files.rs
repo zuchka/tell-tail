@@ -35,7 +35,7 @@ pub fn label(path: &Path) -> String {
         .to_string()
 }
 
-fn duplicate(a: &Path, b: &Path) -> bool {
+pub(crate) fn duplicate(a: &Path, b: &Path) -> bool {
     let resolve = |p: &Path| {
         fs::canonicalize(p)
             .or_else(|_| std::path::absolute(p))
