@@ -1,4 +1,5 @@
 //! Read-only OpenCode v2 discovery. Never start, change or stop a service.
+pub(crate) mod reader;
 use super::{agents::opencode_service, scope::Project};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde_json::Value;
@@ -32,6 +33,8 @@ fn client(seconds: u64) -> ureq::Agent {
         .proxy(None)
         .max_redirects(0)
         .max_response_header_size(8192)
+        .timeout_connect(Some(Duration::from_secs(1)))
+        .timeout_recv_response(Some(Duration::from_secs(2)))
         .timeout_global(Some(Duration::from_secs(seconds)))
         .build()
         .into()

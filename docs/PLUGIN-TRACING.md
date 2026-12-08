@@ -431,3 +431,14 @@ The bundled runtime passed the same isolated CLI test using chunked
 HTTP/protobuf. The authenticated Claude logs route applies the same body
 limit and deadline to both HTTP transfer formats. SSH and cloud sessions
 may send to a different localhost. Tell-Tail does not relay those events.
+
+### OpenCode local service
+
+OpenCode 2.4.6 on macOS arm64 passed the real-service test with local
+mock inference. The volatile event stream signals that state changed.
+Tell-Tail reads up to eight matching sessions and twelve recent assistant
+messages per session, with a 512 KiB response limit. A fork has its own
+session ID. A retry in a new message has its own invocation. Replayed
+messages retain their prior call identity. Overflow, disconnection or a
+truncated page can leave partial coverage. Short-lived progress may be
+coalesced. A session parent alone never proves a tool parent.

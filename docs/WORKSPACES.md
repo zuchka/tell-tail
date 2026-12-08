@@ -283,3 +283,12 @@ camelCase events in a versioned user file. The
 [terminal reference](https://docs.grok.com/build/features/hooks) describes
 PascalCase events in user hook files and trust for project hooks. No project
 hook, trust grant, enterprise export or public endpoint is required here.
+
+### OpenCode
+
+Choose **OpenCode · This project** in the same picker. Watch attaches
+read-only to an existing authenticated local v2 service. Discovery never
+launches OpenCode. A missing or incompatible service leaves the row offline
+and the file readers running. The reader retries and reconciles recent
+assistant tool states after a restart. Earlier messages stay historical.
+The selected canonical directory and service project ID must both match.

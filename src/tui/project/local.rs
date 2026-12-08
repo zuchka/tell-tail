@@ -18,6 +18,12 @@ pub(super) struct Local {
 }
 
 impl Local {
+    pub fn opencode(path: &std::path::Path, root: Project) -> io::Result<Self> {
+        let mut reader = crate::project::opencode::reader::Reader::new(path, root);
+        Self::start(Agent::OpenCode, "OpenCode v2", move |store, since, now| {
+            reader.poll(store, since, now)
+        })
+    }
     pub fn pi(root: Project) -> io::Result<Self> {
         let mut reader = pi::Reader::default();
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());

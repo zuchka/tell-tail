@@ -128,3 +128,7 @@ Seven focused tests passed with `cargo test --locked --lib -- bridge::tests proj
 ## 7.1 · Authenticate and subscribe to an existing loopback OpenCode v2 service
 
 Verified on macOS arm64 with the official isolated OpenCode 2.4.6 binary. `cargo check --offline` resolved the already locked base64 crate. `cargo test --locked --lib project::opencode -- --ignored` passed against a disposable service and proved registration, info, location and server.connected on /api/event. The older 1.19.6 CLI lacks this service interface. No existing service or client config touched. Next, project scoped messages after event notifications.
+
+## 7.2 · Reconcile bounded OpenCode tool state on stream updates and restart
+
+`cargo test --locked --lib project::opencode` passed the stale snapshot, fork, retry and replay fixture. `python scripts/check_opencode.py` passed on real OpenCode 2.4.6 with an authenticated service, isolated mock inference, one valid read and one missing-file failure at 48 × 14, offline transition and restart. Initially the mock used an obsolete argument name and correctly reported two errors. The test now compares actual client outcomes. The reader coalesces progress and marks gaps partial. Next, evaluate inspection and fallback.

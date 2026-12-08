@@ -383,7 +383,7 @@ and outside the local setup. No public endpoint is necessary for local hooks.
   versions. Verify current `/api/event` semantics and version differences.
   Filter by project and session before retaining anything. Avoid exposure
   over the network. Never take over someone else's server.
-- [ ] **7.2 — Project tool messages and recover from gaps.** Map tool calls,
+- [x] **7.2 — Project tool messages and recover from gaps.** Map tool calls,
   progress, success, errors, interruptions and timing from native events and
   message state. Handle project IDs, session parents, forks and retries.
   After disconnect or overflow, reconcile by stable identifiers against

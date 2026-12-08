@@ -127,7 +127,7 @@ impl Picker {
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
         } else if let Source::Agent { agent, .. } = s {
-            if *agent != Agent::Pi {
+            if !matches!(agent, Agent::Pi | Agent::OpenCode) {
                 self.options.select(*agent)?;
             }
             self.selected.push(s.clone());
@@ -276,6 +276,8 @@ impl Picker {
                     {
                         if self.options.pending(self.show_tools()) {
                             "Enter reviews changes · Now shows saved state"
+                        } else if *agent == Agent::OpenCode {
+                            "Read this project from local OpenCode v2"
                         } else if *agent == Agent::Pi {
                             "Read this project’s saved Pi sessions"
                         } else if self.options.available(*agent) {
@@ -528,10 +530,13 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
     let root = crate::project::scope::Project::at(editor.root)
         .ok_or_else(|| io::Error::other("Project moved"))?;
     let scope = crate::monitor::scope::AgentScope::selected(sources, root);
-    let mut local = scope
-        .includes(Agent::Pi)
-        .then(|| local::Local::pi(root))
-        .transpose()?;
+    let mut local = vec![];
+    if scope.includes(Agent::Pi) {
+        local.push(local::Local::pi(root)?)
+    }
+    if scope.includes(Agent::OpenCode) {
+        local.push(local::Local::opencode(editor.root, root)?)
+    }
     let tools = Agent::ALL.into_iter().any(|a| scope.includes(a));
     if tools
         && let Some(receiver) = desktop::receiver()
@@ -546,7 +551,7 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
                 session,
                 || {
                     let mut f = read()?;
-                    if let Some(reader) = &mut local {
+                    for reader in &mut local {
                         reader.merge(&mut f)
                     }
                     Ok(f)
@@ -569,7 +574,7 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
             };
             if tools {
                 desktop::fill(&mut f, scope, false, false);
-                if let Some(reader) = &mut local {
+                for reader in &mut local {
                     reader.merge(&mut f)
                 }
             }
