@@ -23,7 +23,7 @@ test('a passive collector exposes counts while waiting for tool activity, withou
   t.after(() => rm(dir, {recursive:true,force:true}));
   await writeFile(join(dir,'desktop.log'),'INFO PRIVATE_BODY\nERROR PRIVATE_ERROR\n');
   const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
-  await page.goto(server.url + 'monitor');
+  await page.goto(server.url);
   await page.locator('#name').getByText('Desktop logs').waitFor();
   await page.locator('#coverage').getByText(/Aggregate counts only/).waitFor();
   const snapshot = await fetch(server.url + 'api/monitor/browser', {headers:{'X-Tell-Tail-Monitor':'1'}});
@@ -45,7 +45,7 @@ test('the MCP-only monitor includes live exported calls without inspection input
     '--source','codex-desktop','--log-dir',dir,'--trace-port','0',
     '--trace-token-file',key,'--trace-config-out',config,
   ]);
-  await page.goto(server.url+'monitor');
+  await page.goto(server.url);
   const endpoint = (await readFile(config,'utf8')).match(/endpoint = "([^"]+)"/)[1];
   const sent = await fetch(endpoint,{method:'POST',body:batch([record('PRIVATE_CALL','false')]),
     headers:{'Content-Type':'application/x-protobuf','X-Tell-Tail-Probe-Key':(await readFile(key,'utf8')).trim()}});
@@ -58,7 +58,7 @@ test('the MCP-only monitor includes live exported calls without inspection input
 
 test('collector evidence links retain the selected revision and expose only supported investigations', async t => {
   const {server,page} = await launch(t,monitorDesktop,['--demo']);
-  await page.goto(server.url+'monitor');
+  await page.goto(server.url);
   await page.locator('#inspect').click();
   const id = (await page.locator('#when').textContent()).match(/#(\d+)/)[1];
   const link = page.locator('#record-link');
@@ -67,9 +67,29 @@ test('collector evidence links retain the selected revision and expose only supp
   assert.ok(pin.get('as_of') && pin.get('epoch'));
   await link.click();
   await page.locator('#results').getByText(/Record /).first().waitFor();
-  await page.goto(server.url+'monitor');
+  await page.goto(server.url);
   await page.locator('#explore').click();
   assert.equal(await page.locator('a[data-mcp]').isVisible(),false);
   await page.getByText('Sources and trace setup').click();
   await page.locator('#capture-sources').getByRole('heading', {name:'Tool telemetry'}).waitFor();
+});
+
+test('MCP starts at server evidence and keeps the focused timeline reachable', async t => {
+  const {server,page} = await launch(t,monitorMcp,['--demo']);
+  await page.goto(server.url);
+  await page.locator('#name').getByText(/MCP/).waitFor();
+  await page.locator('#explore').click();
+  assert.equal(await page.locator('#investigations [data-ai]:visible').count(),0);
+  await page.getByText('Tool results and trace setup').waitFor();
+  await page.locator('#diagnostics').click();
+  await page.locator('#timeline-tab[aria-selected=true]').waitFor();
+  assert.equal(new URL(page.url()).pathname,'/mcp');
+});
+
+test('saved activity investigation URLs still enter the chosen view', async t => {
+  const {server,page} = await launch(t,monitorDesktop,['--demo']);
+  for(const view of ['tools','problems','sources']) {
+    await page.goto(server.url + '?view=' + view);
+    await page.locator('[data-view='+view+'][aria-current=page]').waitFor();
+  }
 });

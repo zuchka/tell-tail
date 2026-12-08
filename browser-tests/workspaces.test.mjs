@@ -11,7 +11,7 @@ test('desktop workspaces share real input, branding and appearance without expos
  const server=await monitorDesktop(['--source','codex-desktop','--log-dir',dir]);t.after(()=>server.close());
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(server.url);await page.waitForFunction(()=>document.querySelector('.event-row'));
+ await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelector('.event-row'));
  assert.equal(await page.locator('.tt-workspaces [aria-current]').textContent(),'AI Activity');
  await page.locator('#theme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await page.getByRole('link',{name:'Logs',exact:true}).click();

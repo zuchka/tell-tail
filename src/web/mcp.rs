@@ -56,15 +56,7 @@ pub fn run(args: &Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
         sources_path,
     )?));
     let mut running = Running::start(args, signals.requested.clone())?;
-    let result = runtime.block_on(serve(
-        listener,
-        host,
-        args.open,
-        args.demo,
-        &mut running,
-        signals,
-        sources,
-    ));
+    let result = runtime.block_on(serve(listener, host, args, &mut running, signals, sources));
     running.stop();
     running.join()?;
     result?;
@@ -74,8 +66,7 @@ pub fn run(args: &Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
 async fn serve(
     listener: TcpListener,
     host: String,
-    open: bool,
-    demo: bool,
+    args: &Args,
     running: &mut Running,
     signals: &crate::runtime::Signals,
     sources: Arc<std::sync::Mutex<crate::log_sources::Manager>>,
@@ -103,7 +94,7 @@ async fn serve(
         host: host.clone(),
     };
     let monitor = Arc::new(std::sync::Mutex::new(super::monitor::Monitor::new(
-        crate::monitor::collector::Collector::new(running, demo),
+        crate::monitor::collector::Collector::new(running, args.demo),
         logs.clone(),
         sources.clone(),
     )));
@@ -123,6 +114,7 @@ async fn serve(
             host: host.clone(),
         },
         log_app,
+        args.trace_replay.is_some(),
     )
     .merge(super::log_sources::router(source_app));
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
@@ -137,7 +129,7 @@ async fn serve(
             "MCP"
         }
     ));
-    let mut browser = if open {
+    let mut browser = if args.open {
         match browser::Browser::open(&format!("http://{host}/")) {
             Ok(b) => Some(b),
             Err(_) => {
@@ -408,17 +400,28 @@ fn monitor_page(has_activity: bool) -> Html<String> {
     ))
 }
 
-fn router(app: App, log_app: super::App) -> Router {
+fn router(app: App, log_app: super::App, replay: bool) -> Router {
     let has_activity = app.activity.is_some();
+    // An explicit replay has no live inputs. Keep its original trace reader
+    // and honor previously bookmarked investigation URLs.
     let routes = Router::new()
         .route(
             "/",
-            get(|State(app): State<App>| async move {
-                Html(if app.activity.is_some() {
-                    include_str!("../../web/activity.html")
+            get(move |req: Request| async move {
+                let investigation = req
+                    .uri()
+                    .query()
+                    .is_some_and(|q| q.split('&').any(|p| p.starts_with("view=")));
+                if replay || investigation {
+                    Html(if has_activity {
+                        include_str!("../../web/activity.html")
+                    } else {
+                        include_str!("../../web/mcp.html")
+                    })
+                    .into_response()
                 } else {
-                    include_str!("../../web/mcp.html")
-                })
+                    monitor_page(has_activity).into_response()
+                }
             }),
         )
         .route(

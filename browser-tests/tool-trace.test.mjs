@@ -14,7 +14,7 @@ test('tool calls flow through authenticated OTLP, freeze outcomes, filter, pagin
   const post=async records=>{const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-protobuf','x-tell-tail-probe-key':credential},body:batch(records)});assert.equal(r.status,200);};
   const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:server.url});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(server.url);await page.waitForFunction(()=>document.getElementById('traces-tab').getAttribute('aria-selected')==='true');
+  await page.goto(server.url+'mcp');await page.waitForFunction(()=>document.getElementById('traces-tab').getAttribute('aria-selected')==='true');
   assert.match(await page.locator('#trace-status').textContent(),/Waiting/);
   await post([record('PRIVATE_A')]);await post([record('PRIVATE_A')]);
   await page.waitForFunction(()=>document.querySelectorAll('#trace-rows tr').length===1);
@@ -75,7 +75,7 @@ test('Activity resolves exact chat titles and reveals private command input only
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:server.url});
-  await page.goto(server.url);
+  await page.goto(server.url+'activity');
   const row = page.locator('.event-row').filter({hasText:'Release checklist'});
   await row.waitFor();
   assert.match(await row.textContent(),/git diff.*Exit 7/s);
@@ -134,7 +134,7 @@ test('selecting a wrapper shows its own request, nested manifest and turn failur
   const browser=await chromium.launch(); t.after(()=>browser.close());
   const page=await browser.newPage();
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:server.url});
-  await page.goto(server.url);
+  await page.goto(server.url+'activity');
   await page.locator('.event-row').filter({hasText:'functions.exec'}).first().click();
   await page.getByText('Why did cargo test exit early?',{exact:true}).waitFor();
   const panel=page.locator('.turn-panel');
