@@ -177,16 +177,22 @@ The [file investigation](../browser-tests/monitor.test.mjs) pinned the first err
 
 [Source tests](../browser-tests/monitor-sources.test.mjs) covered stdin ending during Inspect, two tabs, a missing file, paused totals, persistence, the 16-file limit and unavailable settings. [Navigation tests](../browser-tests/entry.test.mjs) covered missing readers, setup and the remaining destinations at 360 px. All 97 browser tests and the separate chat panel test passed. Rust passed 326 tests with one opt-in native lifecycle test ignored. Formatting, Clippy and both local guide builds passed. The hosted pins remain unchanged.
 
+**Phase 9 · Verified locally, December 7, 2026.** [Inspect](WEB-DASHBOARD.md#inspect-a-tool-or-server) now answers two questions in the frozen minute. [Did the command fail even though the host completed the call?](guides/screens/inspect-tool.png) [Which Ready belongs to the failed server run?](guides/screens/inspect-server.png) The browser compares receipts on the selected source by default. Widening to all sources requires a choice. No new capture or saved history is needed.
+
+**More** now has four links on AI collectors. Activity timeline still covers connection and desktop events beyond the monitor previews. Reliability and export, Saved history and Unmatched imports keep their current readers. The old tool, Problems and MCP links work from bookmarks. [Navigation tests](../browser-tests/entry.test.mjs) reach all three through the timeline at 360 px with an empty collector and an unavailable source. Live searches from Inspect open separately.
+
+[Browser tests](../browser-tests/monitor.test.mjs) paired failure 9 with Ready 11 after 18 seconds and excluded Ready 10 from another run. Filtering nearby errors, expanding evidence and receiving a new frame preserved the selected receipt. [Frame tests](../src/web/monitor/browser.rs) kept the recovery pair for 64 busy servers after trimming previews. All 103 browser tests and the separate chat isolation test passed. Rust passed 329 tests with one native lifecycle test ignored. The build without web support passed 48 monitor and terminal tests. Both terminal attachment sizes, formatting, Clippy and local guide builds passed.
+
 | Destination | Current home or remaining work |
 | --- | --- |
 | Trace setup, desktop counts, doctor | Available in Sources beside reader state and access issues |
 | Log charts and parsing details | Inspect a file → Measurements and parsing. Live charts open separately to preserve the frozen view. |
-| Activity timeline, tool calls and Problems | Inspect the selected interval → nearby events, with an explicit filter for failures or all sources |
-| MCP diagnostics | Inspect a server → failed start, matching ready event and other runs |
+| Tool calls and Problems | Inspect a result → Nearby events. Filter by execution, failures or source. Open the timeline to search the full collector. |
+| MCP diagnostics | Inspect a failed start → reason, matching Ready and other runs. Source details opens the live timeline. |
 | Reliability and export | Select a count → contributing records → save this selection |
 | Saved history and unmatched imports | Time selector → saved evidence, with the scope and retention shown |
 
-Next, run the [layout test](#layout-test) before extending the file pattern to tool calls and MCP. Keep **More** as a temporary fallback until every destination has a tested replacement, including an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit and find the correct recovery without leaving Inspect. The next implementation candidate is following a reliability count to its records and saving that selection. Keep each remaining **More** link until its replacement also works with an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
