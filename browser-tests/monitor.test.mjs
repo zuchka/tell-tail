@@ -29,8 +29,10 @@ test('Watch follows one real file through quiet seconds, freeze, and hostile pre
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'api.log');
   await writeFile(file, '');
-  const { page, url } = await setup(t, [file]);
-  await page.goto(url);
+  const { page, server } = await setup(t, [file]);
+  await page.goto(server.url);
+  await page.getByRole('link', {name: 'Open live monitor'}).click();
+  await page.waitForURL(server.url + 'monitor');
   await wait(page, '#name', 'api.log');
   await wait(page, '#heading', 'No errors');
   await page.locator('#freeze').click();

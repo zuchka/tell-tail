@@ -272,7 +272,9 @@ function paint() {
   const row = currentRow();
   key = row?.key;
   rail();
-  text($('scope'), shown.demo ? 'Demo' : '');
+  const launch = shown.rows.find(r => r.key === 'primary');
+  const parent = launch?.context[0]?.split('/').at(-2);
+  text($('scope'), shown.demo ? 'Demo' : parent || (document.body.dataset.collector === 'managed' ? 'Local collector' : ''));
   $('omitted').hidden = !shown.omitted;
   text($('omitted'), shown.omitted + ' additional sources omitted');
   text($('empty'), 'No sources yet. Add a log file or wait for activity.');
