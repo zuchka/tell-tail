@@ -64,11 +64,13 @@ async function watch() {
       await p.locator('#name').getByText('api.log').waitFor();
       assert.equal(await p.locator('.source').count(), size === 1 ? 0 : size);
       // Include the complete source controls even when the evidence changes height.
-      const monitorShot = async name => {
+      const monitorShot = async (name, suffix = size) => {
+        await p.evaluate(() => window.scrollTo(0, 0));
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const bottom = await p.getByRole('navigation', { name: 'Monitor options' })
           .evaluate(nav => Math.ceil(nav.getBoundingClientRect().bottom));
         assert.ok(bottom > 0 && bottom <= p.viewportSize().height);
-        await shot(name + '-' + size, null, bottom);
+        await shot(name + '-' + suffix, null, bottom);
       };
       await monitorShot('watch');
       await p.locator('#inspect').click();
@@ -77,9 +79,21 @@ async function watch() {
       await monitorShot('inspect');
       await p.locator('#back').click();
       await p.setViewportSize({ width: 360, height: 1100 });
-      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await monitorShot('narrow');
-      if (size === 1) {
+      if (size === 4) {
+        await p.locator('.source').filter({hasText:'Codex'}).click();
+        await p.locator('#strip .failure').click();
+        await p.getByLabel('Event sources').selectOption('all');
+        await p.locator('#facts').getByText('Exit 1').waitFor();
+        await p.locator('#nearby-events').getByText(/req-608/).first().waitFor();
+        await monitorShot('inspect', 'tool');
+        await p.locator('#back').click();
+        await p.setViewportSize({width:1120,height:1100});
+        await p.locator('.source').filter({hasText:'docs MCP'}).click();
+        await p.locator('#strip .failure').click();
+        await p.locator('#facts').getByText('Recovered after 18s').waitFor();
+        await monitorShot('inspect', 'server');
+      } else {
         // Match standalone reader keys without publishing a developer's paths.
         rows = frame.rows.slice(0, 2).map((row, i) => ({
           ...row, key: i ? 'managed:1' : 'primary', context: ['/project/' + row.label, ...row.context.slice(1)],
