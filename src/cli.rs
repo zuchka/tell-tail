@@ -73,7 +73,7 @@ pub fn start_help() -> String {
     format!(
         "Watch local logs and inspect failures.
 
-  tell-tail .                 Choose sources
+  tell-tail .                 Logs and agents
   tell-tail app.log           Follow new lines
   my-app 2>&1 | tell-tail     Read a pipe
   tell-tail --demo            Try sample logs

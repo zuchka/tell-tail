@@ -1,4 +1,5 @@
 //! A first-run source picker. Once confirmed, Watch and Inspect own the terminal.
+mod desktop;
 use super::{
     monitor::{clip, no_color},
     open_terminal,
@@ -38,7 +39,14 @@ impl Picker {
         let mut rows: Vec<_> = found.files.into_iter().map(Source::File).collect();
         let mut selected =
             saved.unwrap_or_else(|| rows.iter().take(MAX_SOURCES).cloned().collect());
-        selected.retain(|s| matches!(s, Source::File(p) if resolve(root,p).is_ok()));
+        let agents = desktop::candidates();
+        // Keep desktop-wide options visible even in projects with many logs.
+        rows.splice(0..0, agents);
+        selected.retain(|s| match s {
+            Source::File(p) => resolve(root, p).is_ok(),
+            Source::Desktop(_) => true,
+            Source::CodexTools => false,
+        });
         for source in &selected {
             if !rows.contains(source) {
                 rows.push(source.clone());
@@ -293,10 +301,12 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     };
     let paths = files(&root, &sources)?;
     let session = Session::project(&paths)?;
+    let mut desktop = desktop::Desktop::start(&sources, &signals)?;
     if save {
         settings.save(&sources)?;
     }
-    super::watch_sources(&signals, session, || {
-        Ok(Frame::new("project".into(), crate::mcp::time::now_ms()))
+    super::watch_sources(&signals, session, || match &mut desktop {
+        Some(desktop) => desktop.frame(),
+        None => Ok(Frame::new("project".into(), crate::mcp::time::now_ms())),
     })
 }

@@ -1,7 +1,7 @@
 //! Domain projections preserve qualified outcomes and opaque domain-local scope.
 use super::model::{Category, Evidence, Facts, Item, Severity};
 use crate::{
-    mcp::model::{Event, Host, Kind},
+    mcp::model::{Event, Kind},
     tool_trace::model::{Call, DurationBasis, Status},
 };
 
@@ -16,10 +16,7 @@ pub fn mcp(event: &Event) -> Item {
     item.summary = event.summary.clone();
     item.subject = event.server.clone();
     item.server = Some(event.server.clone());
-    item.client = match event.host {
-        Host::CodexDesktop => "chatgpt_codex_desktop",
-        Host::ClaudeDesktop => "claude_desktop",
-    };
+    item.client = event.host.client_id();
     item.source = "mcp_logs";
     item.adapter = "mcp-log-v1";
     item.source_level = event.level;

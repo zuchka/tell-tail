@@ -2,6 +2,8 @@
 """Project setup and resume in a real terminal with a disposable home."""
 from pathlib import Path
 import os
+import sys
+from datetime import datetime, timezone
 import tempfile
 from check_multi_terminal import Pane, append
 
@@ -56,8 +58,35 @@ def empty(home):
         t.quit()
 
 
+def desktop(home):
+    project = home / "project"
+    project.mkdir()
+    for name in ["app.log", "worker.log"]:
+        (project / name).touch()
+    codex = home / "Library/Logs/com.openai.codex/app.log"
+    claude = home / "Library/Logs/Claude/mcp.log"
+    for file in (codex, claude):
+        file.parent.mkdir(parents=True)
+        file.touch()
+    with Pane(home, "project") as t:
+        t.expect("[ ] Codex Desktop MCP", "[ ] Claude Desktop MCP", "all chats", "2 selected")
+        t.expect("3 selected", key=b" ")
+        t.expect("LIVE", "Codex MCP", "app.log", "worker.log", "No events", key=b"\r")
+        stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        append(claude, f"{stamp} [info] [excluded] Initializing server...")
+        for name in ("docs", "db"):
+            append(codex, f"{stamp} info [AppServerConnection] mcp_server_startup_status_updated server={name} status=ready threadId=test hostId=test")
+        t.expect("docs MCP", "db MCP", "app.log", "worker.log", absent=["excluded"])
+        t.resize(80, 24)
+        t.expect("Last receipt", "db MCP", "docs MCP", absent=["excluded"])
+        t.quit()
+    with Pane(home, "project") as t:
+        t.expect("LIVE", "Codex MCP", absent=["Claude", "Project sources"])
+        t.quit()
+
+
 if __name__ == "__main__":
-    for check in (project, empty):
+    for check in [project, empty] + ([desktop] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["XDG_CONFIG_HOME"] = str(Path(tmp) / ".config")
             check(Path(tmp))
