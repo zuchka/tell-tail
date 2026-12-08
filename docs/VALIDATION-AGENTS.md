@@ -222,3 +222,7 @@ Both `cargo test --locked --lib -- doctor::collector service::health` tests and 
 ## 8.4 · Document agent coverage and keep project setup inside the picker
 
 Updated the tracing and operations references and bundled Codex guidance. The project path uses only `tell-tail .` and distinguishes chat scope from a wider project view. All 391 local link and anchor checks resolved. `CAPTURE=watch node browser-tests/capture-docs.mjs` reproduced nine checked-in browser captures byte for byte. The final isolated package run and extended native lifecycle check passed with the new lock. Client versions and the remaining unavailable UI checks are explicit in the tracing table.
+
+## 4.4 · Verify nested Claude calls without inferring a parent from timing
+
+On macOS arm64 with CLI 2.1.220, `python scripts/check_agent_clients.py claude-nested claude pi` passed six checks. Repeating against the optimized executable with `codex codex-tui` added passed all ten. A mock keyed only to request order initially made the parent run the Read. The new probe routes by synthetic child context and verifies the tool ID in the disposable subagent transcript. Agent and Read each delivered one timed result with no private fields or unsupported parent link, with inspection off and on. The test alone checks the private child transcript. Production lookup remains limited to the matching session file. The next Claude check needs an isolated Desktop Code tab.

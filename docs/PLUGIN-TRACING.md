@@ -406,7 +406,7 @@ Only a real accepted completion advances the agent's last-result time.
 | Client and host | Verified capture | Remaining checks |
 | --- | --- | --- |
 | Codex CLI 0.171.0-alpha.13.2 on macOS 27 arm64 | Interactive CLI and `codex exec` against a mock model, real shell call, binary OTLP, timing, inspection off and on, exit 0, alternate home | Concurrent Desktop sessions |
-| Claude Code CLI 2.1.220 on macOS 27 arm64 | Parallel Read success and missing file failure, HTTP/protobuf, IDs, durations, optional paths and a denied Write with no execution verdict | Nested agents and Desktop Code UI |
+| Claude Code CLI 2.1.220 on macOS 27 arm64 | Parallel Read success and missing file failure, HTTP/protobuf, IDs, durations, optional paths, a denied Write and a real Agent with a child Read | Parent link unavailable in logs. Desktop Code UI unverified. |
 | Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service alongside the CLI |
 | Claude Desktop 1.24012.9, local Code runtime 2.1.209 | Bundled executable running in a disposable CLI home, authenticated chunked protobuf | Actual Code tab delivery, policy and remote hosts are unverified. Chat and Cowork are excluded. |
 | Pi 1.5.2 on macOS 27 arm64 | Live extension, saved and unsaved sessions, good and failing tools, timing, inspection, reinstall and saved/live deduplication | Explicit parent links and interruption are fixture only |
@@ -434,7 +434,9 @@ lookups per batch. Bash commands and Read, Edit or Write paths may be
 sensitive. At most 1,536 bytes are available through the private input
 request. Missing files, late writes and unmatched IDs leave the input
 unknown. No additional trace destination or prompt logging is enabled.
-Conversation branch IDs do not establish tool parents.
+In a nested CLI run the client reported both Agent and Read. Its logs did
+not prove the relationship between them, so Inspect leaves the parent
+unknown. Conversation branch IDs do not establish tool parents.
 
 Claude Desktop 1.24012.9 included a local Code runtime 2.1.209 on the
 test Mac. Its presence is discoverable. End-to-end delivery from the Code

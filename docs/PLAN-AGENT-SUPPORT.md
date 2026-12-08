@@ -300,7 +300,7 @@ restart clears, and what a managed policy prevents.
   destination. Respect managed settings, inherited overrides and existing
   collectors. Verify a fresh process produces one successful and one failed
   call. Repeat setup twice and disable without changing unrelated config.
-- [ ] **4.4 — Add optional Claude inspection.** Evaluate the version's native
+- [x] **4.4 — Add optional Claude inspection.** Evaluate the version's native
   trace exporter, including `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` where
   required. Add only the hooks needed for missing data, such as `PreToolUse`,
   `PostToolUse`, `PostToolUseFailure` and subagent start/stop. Match on session

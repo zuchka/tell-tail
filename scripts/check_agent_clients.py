@@ -33,7 +33,7 @@ class Model(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path.split("?")[0] not in (
             "/v1/responses",
             "/v1/messages",
@@ -44,9 +44,11 @@ class Model(BaseHTTPRequestHandler):
             return
         self.server.turn += 1
         n = self.server.turn
-        if n > 4:
+        if n > (8 if self.server.route else 4):
             self.send_error(400)
             return
+        if self.server.route:
+            n = self.server.route(n, json.loads(raw))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -56,10 +58,11 @@ class Model(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def model(events):
+def model(events, *, route=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
         server.turn = 0
         server.events = events
+        server.route = route
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -226,8 +229,19 @@ supports_websockets = false
             assert "inspection" not in call
 
 
-def anthropic(root, n, *, denial=False):
-    stop = "tool_use" if n == 1 else "end_turn"
+def nested_turn(n, body):
+    # The parent can resume concurrently with the child. Route by the
+    # child's own first request, never by the order those requests arrive.
+    if n == 1:
+        return 1
+    messages = body["messages"]
+    if len(messages) == 1 and "PRIVATE_CHILD" in json.dumps(messages[0]):
+        return 2
+    return 3
+
+
+def anthropic(root, n, *, denial=False, nested=False):
+    stop = "tool_use" if n == 1 or (nested and n == 2) else "end_turn"
     yield (
         "message_start",
         {
@@ -243,13 +257,20 @@ def anthropic(root, n, *, denial=False):
             )
         },
     )
-    if n == 1:
-        files = ["demo.log", "absent.log"]
+    if stop == "tool_use":
+        files = ["demo.log"] if nested else ["demo.log", "absent.log"]
         if denial:
             files.append("denied.log")
         for i, file in enumerate(files):
             tool = "Write" if file == "denied.log" else "Read"
             args = dict(file_path=str(root / file))
+            if nested and n == 1:
+                tool = "Agent"
+                args = dict(
+                    description="Check demo",
+                    prompt="PRIVATE_CHILD Use Read to check demo.log once",
+                    subagent_type="general-purpose",
+                )
             if tool == "Write":
                 args["content"] = "PRIVATE_BLOCKED"
             yield (
@@ -257,7 +278,7 @@ def anthropic(root, n, *, denial=False):
                 dict(
                     index=i,
                     content_block=dict(
-                        type="tool_use", id=f"toolu_test{i}", name=tool, input={}
+                        type="tool_use", id=f"toolu_test{n}_{i}", name=tool, input={}
                     ),
                 ),
             )
@@ -292,11 +313,14 @@ def anthropic(root, n, *, denial=False):
     yield "message_stop", {}
 
 
-def claude(root, inspect):
+def claude(root, inspect, *, nested=False):
     root = root.resolve()
     with (
         collector(root, False) as (_, port, trace),
-        model(lambda n: anthropic(root, n, denial=True)) as url,
+        model(
+            lambda n: anthropic(root, n, denial=not nested, nested=nested),
+            route=nested_turn if nested else None,
+        ) as url,
     ):
         (root / "demo.log").write_text("PRIVATE_TEST")
         grants = root / "key.agents"
@@ -347,7 +371,7 @@ def claude(root, inspect):
                 "--permission-mode",
                 "dontAsk",
                 "--allowedTools",
-                "Read",
+                "Read,Agent" if nested else "Read",
                 "--model",
                 "claude-sonnet-4-6",
                 "--max-turns",
@@ -361,6 +385,22 @@ def claude(root, inspect):
             capture_output=True,
         )
         assert run.returncode == 0
+        if nested:
+            # Confirm the client actually ran the Read inside its subagent.
+            assert any(
+                "toolu_test2_0" in path.read_text()
+                for path in (root / ".claude/projects").glob("**/subagents/*.jsonl")
+            )
+            page = calls(port, 2)
+            assert sorted(c["tool"] for c in page["calls"]) == ["Agent", "Read"]
+            for c in page["calls"]:
+                assert c["origin"]["agent"] == "claude_code"
+                assert c["execution_success"] and c["duration_ms"] is not None
+                path = f"/api/traces/call/{c['id']}?as_of={page['as_of']}"
+                detail = request(port, path)
+                assert b"PRIVATE" not in detail
+                assert "parent_id" not in json.loads(detail)
+            return
         assert not (root / "denied.log").exists()
         assert len(json.loads(run.stdout)["permission_denials"]) == 1
         page = calls(port, 3)
@@ -481,8 +521,11 @@ def pi(root, inspect):
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["codex"]:
         interactive = name == "codex-tui"
+        nested = name == "claude-nested"
         if interactive:
             name = "codex"
+        elif nested:
+            name = "claude"
         assert shutil.which(name), f"{name} not installed"
         for inspect in (False, True):
             with tempfile.TemporaryDirectory(prefix="agent smoke ") as tmp:
@@ -496,6 +539,8 @@ if __name__ == "__main__":
                 ).strip()
                 if interactive:
                     codex(root, inspect, interactive=True)
+                elif nested:
+                    claude(root, inspect, nested=True)
                 else:
                     globals()[name](root, inspect)
                 print(version, "inspection", inspect, "passed")

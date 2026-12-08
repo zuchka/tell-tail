@@ -45,7 +45,7 @@ The [coding agent checklist](PLAN-AGENT-SUPPORT.md) and [validation
 record](VALIDATION-AGENTS.md) track discovery, reviewed setup and project
 scope. The deterministic tests need no agent installation. Optional probes
 use real local clients, disposable homes and mock inference. Use
-`python scripts/check_agent_clients.py codex codex-tui claude pi` for the
+`python scripts/check_agent_clients.py codex codex-tui claude claude-nested pi` for the
 individual transports and `python scripts/check_opencode.py` for v2.
 On a Mac with a GUI login, `python scripts/check_agent_install.py` builds
 an extracted package with a temporary service label and ports, then tests
