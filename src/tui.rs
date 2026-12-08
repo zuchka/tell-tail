@@ -123,7 +123,7 @@ pub fn run_files(
                         frame,
                         nav.displayed(&current),
                         nav.frozen.is_some(),
-                        nav.help,
+                        nav.review.controls.help,
                         &nav.review,
                     );
                 }
@@ -138,8 +138,8 @@ pub fn run_files(
             continue;
         }
         if let Some(code) = session.poll(&stop)? {
-            let can_add =
-                multi.is_some() || (monitor::fits(area) && nav.frozen.is_none() && !nav.help);
+            let can_add = multi.is_some()
+                || (monitor::fits(area) && nav.frozen.is_none() && !nav.review.controls.help);
             if !session.handle(code, multi.as_ref(), can_add) {
                 nav.key(code, current, area);
             }

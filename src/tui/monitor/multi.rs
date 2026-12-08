@@ -5,7 +5,7 @@ use super::{
 };
 use crate::monitor::activity::quantity;
 use crate::monitor::frame::{Cue, Frame, Measure, Note, Request, Row};
-use crate::tui::navigation::Inspect;
+use crate::tui::navigation::{Action, Controls, Inspect};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -30,10 +30,9 @@ pub(in crate::tui) struct Viewer {
     area: Rect,
     index: usize,
     start: usize,
-    detail: Option<Inspect>,
+    controls: Controls,
     chosen: Option<(String, u64)>,
     fatal: bool,
-    help: bool,
     pub read_only: bool,
 }
 
@@ -77,7 +76,7 @@ impl Viewer {
     }
 
     pub fn editing_allowed(&self) -> bool {
-        self.pin.is_none() && !self.help && self.detail.is_none()
+        self.pin.is_none() && !self.controls.help && self.controls.inspect.is_none()
     }
 
     fn notes<'a>(&self, r: &'a Row) -> Vec<&'a Note> {
@@ -85,35 +84,36 @@ impl Viewer {
     }
 
     pub fn key(&mut self, key: KeyCode, live: &Frame) {
-        match key {
-            KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Esc if self.help => self.help = false,
-            KeyCode::Esc => self.detail = None,
-            KeyCode::Char(' ') => {
-                self.help = false;
-                self.detail = None;
-                if self.pin.take().is_none() {
-                    self.pin = Some(live.clone());
-                }
+        let selected = if key == KeyCode::Enter {
+            self.displayed(live)
+                .rows
+                .get(self.index)
+                .and_then(|row| self.chosen_index(row))
+        } else {
+            None
+        };
+        match self.controls.key(key, self.pin.is_some(), selected) {
+            Action::Handled => (),
+            Action::Pin => self.pin = Some(live.clone()),
+            Action::Resume => {
+                self.pin = None;
                 self.sync(live);
             }
-            _ if self.help => (),
-            _ if self.detail.is_some() => {
+            Action::Detail => {
                 let Some(row) = self.displayed(live).rows.get(self.index) else {
                     return;
                 };
                 let (count, body) = self.detail_lines(row);
-                if let Some(detail) = &mut self.detail {
+                if let Some(detail) = &mut self.controls.inspect {
                     detail.navigate(key, self.area, count, body.len());
                 }
             }
-            KeyCode::Enter if !self.displayed(live).rows.is_empty() => {
-                let Some(index) = self.chosen_index(&self.displayed(live).rows[self.index]) else {
-                    return;
-                };
-                self.pin.get_or_insert_with(|| live.clone());
-                self.detail = Some(Inspect::new(index));
-            }
+            Action::Watch => self.watch_key(key, live),
+        }
+    }
+
+    fn watch_key(&mut self, key: KeyCode, live: &Frame) {
+        match key {
             KeyCode::Char('f')
                 if self
                     .displayed(live)
@@ -142,7 +142,10 @@ impl Viewer {
 
     fn diagnostics(&self, row: &Row, lines: &mut Vec<Line<'static>>) {
         let mut add = |s: &str, c| wrap(lines, s, self.area.width.max(48), c);
-        if let Some(note) = self.notes(row).get(self.detail.map_or(0, |d| d.index)) {
+        if let Some(note) = self
+            .notes(row)
+            .get(self.controls.inspect.map_or(0, |d| d.index))
+        {
             if let Some(ms) = note.received_ms {
                 add(
                     &format!("Received {} UTC", clock(ms as f64 / 1000.)),
@@ -424,7 +427,7 @@ impl Viewer {
                 Line::from(dim(format!("  {} sources", f.rows.len()))),
                 "  Resize to 48 × 14 · q Quit".into(),
             ]);
-        } else if self.help {
+        } else if self.controls.help {
             lines.extend(
                 [
                     "  Keys · ingestion continues while frozen",
@@ -453,7 +456,7 @@ impl Viewer {
             let footer = lines.pop().unwrap();
             lines.resize(height - 1, Line::default());
             lines.push(footer);
-        } else if let Some(detail) = self.detail
+        } else if let Some(detail) = self.controls.inspect
             && let Some(row) = f.rows.get(self.index)
         {
             self.inspect(row, detail, &mut lines);

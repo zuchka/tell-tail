@@ -8,7 +8,7 @@ impl Viewer {
     pub(super) fn detail_lines(&self, row: &Row) -> (usize, Vec<Line<'static>>) {
         let at = self.pin.as_ref().map_or(row.observed_ms, |p| p.at_ms);
         let e = self.evidence(row, at);
-        let i = self.detail.map_or(0, |d| d.index);
+        let i = self.controls.inspect.map_or(0, |d| d.index);
         let mut lines = vec![];
         if super::super::standard_size(self.area) && i < e.items.len() {
             lines = overview(row, at, &e, i, usize::from(self.area.width));

@@ -479,7 +479,7 @@ fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
 pub(super) fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review: &Review) {
     if help {
         inspect::help(frame, s, frozen, review);
-    } else if let Some(detail) = review.inspect {
+    } else if let Some(detail) = review.controls.inspect {
         inspect::draw(frame, s, review, detail);
     } else if standard_size(frame.area()) {
         standard::watch(frame, s, frozen, review);
