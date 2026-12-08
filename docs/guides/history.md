@@ -53,8 +53,12 @@ A verified match with a live exporter result counts once under **All sources**. 
 
 Uncheck **Remember activity** in the picker and confirm to stop saving new records. Existing history remains subject to retention.
 
-[Save an offline investigation →](incidents.md) [Review storage and privacy →](privacy.md)
-{ .next }
+## What the project readers keep
+
+The single history preference covers summaries received by the shared
+collector. The file followers and OpenCode reader keep their evidence
+in memory. Choosing a directory never archives its log lines, imported
+transcripts or OpenCode commands.
 
 **Pi saved sessions** belong to Pi. Watch labels previously saved results
 historical and counts only newly observed results in the live strip. The
@@ -79,3 +83,6 @@ a receiver does not change a live call's archive key. Stored identities
 are keyed locally, and incident exports replace them with bundle-local
 references. The diagnostics capability list describes possible sources.
 It does not mean any particular client is sending results.
+
+[Save an offline investigation →](incidents.md) [Review storage and privacy →](privacy.md)
+{ .next }

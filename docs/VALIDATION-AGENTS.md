@@ -188,3 +188,7 @@ During installed validation, `python scripts/check_agent_clients.py codex-tui co
 ## 8.4a · Show the four-source first launch in the README and packaged guide
 
 Captured and visually checked a synthetic 74 × 21 picker PTY with two logs, Codex timing, Pi-only command inspection and history off. `cargo package --offline --locked --allow-dirty --no-verify` passed. Inspected the 460-file tarball and verified both README images and the bundled Pi observer. The guide distinguishes this checkout from the older installer. Next, verify the full walkthrough and scope claims.
+
+## 8.4b · Walk through selection, inspection and recovery in the project guides
+
+Checked the walkthrough against the synthetic picker capture and the packaged PTY flow. A local link and heading scan resolved all 384 targets in the changed Markdown pages, including hosted reference aliases and preserved walkthrough anchors. Both reduced suites passed on macOS, 294 tests without defaults and 300 with snapshot notifications. The extended native lifecycle test passed in 24.52 s including final-observer rollback. Next, reconcile the plugin guidance and client matrix.

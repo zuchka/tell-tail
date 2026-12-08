@@ -14,7 +14,7 @@ export PATH="$HOME/.local/share/tell-tail-preview/bin:$PATH"
 
 In the same terminal, change to a project directory and run `tell-tail .`. Choose your logs and agents, then press **Enter** to remember them. [Follow the walkthrough](sources.md).
 
-Already have [this checkout](https://github.com/zuchka/tell-tail/tree/{{ref}})? Run `cargo build --locked` in its root and try `./target/debug/tell-tail /path/to/project` without installing it. The default build includes the browser and macOS capture support.
+Already have [this checkout](https://github.com/zuchka/tell-tail/tree/{{ref}})? Run `cargo build --locked` in its root and try `./target/debug/tell-tail /path/to/project` without installing it. The default build includes the browser and macOS capture support. The picker can set up Codex, Claude Code CLI and the bundled Pi extension on a Mac. Saved Pi sessions and an existing authenticated OpenCode v2 service use local readers. [Check tested versions and platform limits](plugin-tracing.md#development-client-checks).
 
 ## Install and try it
 

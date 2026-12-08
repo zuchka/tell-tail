@@ -40,12 +40,9 @@ Select the failed server event in Watch. Check the client, server and run in Ins
 
 A restart can invalidate an in-memory selection. Saved bookmarks also expire when records age out or are purged. Refresh for the remaining records. To preserve a specific result independently of retention, [save an incident](incidents.md).
 
-[Diagnose missing telemetry →](doctor.md) [Find less common issues →](operations.md#diagnosing-unexpected-results)
-{ .next }
-
 ### Check local agent delivery
 
-In the development picker, focus an agent and press **v**. “Delivery OK”
+In the macOS picker, focus a configured exporter or live observer and press **v**. “Delivery OK”
 confirms the local receiver accepted its credential. Look for the separate
 last-result age or “waiting for first result”. The check contributes no
 tool calls or saved activity. Restart the named client if prompted, then
@@ -82,3 +79,6 @@ archive alone. Press **v** on a configured exporter or observer to check
 local delivery. A healthy receiver can still be waiting for its first
 real result. If another tool owns the settings, leave them alone and
 keep watching the files. A manual edit can prevent automatic repair.
+
+[Diagnose missing telemetry →](doctor.md) [Find less common issues →](operations.md#diagnosing-unexpected-results)
+{ .next }

@@ -6,7 +6,7 @@ Tell-Tail is free and runs on your computer. The dashboard uses the local loopba
 
 | Feature | What it keeps |
 | --- | --- |
-| [Project picker](workspaces.md#where-are-the-choices-saved) | A private list of relative paths and desktop sources for each directory. It contains no log lines, chat text, metrics or credentials. **w** skips saving. |
+| [Project picker](workspaces.md#where-are-the-choices-saved) | A private list of relative paths, sources, scope and the OpenCode inspection choice for each directory. It contains no log lines, chat text, metrics or credentials. **w** skips saving. |
 | [Application logs](logs.md) | Metrics and up to 20 recent error previews in memory. Previews can contain secrets. Files added directly in live terminal Watch last for that session. A managed browser collector can save local paths separately. |
 | Demos | Generated events. A file you explicitly add to a demo is still a real local input. |
 | Desktop logs and tracing | A limited set of recent events and tool metadata in memory. Live tool tracing requires setup. |
@@ -19,7 +19,7 @@ The default archive limits are **7 days** and **100 MiB**. On macOS it lives und
 
 Run `tell-tail .` and press **s** if a saved project opens. **This project** controls which inputs you see in this directory. Desktop activity can come from any local chat. Opening a repository never applies capture settings from that checkout.
 
-The three settings above the project list apply across projects. **Now** shows the saved state. You review changes before they take effect. The picker preserves third-party exporters. [What each setting does](plugin-tracing.md#what-the-picker-configures)
+The Mac settings above the project list apply across projects. **Now** shows the saved state. You review changes before they take effect. The picker preserves third-party exporters. [What each setting does](plugin-tracing.md#what-the-picker-configures)
 
 ## What can leave this machine?
 
@@ -33,15 +33,12 @@ The three settings above the project list apply across projects. **Now** shows t
 
 - **Hide calls here** by clearing **Show Codex tools here**. Other projects keep their view.
 - **Stop inspecting commands** by clearing **Inspect commands and nested calls**. Tool results and timings can stay on.
-- **Stop collecting Codex results** by clearing **Monitor tool calls and timing**. This stops the login service and retains private setup files for later. Quitting Watch or removing the plugin alone leaves the service running.
+- **Stop collecting Codex results** by clearing **Monitor tool calls and timing**. Other enabled observers keep the login service running. Private setup files remain for later. Quitting Watch or removing the plugin alone leaves the service running.
 - **Stop saving new records** by clearing **Remember activity**. Existing evidence stays on disk subject to retention. **Deleting the archive is permanent.** The separate `tell-tail history purge` command also clears import checkpoints and invalidates bookmarks.
 
 Press **Enter** to save your choices. Review any Mac changes, confirm with **y** and restart Codex if prompted.
 
-[Manage the collector →](plugin-tracing.md#upgrade-roll-back-or-uninstall-the-collector) [Review saved log settings →](log-sources.md#saved-settings-and-limits)
-{ .next }
-
-### Development agent capture
+## Agent credentials and inspection
 
 Each bundled observer uses its own private credential on the shared
 loopback receiver. The receiver checks the route and credential before
@@ -67,3 +64,6 @@ loopback receiver across projects. Inspection adds bounded command text
 and explicit tool-parent IDs. The observer discards partial results,
 outputs and prompts. Uncheck live monitoring in **s** and confirm to
 remove the owned extension. Reload Pi to unload the previous instance.
+
+[Manage the collector →](plugin-tracing.md#upgrade-roll-back-or-uninstall-the-collector) [Review saved log settings →](log-sources.md#saved-settings-and-limits)
+{ .next }

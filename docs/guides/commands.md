@@ -12,6 +12,18 @@ Inspection can expose private commands, local paths, chat names and secrets. It 
 
 For the details below, open the managed collector’s dashboard in a browser. Its default address is [127.0.0.1:61193](http://127.0.0.1:61193/). If you configured a different port, use the address from [collector status](plugin-tracing.md#persistent-macos-setup).
 
+## Inspect one agent at a time
+
+Each named inspection setting applies only to that client. Claude Code
+can match a command or file path to the same local session and tool ID.
+Pi's live observer can supply bounded command text and explicit parent
+links. The saved Pi reader discards command text. A missing parent stays
+unknown. Turn inspection off in the picker and reload the client if asked.
+
+For OpenCode, focus its project row and press **i**. This allows command
+previews in terminal Inspect for that project. Press **i** again to
+disable them. **Enter** saves the choice and **w** uses it once.
+
 ## Find the cause
 
 1. Run a tool in Codex. Select the result in Watch and check **Process** for a nonzero exit. To see private details you enabled, open **Source details → All tool calls** and search by chat title or operation.

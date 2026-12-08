@@ -8,25 +8,45 @@ tell-tail .
 
 The picker finds `.log`, `.jsonl` and `.ndjson` files in the project. New files and agents start unchecked. Select up to 16 files. Use **↑/↓** to move, **Space** to toggle a row and **c** to clear the project selection. On macOS you can also choose desktop events.
 
-## Follow an API, a worker and Codex
+<a id="follow-an-api-a-worker-and-codex"></a>
 
-1. Check `logs/api.log` and `logs/worker.log`. If a file hasn't appeared yet, press **a**, enter its relative path and press **Enter**. A missing file waits for the application to create it.
-2. For tool results on a Mac, move up to **Monitor tool calls and timing**. If **Now** says **Off**, press **Space**. Under **This project**, make sure **Show Codex tools here** is checked.
-3. Select **Codex Desktop MCP** or **Claude Desktop MCP** to include server events when those logs are available. Leave these unchecked if you only want files and tool calls.
-4. Press **Enter**. If a review appears, read the proposed changes for all chats and press **y** to apply them. Restart Codex once when prompted.
-5. Let the API and worker write new lines. Run a tool in Codex and look for its name. Use **↑/↓** to compare rows and **Enter** to inspect a result.
+## Follow two logs, Codex and Pi
 
-**Now** shows the saved settings. The checkboxes show your proposed changes. [Command inspection](commands.md) and [saved history](history.md) are optional. Codex events can come from other chats. Matching timestamps alone can't tie a tool call to this project.
+1. Use **↑/↓** and **Space** to check `logs/api.log` and `logs/worker.log`.
+   If the worker hasn't started yet, press **a**, enter its relative path
+   and press **Enter**.
+2. On a Mac, check **Monitor tool calls and timing** for Codex. Under
+   **This project**, check **Show Codex tools here**. Those calls can
+   come from all chats using the same exporter.
+3. Check **Pi · This project** for matching saved sessions. To include
+   unsaved sessions and inspect Pi commands, check **Pi · inspect commands**.
+   This also enables **Pi · live extension and timing**. Leave Codex
+   inspection and **Remember activity** off for this example.
+4. Check the four selected sources. **Now** shows what's configured.
+   The checkboxes show your choices. Press **Enter**, review the changes
+   across projects and press **y** to apply. **Esc** backs out of review.
+   Restart Codex and reload Pi when prompted.
+5. Run a tool and have your application write a line. Move between rows
+   with **↑/↓**. Press **Enter** on a failure to inspect it while both
+   files keep collecting. **Esc** returns to the frozen minute and
+   **Space** goes live. Quit with **q**. The next `tell-tail .` resumes
+   the four sources even with history off.
+
+![First launch with two logs, Codex and Pi selected and just Pi inspection enabled](screens/agent-picker.png)
 
 ## Change the list later
 
-The next `tell-tail .` resumes the saved list. Press **s** in live Watch to discover new files or change settings. **Esc** cancels and returns to the same session. **Enter** saves the new list and starts fresh readers at the ends of the files.
+The next `tell-tail .` resumes the saved list. Press **s** in live Watch to discover new files and agents or change settings. **Esc** cancels and returns to the same session. **Enter** saves the new list and starts fresh readers at the ends of the files.
 
 Use **w** in the picker to try a source list once. If you changed capture settings, undo those changes first. [Discovery limits and storage](workspaces.md#what-is-discovered)
 
 <a id="add-a-worker"></a>
 
 Already have a single file open? Here's how to add a worker for this run.
+
+An older collector can still serve the original Codex feed. If a selected
+agent is offline, the file rows continue updating. Open **s** to check
+settings and press **Enter** to retry the connection.
 
 ## Follow two files
 
@@ -80,14 +100,7 @@ To see a running collector in a terminal, use `tell-tail --attach 8765` with its
 
 Run `tell-tail desktop` or `tell-tail desktop --open`. On macOS this reads new unified log events. On Linux it follows the system journal. Check that entries arrive when the system logs an event. This foreground run keeps counters and recent errors in memory. Stop it with Ctrl+C.
 
-[Watch tool calls →](watch.md) [Check an MCP server →](servers.md)
-{ .next }
-
-An older collector can still serve the original Codex feed. If a selected
-agent is offline, the file rows continue updating. Open **s** to check
-settings and press **Enter** to retry the connection.
-
-### Pi saved sessions
+## Pi saved sessions
 
 In this checkout, select Pi under **This project** to follow local saved
 results. The reader checks each session header against the selected project.
@@ -101,3 +114,6 @@ observer to Pi's user extensions. Reload Pi after confirming. It follows
 starts, progress and finalized calls, including unsaved sessions. A tool
 can finish preflight with an error before executing. Missing execution
 time stays unknown. No package install is needed.
+
+[Watch tool calls →](watch.md) [Check an MCP server →](servers.md)
+{ .next }

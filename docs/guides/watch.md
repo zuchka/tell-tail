@@ -1,6 +1,20 @@
 # Watch your AI assistant work
 
-On macOS, run `tell-tail .` in the directory you’re working in. If a saved project opens in Watch, press **s**. You can select agent activity alongside your logs or clear the file selection with **c** and choose agents alone.
+Run `tell-tail .` in the directory you’re working in. If a saved project opens in Watch, press **s**. You can select agent activity alongside your logs or clear the file selection with **c** and choose agents alone.
+
+## Choose a coding agent
+
+| Source | What reaches Watch |
+| --- | --- |
+| Claude Code | On macOS, select **Claude Code · All projects**. Confirm the user setting and restart Claude Code. The CLI can report results and durations across projects. Delivery from the Desktop Code tab remains unverified. |
+| Pi | Select **Pi · This project** for saved sessions. On macOS, enable the live extension for unsaved work and reload Pi. [Compare the two paths](sources.md#pi-saved-sessions). |
+| OpenCode | Choose a running local v2 service. The reader checks the directory and project before showing tool state. It reconnects after a restart. |
+| Cursor or Grok Build | Experimental Mac result hooks have [fixture coverage only](troubleshooting.md#cursor-hooks-show-no-results). |
+
+An idle source and a disconnected source can both show zero recent calls.
+Check the row for **Offline** or partial coverage. On a Mac, press **s**,
+focus the configured observer and press **v** to compare a delivery check
+with its last real result. A check contributes no calls.
 
 ## See live Codex tool results { #tracing }
 
