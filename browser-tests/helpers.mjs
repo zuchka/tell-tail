@@ -8,6 +8,16 @@ const modulePath = process.env.PLAYWRIGHT_MODULE_DIR
 export const { chromium } = await import(modulePath);
 export const root = fileURLToPath(new URL('..', import.meta.url));
 
+export async function openCharts(page) {
+  await page.locator('#inspect').click();
+  const summary = page.getByText('Measurements and parsing', {exact:true});
+  await summary.waitFor();
+  if (!await page.locator('#context').evaluate(el => el.open)) await summary.click();
+  const tab = page.waitForEvent('popup');
+  await page.getByRole('link', {name:/Live charts and exact totals/}).click();
+  return tab;
+}
+
 export async function monitor(args = []) {
   return start(['--output', 'web', ...args]);
 }

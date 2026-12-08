@@ -4,16 +4,33 @@
 .tt-masthead{display:flex;align-items:center;gap:20px;min-height:56px;height:56px;padding:0 22px;border-bottom:1px solid var(--tt-border);background:var(--tt-bg);color:var(--tt-text);font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:0}
 .tt-masthead .tt-brand{display:inline-flex;align-items:center;gap:10px;color:var(--tt-text);font-size:22px;font-weight:650;letter-spacing:-.9px;text-decoration:none;flex-shrink:0}
 .tt-masthead .tt-brand img{width:32px;height:32px;background:#202722;padding:3px;border-radius:7px;display:block}
-.tt-workspaces{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--tt-border);border-radius:8px;flex-shrink:0}
-.tt-workspaces a{padding:4px 11px;border-radius:5px;text-decoration:none;white-space:nowrap;font-size:12px;line-height:20px;color:var(--tt-muted);font-weight:500}
-.tt-workspaces a:hover{color:var(--tt-text);background:var(--tt-surface)}.tt-workspaces a[aria-current=page]{color:var(--tt-accent);background:var(--tt-selected)}
-.tt-workspaces a:focus-visible,.tt-masthead button:focus-visible{outline:2px solid var(--tt-accent);outline-offset:3px}
+.tt-masthead .tt-monitor{padding:6px 10px;border-radius:5px;text-decoration:none;white-space:nowrap;font-size:13px;line-height:20px;color:var(--tt-accent);font-weight:550}
+.tt-monitor:hover{background:var(--tt-selected)}
+.tt-monitor:focus-visible,.tt-masthead button:focus-visible{outline:2px solid var(--tt-accent);outline-offset:3px}
 .tt-masthead .tt-local{margin-left:auto;color:var(--tt-muted);font-size:12px}.tt-masthead button{font-size:12px;min-height:32px;padding:6px 11px;color:var(--tt-text);border:1px solid var(--tt-control);border-radius:6px;background:var(--tt-surface)}.tt-masthead button.quiet{background:transparent;border-color:transparent}
 .tt-intro{font-size:13px;color:var(--tt-muted);margin:7px 0 0}.tt-start{max-width:850px;margin:64px auto;padding:0 28px 40px}.tt-start h1{font-size:36px;letter-spacing:-1px;line-height:1.15;margin:12px 0 20px}.tt-lead{font-size:17px;color:var(--tt-muted);max-width:640px}.tt-session-note{margin:28px 0;color:var(--tt-muted);font-size:13px;border-left:3px solid var(--tt-accent);padding:8px 16px}.tt-start section{padding:24px 0;border-top:1px solid var(--tt-border)}.tt-start h2{font-size:18px;margin:0 0 10px}.tt-start p{line-height:1.7}.tt-start pre{background:var(--tt-surface);padding:14px 18px;border:1px solid var(--tt-border);border-radius:6px;overflow:auto;font-size:13px}.tt-return{display:inline-block;padding:12px 0}
 /* Keep the established log dashboard's charts, review and controls at full width. */
 body[data-collector=logs] .shell,body[data-collector=desktop]>.shell,body[data-collector=application]>.shell{padding-top:0}.shell main{padding-top:24px}.shell .heading{margin-bottom:18px}.shell .heading h1{font-size:30px;letter-spacing:-.8px;line-height:1.2}.shell .eyebrow{font-size:11px;letter-spacing:.08em}.shell .panel{border-radius:8px}
 @media(max-width:1200px){.tt-masthead{gap:12px;padding-inline:16px}.tt-masthead .connection{font-size:11px}.tt-masthead .header-actions{gap:3px}.tt-masthead .header-actions button{padding-inline:6px}}
-@media(min-width:760px) and (max-width:1099px){.tt-masthead .connection{max-width:110px;overflow:hidden;text-overflow:ellipsis}.tt-workspaces a{padding-inline:8px}}
-@media(max-width:759px){.tt-masthead{height:auto;min-height:60px;flex-wrap:wrap;gap:10px;padding:10px 14px}.tt-workspaces{margin-left:auto}.tt-masthead .connection{margin-left:0;flex:1}.tt-masthead .header-actions{width:auto;margin-left:auto}.tt-masthead .tt-local{margin-left:0;flex:1 0 calc(100% - 125px)}.tt-masthead>#theme{margin-left:auto}.tt-start{margin:36px auto;padding-inline:20px}.tt-start h1{font-size:28px}}
-@media(max-width:420px){.tt-masthead .tt-brand{font-size:20px;gap:7px}.tt-masthead .tt-brand img{width:28px;height:28px}.tt-workspaces a{padding-inline:8px}.tt-masthead .connection{flex-basis:100%}.tt-masthead .header-actions{width:100%;justify-content:flex-end}.tt-start pre{padding-inline:10px;font-size:12px}}
-@media(pointer:coarse){.tt-workspaces a{min-height:44px;display:flex;align-items:center}.tt-masthead button{min-height:44px}.tt-masthead{height:auto}}
+@media(min-width:760px) and (max-width:1099px){.tt-masthead .connection{max-width:110px;overflow:hidden;text-overflow:ellipsis}.tt-monitor{padding-inline:8px}}
+@media(max-width:759px){.tt-masthead{height:auto;min-height:60px;flex-wrap:wrap;gap:10px;padding:10px 14px}.tt-monitor{margin-left:auto}.tt-masthead .connection{margin-left:0;flex:1}.tt-masthead .header-actions{width:auto;margin-left:auto}.tt-masthead .tt-local{margin-left:0;flex:1 0 calc(100% - 125px)}.tt-masthead>#theme{margin-left:auto}.tt-start{margin:36px auto;padding-inline:20px}.tt-start h1{font-size:28px}}
+@media(max-width:420px){.tt-masthead .tt-brand{font-size:20px;gap:7px}.tt-masthead .tt-brand img{width:28px;height:28px}.tt-monitor{padding-inline:8px}.tt-masthead .connection{flex-basis:100%}.tt-masthead .header-actions{width:100%;justify-content:flex-end}.tt-start pre{padding-inline:10px;font-size:12px}}
+@media(pointer:coarse){.tt-monitor{min-height:44px;display:flex;align-items:center}.tt-masthead button{min-height:44px}.tt-masthead{height:auto}}
+
+/* Frozen source selection shares Watch's rail proportions and narrow stack. */
+.archive { display: grid; grid-template-columns: minmax(0,1fr); background: var(--tt-surface); border: 1px solid var(--tt-border) }
+.archive:has(aside) { grid-template-columns: 38% minmax(0,1fr) }
+.archive-rail { background: #121713; color: #f0f1e9; padding-block: 8px; max-height: 76dvh; overflow: auto }
+.archive-rail button { width: 100%; height: auto; display: grid; gap: 4px; text-align: left; color: inherit; padding: 12px 16px; background: transparent; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere }
+.archive-rail button:hover { background: #222a24 }
+.archive-rail button:focus-visible { outline: 2px solid #7ee787; outline-offset: -3px }
+.archive-rail button[aria-pressed=true] { background: #2a3c2c; box-shadow: inset 3px 0 #7ee787 }
+.archive-rail span { color: #acb6ab; font-size: 12px }
+.archive-focus { min-width: 0; padding: 18px 22px; overflow-wrap: anywhere }
+.archive-title { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center }
+.archive-title h3 { margin: 0; color: light-dark(#68538b,#c2addf); font-size: 17px }
+@media(max-width:760px) {
+  .archive:has(aside) { grid-template-columns: minmax(0,1fr) }
+  .archive-rail { max-height: 32dvh }
+  .archive-focus { padding: 12px }
+}

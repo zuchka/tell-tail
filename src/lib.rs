@@ -30,6 +30,8 @@ pub mod web;
 
 pub mod prometheus;
 
+mod monitor;
+
 pub mod tui;
 
 pub mod writer;

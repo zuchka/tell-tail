@@ -5,7 +5,7 @@ use crate::activity::{
     runtime::Shared,
     store::{
         Store,
-        query::{Filter, View},
+        query::{Filter, View, WatchClock},
     },
 };
 use axum::{
@@ -28,6 +28,7 @@ struct App {
     archive_readers: Arc<Semaphore>,
 }
 const QUERY: &[&str] = &[
+    "watch_at",
     "epoch",
     "as_of",
     "cursor",
@@ -132,6 +133,7 @@ fn filters(p: &BTreeMap<String, String>) -> Result<Filter, &'static str> {
         return Err("Invalid outcome filter");
     }
     Ok(Filter {
+        watch: None,
         view,
         category,
         search: p.get("q").cloned().unwrap_or_default().to_lowercase(),
@@ -170,6 +172,7 @@ async fn snapshot(State(app): State<App>, req: Request) -> Response {
 }
 enum Query {
     Items,
+    WatchDetail(u64),
     Bins,
     Problems,
     Sources,
@@ -179,7 +182,10 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let f = match filters(&p) {
+    read_query(app, p, kind)
+}
+fn read_query(app: &App, p: BTreeMap<String, String>, kind: Query) -> Response {
+    let mut f = match filters(&p) {
         Ok(f) => f,
         Err(e) => return failure(e),
     };
@@ -191,7 +197,33 @@ fn read(app: &App, req: &Request, kind: Query) -> Response {
         Ok(at) => at,
         Err(e) => return failure(e),
     };
+    if p.contains_key("watch_at") {
+        let Ok(Some(at_ms)) = time(&p, "watch_at") else {
+            return failure("Invalid Watch clock");
+        };
+        let end = at_ms / 1000 * 1000;
+        if !matches!(kind, Query::Items | Query::WatchDetail(_))
+            || !p.contains_key("epoch")
+            || !p.contains_key("as_of")
+            || !matches!((f.since_ms, f.until_ms), (None, None))
+                && (f.since_ms, f.until_ms) != (Some(end - 60_000), Some(end))
+        {
+            return failure("Expected a pinned Watch minute or all retained activity");
+        }
+        let sources = match s.sources_at(at) {
+            Ok(v) => v,
+            Err(e) => return failure(e),
+        };
+        f.watch = Some(WatchClock {
+            at_ms,
+            demo: sources.demo,
+        });
+    }
     match kind {
+        Query::WatchDetail(id) => match s.watch_detail(&f, at, id) {
+            Ok(v) => json(&v, 16 * 1024),
+            Err(e) => failure(e),
+        },
         Query::Items => match s.page(&f, at, p.get("cursor").map(String::as_str)) {
             Ok(v) => json(&v, 64 * 1024),
             Err(e) => failure(e),
@@ -252,6 +284,16 @@ fn record_detail(item: &crate::activity::model::Item, limit: usize) -> Response 
     )
 }
 async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Response {
+    // Find shares the list predicate. Archive and private-input parameters
+    // are deliberately outside this allowlist.
+    if let Ok(p) = super::trace::query(&req, QUERY)
+        && p.contains_key("watch_at")
+    {
+        if p.contains_key("cursor") {
+            return failure("Unexpected detail cursor");
+        }
+        return read_query(&app, p, Query::WatchDetail(id));
+    }
     let p = match super::trace::query(&req, &["epoch", "as_of", "input", "floor", "dataset"]) {
         Ok(p) => p,
         Err(e) => return e.into_response(),
@@ -364,6 +406,51 @@ pub(super) fn router(shared: Shared) -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript")],
                     include_str!("../../web/reliability.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/history-status.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/history-status.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/monitor-find.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/monitor-find.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/monitor-history.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/monitor-history.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/monitor-reliability.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/monitor-reliability.mjs"),
+                )
+            }),
+        )
+        .route(
+            "/incident-export.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/incident-export.mjs"),
                 )
             }),
         )

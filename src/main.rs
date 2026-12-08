@@ -15,17 +15,36 @@ use tell_tail::{
 };
 
 fn run(args: &Args) -> io::Result<i32> {
-    if !args.demo
+    if let Some(port) = args.attach {
+        return tui::attach(port, &Signals::install()?);
+    }
+    if args.add_source.is_empty()
+        && !args.demo
         && !args.apple_unified
         && !args.journal
         && args.path().is_none()
         && io::stdin().is_terminal()
     {
-        Args::command().print_help()?;
+        if io::stdout().is_terminal() && args.output == Output::Auto && args.file.is_none() {
+            writeln!(
+                io::stdout(),
+                "{}\n\nAll options  tell-tail --help",
+                tell_tail::cli::start_help()
+            )?;
+        } else {
+            Args::command().print_help()?;
+        }
         return Ok(0);
     }
     let use_tui = args.output == Output::Tui
         || (args.output == Output::Auto && !args.once && tui::available());
+    if !args.add_source.is_empty()
+        && (!use_tui || (args.path().is_none() && io::stdin().is_terminal()))
+    {
+        return Err(io::Error::other(
+            "--add-source needs a primary file or pipe and terminal stdout",
+        ));
+    }
     if use_tui && !tui::available() {
         return Err(io::Error::other(
             "dashboard needs terminal stdout and a controlling terminal; use --output text or json",
@@ -48,7 +67,7 @@ fn run(args: &Args) -> io::Result<i32> {
     let mut running = Running::start(&resolved_args, signals.requested.clone())?;
     if use_tui {
         let writer = StdoutWriter::new(signals.requested.clone())?;
-        let snapshot = tui::run(&mut running, writer, signals.requested.clone())?;
+        let snapshot = tui::run_files(&mut running, writer, signals.requested.clone(), args)?;
         running.join()?;
         let mut writer = StdoutWriter::new(signals.requested.clone())?;
         writer.write_all(output::render(&snapshot, Output::Text)?.as_bytes())?;
@@ -223,7 +242,9 @@ fn main() {
             std::process::exit(2);
         })
     } else {
-        Args::parse()
+        let mut args = Args::parse();
+        args.resolve_file_output();
+        args
     };
     if let Err(message) = args.validate() {
         eprintln!("tell-tail: {message}");

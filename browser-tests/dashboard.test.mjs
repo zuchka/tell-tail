@@ -11,7 +11,7 @@ test('record ages advance on idle input, freeze with metrics and remain fixed at
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.getElementById('last-record').textContent === 'None observed');
   assert.match(await page.locator('#activity-note').textContent(), /Waiting for complete records/);
   server.child.stdin.write('ERROR failed\n');
@@ -38,7 +38,7 @@ test('severity history renders aligned exact counts and survives idle and freeze
   t.after(() => browser.close());
   const page = await browser.newPage();
   server.child.stdin.write('INFO normal\nWARN slow\nERROR failed\nFATAL stopped\n');
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.querySelectorAll('#severity-values tr').length >= 1);
   assert.match(await page.locator('#severity-values').textContent(), /1.*2/s);
   assert.match(await page.locator('#error-line').getAttribute('d'), /^M/);
@@ -62,7 +62,7 @@ test('recent error review is safe, frozen, filterable and bounded under a flood'
   t.after(() => browser.close());
   const page = await browser.newPage();
   server.child.stdin.write('INFO ready\nERROR first\nFATAL <img src=x onerror="window.unsafe=true">\n');
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.querySelectorAll('#recent-errors li').length === 2);
   assert.match(await page.locator('#recent-errors li').first().textContent(), /FATAL <img/);
   assert.equal(await page.locator('#recent-errors img').count(), 0);
@@ -102,7 +102,7 @@ test('embedded dashboard renders real final metrics, diagnostics and responsive 
   const requests = [];
   page.on('request', request => requests.push(request.url()));
   server.child.stdin.end('INFO ready\nWARN slow\nERROR failed\n{bad}\n');
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.getElementById('input-state').textContent === 'complete');
   assert.equal(await page.locator('#total-records').textContent(), '4');
   assert.equal(await page.locator('#warning-ratio').textContent(), '25%');
@@ -136,7 +136,7 @@ test('null values, u64 counters and untrusted sources render safely', async t =>
   frame.metrics.totals.records = '18446744073709551615';
   frame.metrics.totals.levels.info = frame.metrics.totals.records;
   await page.route('**/api/events', route => route.fulfill({ contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(frame)}\n\n` }));
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.getElementById('input-state').textContent === 'complete');
   assert.equal(await page.locator('#source').textContent(), frame.metrics.source);
   assert.equal(await page.locator('#source img').count(), 0);
@@ -157,7 +157,7 @@ test('chart curves stay bounded and animate between seconds with motion controls
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('**/api/events', route => route.fulfill({ contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(fixture)}\n\n` }));
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.getElementById('input-state').textContent === 'complete');
   await page.clock.install();
   await page.clock.pauseAt(new Date());
@@ -253,7 +253,7 @@ test('interrupted chart scrolling keeps offscreen geometry bounded', async t => 
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('**/api/events', route => route.fulfill({ contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(fixture)}\n\n` }));
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   await page.waitForFunction(() => document.getElementById('input-state').textContent === 'complete');
   const result = await page.evaluate(async fixture => {
     const { render } = await import('/render.mjs');
@@ -280,7 +280,7 @@ test('interrupted chart scrolling keeps offscreen geometry bounded', async t => 
 test('parser hints explain real input and freeze with the displayed snapshot', async t => {
   const server = await monitor(); t.after(() => server.close());
   const browser = await chromium.launch(); t.after(() => browser.close());
-  const page = await browser.newPage(); await page.goto(server.url);
+  const page = await browser.newPage(); await page.goto(server.url + 'logs');
   server.child.stdin.write('INFO ready\n{"level":50}\n');
   await page.waitForFunction(() => document.getElementById('parsing-hint').textContent.includes('--profile pino'));
   await page.locator('#freeze').click();

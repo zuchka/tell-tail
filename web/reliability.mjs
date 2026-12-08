@@ -1,11 +1,13 @@
+import {watchHistory} from './history-status.mjs';
+import {offerSave} from './incident-export.mjs';
 import {el} from './activity-format.mjs';
-import {summary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
+import {summary,historicalSummary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
 
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
 const form=document.querySelector('form'), results=$('results');
-let events, request, historyTimer;
-function stopWatching(){events?.close();clearTimeout(historyTimer);}
+let events, request;
+function stopWatching(){events?.close();request?.abort();}
 
 function pageURL(href) {
   const api=new URL(href,location.origin);
@@ -60,6 +62,7 @@ function controls(q) {
   const custom=q.has('until') && Number(q.get('until'))-Number(q.get('since'))!==3_600_000;
   if (custom && !form.elements.range.querySelector('[value=custom]')) form.elements.range.add(new Option('Selected interval','custom'));
   form.elements.range.value=custom?'custom':q.get('range')==='all'?'all':'hour';
+  $('refresh').textContent=q.has('dataset')?'Latest saved snapshot':'Refresh to current evidence';
   $('refresh').href=path+'?'+currentQuery(q);
   $('summary-link').href=path+'?'+summaryQuery(q);
 }
@@ -83,26 +86,12 @@ function expired() {
   $('summary-link').removeAttribute('href');
   $('status').textContent='This snapshot expired or the collector restarted. Refresh to current evidence to continue.';
 }
-function watchHistory(q) {
-  const signal=request.signal;
-  const poll=async()=>{
-    try{
-      const r=await fetch('/api/activity/history',{cache:'no-store',signal});
-      if (!r.ok) throw Error();
-      const s=await r.json();
-      if (signal.aborted) return;
-      if (s.generation!==q.get('epoch') || s.floor!==q.get('floor')) {expired();return;}
-      const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
-      const limits=s.days+' days · '+s.mib+' MiB';
-      $('status').textContent=prefix+' · '+limits+' · '+(s.enabled?'Capture enabled.':'Capture disabled.')+
-        (BigInt(s.watermark)>BigInt(q.get('as_of'))?' New committed evidence available.':' Showing committed evidence.');
-    }catch{if(signal.aborted)return;$('status').textContent='Saved history status temporarily unavailable.';}
-    historyTimer=setTimeout(poll,1800);
-  };
-  poll();
-}
 function watch(q) {
-  if(q.has('dataset')){watchHistory(q);return;}
+  if(q.has('dataset')){
+    const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
+    watchHistory(q,request.signal,message=>{$('status').textContent=prefix+' · '+message;},expired);
+    return;
+  }
   events=new EventSource('/api/activity/events');
   events.addEventListener('activity',e=>{
     const v=JSON.parse(e.data), at=BigInt(q.get('as_of'));
@@ -116,7 +105,7 @@ document.addEventListener('click',e=>{
   if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     // The same drill may be linked from a count, a percentage and an expanded list.
     const same=[...document.links].filter(n=>n.href===a.href);
-    history.replaceState({focus:a.href,occurrence:same.indexOf(a)},'');
+    history.replaceState({...history.state,focus:a.href,occurrence:same.indexOf(a)},'');
   }
 });
 function restoreFocus() {
@@ -145,49 +134,8 @@ function narrower(target,href) {
   form.oninput=()=>end.setCustomValidity('');
   target.append(form);
 }
-function offerSave(target,selection) {
-  const section=el('section'), preview=el('button','','Preview incident export'),info=el('div');
-  info.setAttribute('aria-live','polite');section.append(preview,info);target.append(section);
-  async function fetchPinned(href){
-    const r=await fetch(href,{cache:'no-store',signal:request.signal});
-    if(r.status===410){expired();return;}
-    if(!r.ok){
-      info.textContent=await r.text();
-      if(r.status===413)narrower(info,href);
-      return;
-    }
-    return r;
-  }
-  async function perform(button,fn){
-    button.disabled=true;
-    try {await fn();}catch(e){if(e.name!=='AbortError')info.textContent='Could not read the frozen incident. Try the preview again.';}
-    finally {button.disabled=false;}
-  }
-  preview.onclick=()=>perform(preview,async()=>{
-    info.replaceChildren();
-    const r=await fetchPinned(selection.preview_href);
-    if(!r || !section.isConnected)return;
-    const p=await r.json(), s=p.selection;
-    const range=s.since==null?'All retained times':stamp(s.since)+' to '+stamp(s.until)+' (exclusive)';
-    const size=el('p');size.append(link(p.records+' records',p.records_href),' · '+p.bytes+' bytes · '+p.source+' · '+p.adapter);
-    info.append(el('h3','','Export preview'),size,
-      el('p','',s.dataset+' · '+s.clock+' clock · '+range+'. Dated source evidence spans '+stamp(p.first_ms)+' to '+stamp(p.last_ms)+'.'),
-      el('p','','Includes normalized outcomes, timing, numeric exit codes, source references, coverage, metric members and witnesses. Identifiers are local to the file.'),
-      el('p','','Omits prompts, commands, output, chat titles, paths and raw identifiers.'));
-    if(p.cli_evidence)info.append(el('p','','Includes Codex CLI rollout evidence, native field values and source byte offsets.'));
-    if(p.workspace_context)info.append(el('p','','Includes workspace aliases and any recorded branch, revision and checkout time.'));
-    const save=el('button','','Save selected incident');info.append(save);
-    save.onclick=()=>perform(save,async()=>{
-      const download=await fetchPinned(p.download_href);
-      if(!download || !section.isConnected)return;
-      const url=URL.createObjectURL(await download.blob()), a=el('a');
-      a.href=url;a.download='tell-tail-incident.json';section.append(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-    });
-  });
-}
 async function load() {
-  request?.abort();stopWatching();request=new AbortController();
+  stopWatching();request=new AbortController();
   results.replaceChildren();$('coverage').textContent='';
   const q=new URLSearchParams(location.search);
   controls(q);
@@ -217,8 +165,11 @@ async function load() {
       projectOptions(data);
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
-      if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);
-      if(data.selection?.preview_href)offerSave(results,data.selection);
+      if(drill) evidence(results,data,link);
+      else if(pinned.has('dataset')) historicalSummary(results,data,pinned.get('by'),link,
+        pinned.get('dataset')==='unmatched'?'Unmatched imports':'Saved history');
+      else summary(results,data,pinned.get('by'),link);
+      if(data.selection?.preview_href)offerSave(results,data.selection,{signal:request.signal,link,expired,narrower});
       if(data.next_href){const nav=el('nav');nav.append(link('Next page',data.next_href));results.append(nav);}
       $('coverage').textContent=coverageText(data.coverage);
     }
@@ -227,5 +178,5 @@ async function load() {
     if(e.name!=='AbortError') {results.replaceChildren();$('status').textContent=e.message;}
   }
 }
-window.addEventListener('pagehide',()=>{stopWatching();request?.abort();});
+window.addEventListener('pagehide',stopWatching);
 window.addEventListener('pageshow',load);

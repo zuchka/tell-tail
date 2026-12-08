@@ -2,6 +2,24 @@
 
 [Return to the user guides](README.md)
 
+## Build and test
+
+Run from the checkout root. The terminal monitor checks use the Python
+dependencies in [the dashboard validation guide](TESTING-DASHBOARDS.md).
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo build --locked
+python3 scripts/check_terminal.py --monitor --alerts
+python3 scripts/check_backpressure.py
+cargo build --release --locked
+python3 scripts/benchmark.py
+python3 scripts/soak.py --seconds 60
+python3 scripts/soak.py --seconds 60 --tui
+```
+
 ## Integrating and developing
 
 | Guide | What it defines |
@@ -14,6 +32,14 @@
 | [Broader validation commands](TESTING-0.2.md) | Fuzzing, performance comparisons, packaging, and optional background soaks |
 | [Distribution and releases](RELEASING.md) | Build/install artifacts, supported platforms, and publishing procedures |
 | [Design](DESIGN.md) / [Dependencies](DEPENDENCIES.md) | Visual conventions and dependency choices |
+
+## Monitor design and implementation
+
+The [one-monitor decision](PLAN-ONE-MONITOR.md) and [design contract](DESIGN.md)
+describe Watch and Inspect. The [implementation record](PLAN-MONITOR-IMPLEMENTATION.md)
+covers the terminal, browser, chat panel, offline evidence and local verification.
+Use the [documentation migration plan](PLAN-ONE-MONITOR.md#one-path-through-the-docs)
+when preparing a new release.
 
 ## Plans and historical evidence
 
@@ -32,7 +58,7 @@ checks. See [current system log support](WORKSPACES.md) for the shipped commands
 
 [HTTP status monitoring](PLAN-HTTP-STATUS.md) defines access-log and structured
 status parsing, independent HTTP metrics, severity policy, bounded storage,
-output compatibility, and alerting. It is also planned work after 0.3.0.
+output compatibility, and alerting. It records a proposal.
 
 The [state-machine inventory and implementation plan](PLAN-STATE-MACHINES.md)
 maps observable transitions to their owners and tests, starting with dashboard retry behavior.

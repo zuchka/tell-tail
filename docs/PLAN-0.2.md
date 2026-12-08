@@ -53,7 +53,7 @@ Completed increments:
 An additional requested increment adds one optional rolling error-percentage
 webhook rule with a fixed JSON envelope and custom message. Minimum samples,
 breach suppression, cooldown, bounded delivery, and cancellation are implemented.
-See [webhook usage](../README.md#webhook-alerts). This addition does not satisfy
+See [webhook usage](COMMANDS.md#webhook-alerts). This addition does not satisfy
 the outstanding release-duration or performance gates.
 
 ## Scope and starting point

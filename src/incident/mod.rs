@@ -4,7 +4,7 @@ use crate::activity::{
     model::Item,
     reliability::{
         investigation::{Dimensions, Highlights, Metrics, RecoveryWitness, is_mcp},
-        mcp::Recovery,
+        mcp::{ReadyOrder, Recovery},
     },
 };
 use record::{MAX_ROWS, MAX_TIME, Record, Result, normalize};
@@ -139,7 +139,12 @@ pub struct Relationships {
     pub highlights: Highlights,
 }
 impl Relationships {
-    fn calculate(s: &Selection, rows: &[&Item], alias: impl Fn(u64) -> u64) -> Result<Self> {
+    fn calculate(
+        s: &Selection,
+        rows: &[&Item],
+        order: ReadyOrder,
+        alias: impl Fn(u64) -> u64,
+    ) -> Result<(Self, bool)> {
         let mut selected = vec![];
         let mut undated = vec![];
         let first = rows.first().ok_or(INVALID)?;
@@ -164,7 +169,7 @@ impl Relationships {
                 undated.push(alias(i.id));
             }
         }
-        let metrics = Metrics::new(is_mcp(&s.by), &selected);
+        let metrics = Metrics::ordered(is_mcp(&s.by), &selected, order);
         let mut members = metrics
             .members
             .iter()
@@ -221,12 +226,15 @@ impl Relationships {
                 )
             })
             .collect();
-        Ok(Self {
-            members,
-            groups,
-            percentiles,
-            highlights,
-        })
+        Ok((
+            Self {
+                members,
+                groups,
+                percentiles,
+                highlights,
+            },
+            metrics.tied_ready,
+        ))
     }
 }
 #[derive(Serialize, Deserialize)]
@@ -240,6 +248,14 @@ pub struct Bundle {
     pub relationships: Relationships,
 }
 impl Bundle {
+    pub(crate) fn ready_order(&self) -> ReadyOrder {
+        if self.metric_version == 1 {
+            ReadyOrder::LegacyAtOrAfter
+        } else {
+            ReadyOrder::Later
+        }
+    }
+
     pub fn build(mut selection: Selection, coverage: Coverage, rows: &[&Item]) -> Result<Self> {
         let records = normalize(rows)?;
         let ids: BTreeMap<_, _> = rows
@@ -247,7 +263,8 @@ impl Bundle {
             .zip(&records)
             .map(|(i, r)| (i.id, r.id))
             .collect();
-        let relationships = Relationships::calculate(&selection, rows, |id| ids[&id])?;
+        let (relationships, tied) =
+            Relationships::calculate(&selection, rows, ReadyOrder::Later, |id| ids[&id])?;
         if selection.project.as_ref().is_some_and(|p| p != "unknown") {
             selection.project = Some("project-1".into());
         }
@@ -257,7 +274,9 @@ impl Bundle {
                 .any(|i| i.workspace.is_some() || i.rollout.is_some());
         let b = Self {
             schema_version: if extended { 2 } else { 1 },
-            metric_version: 1,
+            // Leave ordinary files readable by older binaries. Only a tied
+            // Ready changes the graph that a v1 reader would reconstruct.
+            metric_version: if tied { 2 } else { 1 },
             selection,
             coverage,
             records,
@@ -294,7 +313,7 @@ impl Bundle {
     }
     fn verify(&self) -> Result<()> {
         if !matches!(self.schema_version, 1 | 2)
-            || self.metric_version != 1
+            || !matches!(self.metric_version, 1 | 2)
             || (self.schema_version == 1
                 && (self.selection.project.is_some() || self.records.iter().any(|r| r.extended())))
         {
@@ -314,7 +333,9 @@ impl Bundle {
         }
         let items = self.items()?;
         let rows = items.iter().collect::<Vec<_>>();
-        if Relationships::calculate(&self.selection, &rows, |id| id)? != self.relationships {
+        let (expected, tied) =
+            Relationships::calculate(&self.selection, &rows, self.ready_order(), |id| id)?;
+        if (self.metric_version == 2 && !tied) || expected != self.relationships {
             return Err("Incident evidence relationships do not match the records");
         }
         Ok(())

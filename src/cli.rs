@@ -63,12 +63,33 @@ pub enum From {
     End,
 }
 
-/// Measure log throughput and severity with bounded memory.
+/// Shared by the short interactive greeting and the full option reference.
+pub fn start_help() -> String {
+    let browser = if cfg!(feature = "web") {
+        "  tell-tail app.log --open    Open in browser\n"
+    } else {
+        ""
+    };
+    format!(
+        "Watch local logs and inspect failures.
+
+  tell-tail app.log           Follow new lines
+  my-app 2>&1 | tell-tail     Read a pipe
+  tell-tail --demo            Try sample logs
+{browser}
+Use --from start to include existing lines.
+Enter to inspect · Esc to go back
+Space to resume  · q to quit"
+    )
+}
+
 #[derive(Clone, Debug, Parser)]
 #[command(
     version,
-    about,
-    after_help = "AI Activity
+    about = start_help(),
+    after_help = "Press a in live Watch to add a file. In a web build, use Sources in the browser.
+
+Agent activity
   tell-tail ai --open          Watch supported Codex and Claude Desktop logs
   tell-tail ai --demo --open   Try synthetic activity and tool results
   tell-tail ai --help          Show AI Activity options
@@ -80,7 +101,7 @@ Reliability investigations
 
 System logs
   tell-tail desktop            Follow macOS unified logs or the Linux system journal
-  tell-tail desktop --open     Open system logs in the Logs dashboard
+  tell-tail desktop --open     Watch system logs in the browser
 
 MCP diagnostics
   tell-tail mcp --open         Watch desktop MCP logs
@@ -92,6 +113,12 @@ For a file named ai, desktop, mcp, tracing, history, doctor, or incident, use a 
 pub struct Args {
     /// File to follow; omit or use - to read stdin.
     pub file: Option<PathBuf>,
+    /// Add a session-only file to the terminal. Repeat for multiple files.
+    #[arg(long, value_name="PATH", conflicts_with_all=["once","demo","apple_unified"])]
+    pub add_source: Vec<PathBuf>,
+    /// Attach to a running local AI or MCP collector by port, read-only.
+    #[arg(long,value_name="PORT",value_parser=clap::value_parser!(u16).range(1..), conflicts_with_all=["file","add_source","demo","once","from","apple_unified","alert_webhook","metrics_file"])]
+    pub attach: Option<u16>,
     /// Run mixed-format synthetic logs; profile/field/path/envelope flags select matching examples.
     #[arg(long, conflicts_with_all = ["file", "apple_unified", "once", "from", "format"])]
     pub demo: bool,
@@ -131,11 +158,11 @@ pub struct MonitorOptions {
     pub window: u32,
     #[arg(long, value_enum, default_value = "auto")]
     pub output: Output,
-    /// Local web port (0 selects an available port); requires --output web.
+    /// Port for web output (0 selects an available port).
     #[cfg(feature = "web")]
     #[arg(long)]
     pub web_port: Option<u16>,
-    /// Open the local dashboard in the default browser (web output).
+    /// Open Watch in the browser. With a file, this implies web output.
     #[cfg(feature = "web")]
     #[arg(long)]
     pub open: bool,
@@ -213,6 +240,15 @@ impl DesktopArgs {
 }
 
 impl Args {
+    /// A file can opt into the same browser shortcut as desktop. A pipe
+    /// still requires explicit web output so its EOF contract stays clear.
+    pub fn resolve_file_output(&mut self) {
+        #[cfg(feature = "web")]
+        if self.open && self.output == Output::Auto && self.path().is_some() {
+            self.output = Output::Web;
+        }
+    }
+
     pub fn input_format(&self) -> Format {
         if self.apple_unified {
             Format::AppleUnified
@@ -228,6 +264,12 @@ impl Args {
             .filter(|p| *p != std::path::Path::new("-"))
     }
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.attach.is_some() && !matches!(self.output, Output::Auto | Output::Tui) {
+            return Err("--attach requires terminal output");
+        }
+        if !self.add_source.is_empty() && !matches!(self.output, Output::Auto | Output::Tui) {
+            return Err("--add-source requires terminal output");
+        }
         if self.apple_unified {
             if !cfg!(target_os = "macos") {
                 return Err(

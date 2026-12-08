@@ -13,6 +13,7 @@ const labels = {
   incident_records:'Records in incident',investigation:'Investigation',p50:'Median duration', p95:'95th percentile duration',
 };
 const name = k => labels[k] || k;
+export {name as metricName};
 const statusLabel = {recovered:'Ready observed',no_ready:'No matching ready observed',indeterminate:'Recovery indeterminate'};
 export const stamp = ms => ms == null ? 'Unavailable' : new Date(ms).toISOString();
 function groupName(d) {return d.scope ?? (d.unscoped_record?'Unscoped record '+d.unscoped_record:d.tool ?? d.server ?? 'Unknown server');}
@@ -36,6 +37,12 @@ function metricLink(row,key,link) {
   const a=link(cell.value,cell.href);
   a.setAttribute('aria-label',name(key)+', '+cell.value+' '+cell.unit);
   a.dataset.metric=key;
+  return a;
+}
+function percentileLink(row,key,link) {
+  const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
+  const a=link(text,p.href); a.dataset.metric=key;
+  a.setAttribute('aria-label',name(key)+', '+text);
   return a;
 }
 function rate(td,row,key,link) {
@@ -81,19 +88,105 @@ export function summary(target,data,by,link) {
     if (!mcp) {
       for (const key of ['execution','tool_result','timing']) rate(tr.insertCell(),row,key,link);
       for (const key of ['p50','p95']) {
-        const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
-        const a=link(text,p.href); a.dataset.metric=key;
-        a.setAttribute('aria-label',name(key)+', '+text);
-        tr.insertCell().append(a);
+        tr.insertCell().append(percentileLink(row,key,link));
       }
     }
   }
 }
-export function evidence(target,data,link) {
+// A frozen page contains group totals, not a time series. Keep the page's
+// own drill links and never infer a minute of activity from those totals.
+export function historicalSummary(target, data, by, link, label) {
+  if (!data.rows.length) return summary(target, data, by, link);
+  const heading = el('h2');
+  heading.append(label + ' · ', link(data.total, data.summary_href), Number(data.total) === 1 ? ' group' : ' groups');
+  target.append(heading);
+  savedGroups(target,data,(focus,row,title) => {
+    title.append(link('Inspect',row.investigation_href));
+    const totals = el('div', 'archive-totals');
+    for (const key of ['calls','reported_failure','observations','failures','recovered']) {
+      const cell = row.metrics[key];
+      if (!cell) continue;
+      const tone = !cell.value || key === 'observations' || key === 'calls' ? '' : key === 'recovered' ? 'recovered' : 'failed';
+      const item = el('div', tone);
+      item.append(name(key) + ' ', el('strong','',cell.value));
+      totals.append(item);
+    }
+    focus.append(totals);
+    const body = table(focus, ['Measurement', 'Evidence']);
+    function add(label) {
+      const tr = body.insertRow(), th = el('th','',label);
+      th.scope = 'row';
+      tr.append(th);
+      return tr.insertCell();
+    }
+    for (const key of Object.keys(labels).filter(k => row.metrics[k])) {
+      add(name(key)).append(metricLink(row,key,link));
+    }
+    if (row.metrics.calls) {
+      for (const [key,label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
+        rate(add(label),row,key,link);
+      }
+      for (const key of ['p50','p95']) {
+        add(name(key)).append(percentileLink(row,key,link));
+      }
+    }
+  }, {remember:true});
+}
+
+export function savedGroups(target, data, render, {remember=false}={}) {
+  const layout = el('div', 'archive');
+  const rail = el('aside', 'archive-rail');
+  rail.setAttribute('aria-label', 'Saved groups');
+  const focus = el('section', 'archive-focus');
+  focus.setAttribute('aria-label', 'Selected group');
+  target.append(layout);
+  if (data.rows.length > 1) layout.append(rail);
+  layout.append(focus);
+
+  function select(index) {
+    const row = data.rows[index];
+    for (const [i, button] of [...rail.children].entries()) {
+      button.setAttribute('aria-pressed', String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    }
+    const title = el('div', 'archive-title');
+    title.append(el('h3','',groupName(row.dimensions)));
+    const context = el('p','context',dimensions(row.dimensions));
+    focus.replaceChildren(title, context);
+    render(focus,row,title);
+  }
+  function choose(index) {
+    if (remember) history.replaceState({...history.state, groupIndex:index}, '');
+    select(index);
+  }
+  if (data.rows.length > 1) {
+    data.rows.forEach((row, index) => {
+      const button = el('button');
+      const count = row.metrics.calls ?? row.metrics.observations;
+      const total = row.record_count != null && row.record_count !== count.value
+        ? 'Records · ' + row.record_count : (row.metrics.calls ? 'Calls · ' : 'Observations · ') + count.value;
+      button.append(el('strong','',groupName(row.dimensions)), el('span','',dimensions(row.dimensions)),
+        el('span','',total));
+      button.onclick = () => choose(index);
+      button.onkeydown = e => {
+        const next = {ArrowUp:index-1, ArrowDown:index+1, Home:0, End:data.rows.length-1}[e.key];
+        if (!rail.children[next]) return;
+        e.preventDefault();
+        choose(next);
+        rail.children[next].focus();
+      };
+      rail.append(button);
+    });
+  }
+  const saved = remember ? history.state?.groupIndex : 0;
+  select(Number.isInteger(saved) && data.rows[saved] ? saved : 0);
+}
+
+export function evidence(target,data,link,{inline=false}={}) {
   const s=data.selection, heading=el('h2');
   const first=new URL(data.href,location.origin); first.searchParams.delete('cursor');
   heading.append(name(s.metric)+' · ',link(data.total,first.pathname+first.search)); target.append(heading);
-  target.append(el('p','context',groupName(s.dimensions)+' · '+dimensions(s.dimensions)));
+  if (!inline) target.append(el('p','context',groupName(s.dimensions)+' · '+dimensions(s.dimensions)));
   if(s.highlights){
     const h=s.highlights,dl=el('dl');target.append(el('h3','','Highlights'),dl);
     const witness=(w,empty='Unavailable')=>w?link('Record '+w.id,w.href):empty;
@@ -122,8 +215,9 @@ export function evidence(target,data,link) {
   if (!data.rows.length) {target.append(el('p','','No members at this snapshot.'));return;}
   const groups=['groups','recovered','no_ready','indeterminate'].includes(s.metric);
   const ranked=['timed','p50','p95'].includes(s.metric);
-  const body=table(target,groups ? ['Failure group','Failures','Recovery','Ready evidence'] :
-    [ranked?'Rank · record':'Record','Recorded evidence','Duration','Source time']);
+  const headings=groups ? ['Failure group','Failures','Recovery','Ready evidence'] :
+    [ranked?'Rank · record':'Record','Recorded evidence','Duration','Source time'];
+  const body=table(target,headings);
   for (const [index,r] of data.rows.entries()) {
     const tr=body.insertRow();
     if (groups) {
@@ -145,9 +239,10 @@ export function evidence(target,data,link) {
       if (r.reliability_verdict?.execution_basis==='failed_terminal_phase') facts.push('Execution failure from terminal phase');
       if (r.facts.reason) facts.push(r.facts.reason);
       if (facts.length) desc.append(el('div','context',facts.join(' · ')));
-      tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis ?? ''));
+      tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis?.replaceAll('_',' ') ?? ''));
       tr.insertCell().append(stamp(r.occurred_ms));
     }
+    if (inline) for (const cell of tr.cells) cell.dataset.label=headings[cell.cellIndex];
   }
 }
 export function record(target,r) {
@@ -198,6 +293,7 @@ export function record(target,r) {
 }
 
 const notes={
+  legacy_tie:'This older incident counted a Ready at the failure time. Their order is unknown.',
   archive_gap:'Saved history has a collection gap.',evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
   projection_gap:'Intermediate trace revisions were missed or coalesced.',limited_discovery:'Source discovery was limited.',
   unread_sources:'Some source files could not be read.',unsupported:'Some records were unsupported or ignored.',rejected_trace:'Some trace batches were rejected.'

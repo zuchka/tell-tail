@@ -154,7 +154,8 @@ upstream until a suitable preset exists.
 The browser's parsing disclosure reports **session** recognized counts by text,
 JSON, logfmt, explicit profile, Apple, and syslog rules. Numeric JSON levels left
 unknown and conflicting severity fields produce a corrective hint above coverage.
-The terminal's `?` help shows the same session rule counts and a prioritized hint.
+For one file or pipe in the terminal, press Enter and then End in Inspect
+to see the same session rule counts and a prioritized hint.
 These counts freeze with the displayed snapshot and reset on restart; they are
 separate from rolling recognition coverage. A historical mismatch can therefore
 remain visible after that record leaves the rolling window.

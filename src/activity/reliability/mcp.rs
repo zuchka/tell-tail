@@ -28,11 +28,26 @@ struct GroupKey<'a> {
 
 pub struct ServerMetrics {
     pub members: Members,
+    pub tied_ready: bool,
     // Group IDs are the smallest retained failure item ID in the frozen cohort.
     pub groups: BTreeMap<u64, FailureGroup>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum ReadyOrder {
+    Later,
+    // Reproduce the membership of previously saved incidents on read only.
+    LegacyAtOrAfter,
+}
+
 pub fn servers<'a>(items: impl IntoIterator<Item = &'a Item>) -> ServerMetrics {
+    ordered_servers(items, ReadyOrder::Later)
+}
+
+pub(super) fn ordered_servers<'a>(
+    items: impl IntoIterator<Item = &'a Item>,
+    order: ReadyOrder,
+) -> ServerMetrics {
     let mut members = Members::new(&[
         "observations",
         "ready",
@@ -96,6 +111,7 @@ pub fn servers<'a>(items: impl IntoIterator<Item = &'a Item>) -> ServerMetrics {
         times.sort_unstable();
     }
     let mut groups = BTreeMap::new();
+    let mut tied_ready = false;
     for (key, rows) in failures {
         let recovery = match key.scope {
             Some(scope)
@@ -107,10 +123,21 @@ pub fn servers<'a>(items: impl IntoIterator<Item = &'a Item>) -> ServerMetrics {
                     .filter_map(|r| r.occurred_ms)
                     .max()
                     .expect("nonempty failure group");
-                ready
+                let times = ready
                     .get(&(key.client, key.adapter, key.server, scope))
-                    .and_then(|times| times.get(times.partition_point(|(t, _)| *t < latest)))
-                    .map_or(Recovery::NoReadyObserved, |&(_, id)| Recovery::Ready(id))
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let candidates = &times[times.partition_point(|(t, _)| *t < latest)..];
+                let tied = candidates.first().is_some_and(|&(t, _)| t == latest);
+                tied_ready |= tied;
+                match candidates
+                    .iter()
+                    .find(|&&(t, _)| t > latest || order == ReadyOrder::LegacyAtOrAfter)
+                {
+                    Some(&(_, id)) => Recovery::Ready(id),
+                    None if tied => Recovery::Indeterminate,
+                    None => Recovery::NoReadyObserved,
+                }
             }
             _ => Recovery::Indeterminate,
         };
@@ -135,7 +162,11 @@ pub fn servers<'a>(items: impl IntoIterator<Item = &'a Item>) -> ServerMetrics {
             id,
         );
     }
-    ServerMetrics { members, groups }
+    ServerMetrics {
+        members,
+        groups,
+        tied_ready,
+    }
 }
 
 #[cfg(test)]
@@ -156,6 +187,18 @@ mod tests {
             reason: kind.is_failure().then_some(Reason::Timeout),
         });
         i
+    }
+    #[test]
+    fn tied_ready_is_indeterminate_until_a_later_witness_arrives() {
+        let mut rows = vec![
+            event(1, Kind::Failed, Some("A"), Some(10)),
+            event(2, Kind::Ready, Some("A"), Some(10)),
+        ];
+        assert_eq!(servers(&rows).groups[&1].recovery, Recovery::Indeterminate);
+        rows.push(event(3, Kind::Ready, Some("A"), Some(11)));
+        assert_eq!(servers(&rows).groups[&1].recovery, Recovery::Ready(3));
+        let old = ordered_servers(&rows, ReadyOrder::LegacyAtOrAfter);
+        assert_eq!(old.groups[&1].recovery, Recovery::Ready(2));
     }
     #[test]
     fn recovery_selects_first_qualifying_witness_in_the_exact_scope() {

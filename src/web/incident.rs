@@ -103,6 +103,16 @@ async fn serve(mut routes: Router, open: bool, signals: &Signals) -> io::Result<
             include_str!("../../web/reliability.css"),
         ),
         (
+            "/workspace.css",
+            "text/css",
+            include_str!("../../web/workspace.css"),
+        ),
+        (
+            "/logo.svg",
+            "image/svg+xml",
+            include_str!("../../web/logo.svg"),
+        ),
+        (
             "/favicon.svg",
             "image/svg+xml",
             include_str!("../../web/favicon.svg"),

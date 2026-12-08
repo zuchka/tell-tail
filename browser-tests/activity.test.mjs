@@ -14,7 +14,7 @@ test('desktop timeline freezes evidence, filters all retained data, and supports
   const page=await browser.newPage({viewport:{width:1280,height:800},colorScheme:'dark'});
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:server.url});
   const errors=[],external=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(server.url))external.push(r.url());});
-  await page.goto(server.url);await page.waitForFunction(()=>document.querySelectorAll('#rows .event-row').length===12);
+  await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelectorAll('#rows .event-row').length===12);
   assert.equal(await page.locator('[data-view="activity"]').getAttribute('aria-current'),'page');
   assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE_/);
   await page.locator('#pause').click();const count=await page.locator('#view-count').textContent(),axis=await page.locator('#lanes').innerHTML();
@@ -65,7 +65,7 @@ test('unified tool activity freezes revisions, pages dense data and searches bey
   const fragment=await readFile(config,'utf8'),endpoint=fragment.match(/endpoint = "([^"]+)"/)[1],credential=(await readFile(key,'utf8')).trim();
   const post=async records=>{const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-protobuf','x-tell-tail-probe-key':credential},body:batch(records)});assert.equal(response.status,200);};
   const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(server.url);await post([record('PRIVATE_A')]);
+  await page.goto(server.url+'activity');await post([record('PRIVATE_A')]);
   await page.waitForFunction(()=>document.querySelectorAll('#rows .event-row').length===1);
   assert.match(await page.locator('#rows').textContent(),/railway.*Execution succeeded/s);
   await page.locator('#pause').click();
@@ -101,7 +101,7 @@ test('empty, expired and restarted views stay explicit; exact times and narrow i
   const browser=await chromium.launch();t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:800},reducedMotion:'reduce'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(server.url);await page.waitForFunction(()=>!document.getElementById('pause').disabled);
+  await page.goto(server.url+'activity');await page.waitForFunction(()=>!document.getElementById('pause').disabled);
   assert.match(await page.locator('#empty').textContent(),/Waiting for recognized activity/);
   await appendFile(file,await readFile(join(root,'tests/fixtures/desktop-activity.log'),'utf8'));
   await page.waitForFunction(()=>document.querySelectorAll('#rows .event-row').length===12);
@@ -156,7 +156,7 @@ test('tablet grids keep the feed beside navigation and touch controls remain usa
   const server=await monitorDesktop(['--demo']);t.after(()=>server.close());
   const browser=await chromium.launch();t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:800}});
-  await page.goto(server.url);await page.waitForFunction(()=>document.querySelectorAll('.event-row').length>=10);
+  await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelectorAll('.event-row').length>=10);
   await page.locator('#pause').click();
   for(const width of [1440,1280,1200,1100,1024]){
     await page.setViewportSize({width,height:800});
@@ -179,7 +179,7 @@ test('tablet grids keep the feed beside navigation and touch controls remain usa
     assert.ok(minimum.control>=3,`${theme} control contrast ${minimum.control}`);
   }
   const touch=await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
-  await touch.goto(server.url);await touch.waitForFunction(()=>document.querySelectorAll('.event-row').length>=10);
+  await touch.goto(server.url+'activity');await touch.waitForFunction(()=>document.querySelectorAll('.event-row').length>=10);
   assert.equal(await touch.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   const heights=await touch.locator('.nav-links button,.categories button,.header-actions button,#exact-times').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
   assert.ok(heights.every(h=>h>=44),`touch target heights ${heights}`);

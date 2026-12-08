@@ -30,6 +30,7 @@ use tokio::{
 
 #[derive(Clone)]
 struct App {
+    monitor: Arc<std::sync::Mutex<super::monitor::Monitor>>,
     shared: Shared,
     activity: Option<crate::activity::runtime::Shared>,
     traces: crate::tool_trace::live::Shared,
@@ -55,14 +56,7 @@ pub fn run(args: &Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
         sources_path,
     )?));
     let mut running = Running::start(args, signals.requested.clone())?;
-    let result = runtime.block_on(serve(
-        listener,
-        host,
-        args.open,
-        &mut running,
-        signals,
-        sources,
-    ));
+    let result = runtime.block_on(serve(listener, host, args, &mut running, signals, sources));
     running.stop();
     running.join()?;
     result?;
@@ -72,7 +66,7 @@ pub fn run(args: &Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
 async fn serve(
     listener: TcpListener,
     host: String,
-    open: bool,
+    args: &Args,
     running: &mut Running,
     signals: &crate::runtime::Signals,
     sources: Arc<std::sync::Mutex<crate::log_sources::Manager>>,
@@ -99,6 +93,11 @@ async fn serve(
         streams: Arc::new(Semaphore::new(STREAMS)),
         host: host.clone(),
     };
+    let monitor = Arc::new(std::sync::Mutex::new(super::monitor::Monitor::new(
+        crate::monitor::collector::Collector::new(running, args.demo),
+        logs.clone(),
+        sources.clone(),
+    )));
     let source_app = super::log_sources::App {
         manager: sources,
         host: host.clone(),
@@ -106,6 +105,7 @@ async fn serve(
     };
     let app = router(
         App {
+            monitor,
             shared: running.shared.clone(),
             activity: running.activity.clone(),
             traces: running.traces.clone(),
@@ -114,6 +114,7 @@ async fn serve(
             host: host.clone(),
         },
         log_app,
+        args.trace_replay.is_some(),
     )
     .merge(super::log_sources::router(source_app));
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
@@ -128,7 +129,7 @@ async fn serve(
             "MCP"
         }
     ));
-    let mut browser = if open {
+    let mut browser = if args.open {
         match browser::Browser::open(&format!("http://{host}/")) {
             Ok(b) => Some(b),
             Err(_) => {
@@ -391,16 +392,36 @@ async fn history(State(app): State<App>, request: Request) -> Response {
         64 * 1024,
     )
 }
-fn router(app: App, log_app: super::App) -> Router {
+fn monitor_page(has_activity: bool) -> Html<String> {
+    let kind = if has_activity { "activity" } else { "mcp" };
+    Html(include_str!("../../web/monitor.html").replace(
+        r#"data-collector="standalone""#,
+        &format!(r#"data-collector="managed" data-kind="{kind}""#),
+    ))
+}
+
+fn router(app: App, log_app: super::App, replay: bool) -> Router {
+    let has_activity = app.activity.is_some();
+    // An explicit replay has no live inputs. Keep its original trace reader
+    // and honor previously bookmarked investigation URLs.
     let routes = Router::new()
         .route(
             "/",
-            get(|State(app): State<App>| async move {
-                Html(if app.activity.is_some() {
-                    include_str!("../../web/activity.html")
+            get(move |req: Request| async move {
+                let investigation = req
+                    .uri()
+                    .query()
+                    .is_some_and(|q| q.split('&').any(|p| p.starts_with("view=")));
+                if replay || investigation {
+                    Html(if has_activity {
+                        include_str!("../../web/activity.html")
+                    } else {
+                        include_str!("../../web/mcp.html")
+                    })
+                    .into_response()
                 } else {
-                    include_str!("../../web/mcp.html")
-                })
+                    monitor_page(has_activity).into_response()
+                }
             }),
         )
         .route(
@@ -444,6 +465,18 @@ fn router(app: App, log_app: super::App) -> Router {
                 )
             }),
         )
+        .route(
+            "/api/monitor/browser",
+            get(|State(app): State<App>, request: Request| async move {
+                super::monitor::browser(app.monitor, request).await
+            }),
+        )
+        .route(
+            "/api/monitor/snapshot",
+            get(|State(app): State<App>, request: Request| async move {
+                super::monitor::read(app.monitor, request).await
+            }),
+        )
         .route("/api/mcp/snapshot", get(snapshot))
         .route("/api/mcp/events", get(events))
         .route("/api/mcp/event/{id}", get(detail))
@@ -451,6 +484,10 @@ fn router(app: App, log_app: super::App) -> Router {
         .with_state(app.clone())
         .merge(super::trace::router(app.traces.clone()))
         .merge(super::assets::files())
+        .route(
+            "/monitor",
+            get(move || async move { monitor_page(has_activity) }),
+        )
         .route(
             "/logs",
             get(|| async {

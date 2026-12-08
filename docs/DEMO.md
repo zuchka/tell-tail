@@ -1,43 +1,82 @@
 # Built-in demo walkthrough
 
-`--demo` requires Tell-Tail **0.3.0 or later**. The demo generates a small synthetic
-log stream inside Tell-Tail and sends it through the same framing, parsing,
-statistics, preview, and output paths used for real input.
-
-It needs no application, saved log file, Python, Node, account, or external
-inference service. Web output serves its bundled dashboard on loopback. No
-webhook is contacted unless you explicitly configure one.
+Watch a synthetic log stream offline. No files, accounts or external services
+are needed. The demo uses the same parser, counters and error previews as
+your own logs. It only contacts a webhook if you explicitly configure one.
 
 ## Install and start
 
-Install or upgrade using the [installation guide](../README.md#install-and-try-it),
-then launch either dashboard:
+Use the [source build](COMMANDS.md#install-and-try-it) for Watch and Inspect.
+Choose one command. Stop the terminal monitor with `q` or stop either run
+with Ctrl+C in the launching terminal.
 
 ```sh
-# Terminal dashboard; stop with q or Ctrl+C
-tell-tail --demo --window 5
-
-# Browser dashboard; stop with Ctrl+C in the launching terminal
-tell-tail --demo --window 5 --output web --open
+tell-tail --demo
+tell-tail --demo --output web --open
 ```
 
-Run one dashboard command at a time. The source label is
-`demo (synthetic · 40s cycle)`. The phases describe generated examples, not an
-assessment of your machine or any actual service. The demo runs offline.
+The label `demo (synthetic · 40s cycle)` identifies the generated input.
+To open a browser manually, omit `--open` and visit the printed address.
+[Browser options](WEB-DASHBOARD.md#browser-opening)
 
-`--open` is optional. Without it, visit the URL printed to stderr. Use
-`--web-port 8765` for a fixed port if it is free. Browser output requires the
-default web feature; a CLI-only build still supports terminal and machine output.
+## A guided first minute
 
-For development, the repository pins Rust 1.89.0. From its root, run
-`cargo run --locked -- --demo --window 5 --output web --open`, or build once with
-`cargo build --locked` and substitute `./target/debug/tell-tail` below. The first
-build may download dependencies. `cargo install --path . --locked` installs the
-checkout. If a flag is rejected, check `command -v tell-tail` and
-`tell-tail --version`: an older binary may precede the new installation on `PATH`.
-Published 0.2.0 lacks the demo and parser profiles.
+1. **Watch the count rise.** Each mark covers two seconds. Blank space to
+   the left means the monitor has yet to observe a full minute. The rate
+   above the strip uses the last completed second.
+2. **Inspect a timeout.** Around 16 seconds, look for an `ERROR` row.
+   In a small pane the message can be cut short. Press Enter on the
+   selected row or click the preview in the browser. Inspect shows
+   `upstream request timed out (demo)` while more records arrive.
+3. **Catch up.** Press Esc or choose **Back**. Watch is still frozen at
+   the selected moment. Press Space or choose **Go live**. New activity
+   appears, including records collected while you were reading.
+4. **Watch the gap.** From 24 to 30 seconds the generator sends nothing.
+   The rate drops to `0 records/s` and the last record gets older.
+   A disconnected reader would leave you without current measurements.
+5. **See the stream resume.** Around 30 seconds the age drops and the
+   earlier errors remain on the strip. At 40 seconds the cycle repeats.
+   A new log line alone cannot tell you whether the failed request succeeded.
+
+To try this with a worker, [add another file](WORKSPACES.md#add-a-worker).
+
+## Try the same investigation with your files
+
+In a source build, create two empty files in a temporary directory. Run
+the first command block in a terminal and leave the monitor open.
+
+```sh
+dir=$(mktemp -d)
+touch "$dir/api.log" "$dir/worker.log"
+echo "$dir"
+tell-tail "$dir/api.log" --open
+```
+
+In a second terminal, set `dir` to the printed directory, then run these lines.
+
+```sh
+printf 'INFO ready\nERROR upstream timeout\n' >> "$dir/api.log"
+```
+
+Select the timeout in Watch. Append another line while Inspect is open.
+**Back** returns to the frozen view. **Go live** shows the new activity.
+Choose **Sources → Add log file** and enter the absolute path to
+`worker.log`. Append one line to that file and keep writing to `api.log`.
+The worker's last receipt grows older while its follower remains connected.
+
+For a mixed example, run `tell-tail ai --demo --open` and add the same two
+files to that session. The agent observations are synthetic. Your files are
+real. Inspect the tool and server evidence separately. A host can complete
+a call whose process exits with code 1. Only a later ready event from the
+same server execution confirms recovery. The [mixed-source guide](MONITORING.md#reading-different-sources-together)
+explains those distinctions and the terminal commands.
 
 ## What happens during each cycle
+
+In browser Watch, choose **Inspect → Measurements and parsing**. Select
+**Live charts and exact totals** for the charts and parsing breakdowns
+described below. The rolling percentages in the table use
+`--window 5`.
 
 The default mixed-format cycle repeats every 40 seconds while the process runs:
 
@@ -82,40 +121,24 @@ warning/error phases. They are valid JSON, so **parse failures stay zero** at th
 default record limit. They remain in severity-ratio denominators. This is a small
 teaching sample, not a claim about real-world format coverage.
 
-The browser shows both numeric and conflicting-field hints; terminal help shows
+The browser shows both numeric and conflicting-field hints. Terminal Inspect shows
 a prioritized hint (conflicts first). Recognized-rule and unresolved-issue counts
 are session totals. Rolling coverage can return to 100% during recovery while
 session hints remain. No automatic profile switch happens midway through a demo.
 
-## A guided first minute
+## Look closer at the numbers
 
-1. Start with `--window 5`. During the first second, the histories are still
-   waiting for a completed interval. Rolling counters can already be nonzero.
-   Expand **Understand parsing coverage**: text, JSON, logfmt, and syslog rule
-   counts should all grow. In the terminal, press `?` for the same evidence.
-2. Watch the warning phase begin around eight seconds. The chart changes after
-   each second completes; rolling ratios blend the records in the last five
-   seconds, so they do not jump immediately to the new phase's proportions.
-   Coverage settles near 80%; read the numeric and conflicting-field hints.
-   Unknown is deliberately different from malformed here.
-3. Around 16 seconds, inspect **Recent errors**. Freeze the display, read a
-   text, JSON, logfmt, colored, or syslog timeout preview, and then resume.
-   Ingestion and the demo's cycle continue during the freeze; resuming shows
-   current state, not a replay.
-4. During the quiet phase, watch **Last record** age. With the five-second window,
-   rolling counts eventually become empty and coverage becomes unavailable.
-   An empty ratio is not a successful-recovery signal.
-5. When info records resume, the last-record age drops, while last-error age
-   keeps increasing. Error history and previews still contain the earlier
-   incident; those are intentionally different time scopes.
-6. Leave the browser running past 60 seconds to see the comparison between its
-   last 30 completed seconds and the preceding 30. These intervals can cross
-   demo-cycle boundaries. Restarting the demo resets all session history.
+Run the demo again with `--window 5`. Open **Live charts and exact totals** as above
+or press Enter and then End in terminal Inspect. Check which rules recognized
+text, JSON, logfmt and syslog. During the warning phase, look for numeric and
+conflicting severity hints. Unknown levels and malformed records have separate
+counts.
 
-The five-second window is a walkthrough setting, not a changed default. Without
-`--window 5`, Tell-Tail uses 60 seconds and the rolling display blends multiple
-demo phases. Warning/error histories always retain up to 60 completed seconds.
-See [the monitoring guide](MONITORING.md) for exact definitions and controls.
+The five-second window empties during the six-second pause. With no records,
+coverage has no value. The default 60-second window blends multiple phases.
+The strip still covers a minute with either setting. After a full minute,
+browser diagnostics can compare the latest 30 completed seconds with the
+previous 30. [How Tell-Tail counts records](MONITORING.md#three-different-time-scopes)
 
 ## Try parser flags without a log file
 

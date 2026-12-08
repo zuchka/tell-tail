@@ -9,6 +9,7 @@ use std::{io, path::PathBuf};
 pub enum Output {
     Text,
     Json,
+    Tui,
     Web,
 }
 /// Watch existing MCP diagnostics without changing server configuration.
@@ -17,11 +18,14 @@ pub enum Output {
 pub struct Args {
     #[arg(skip)]
     pub desktop: bool,
-    /// Open the local dashboard (implies --output web).
+    /// Open the local monitor in a browser (implies --output web).
     #[arg(long)]
     pub open: bool,
     #[arg(long, value_enum)]
     pub output: Option<Output>,
+    /// Add a session-only log file beside the terminal activity rows.
+    #[arg(long, value_name = "PATH")]
+    pub add_source: Vec<PathBuf>,
     /// Restrict discovery to one supported desktop host.
     #[arg(long, value_enum)]
     pub source: Option<Host>,
@@ -62,6 +66,14 @@ impl Args {
             .unwrap_or(if self.open { Output::Web } else { Output::Text })
     }
     pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.add_source.is_empty() && self.mode() != Output::Tui {
+            return Err("--add-source requires --output tui");
+        }
+        if self.mode() == Output::Tui && (self.once || self.trace_replay.is_some()) {
+            return Err(
+                "Terminal monitoring needs live input or --demo instead of --once or --trace-replay",
+            );
+        }
         if self.inspect_chat_index.is_some() && self.mode() != Output::Web {
             return Err("Call inspection requires web output");
         }
@@ -105,6 +117,32 @@ impl Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terminal_is_explicit_and_live_only() {
+        for flag in [
+            "--once",
+            "--open",
+            "--trace-replay=replay.json",
+            "--web-port=1234",
+        ] {
+            assert!(
+                Args::parse_from(["ai", "--output=tui", flag])
+                    .validate()
+                    .is_err()
+            );
+        }
+        assert!(
+            Args::parse_from(["ai", "--demo", "--output=tui", "--add-source=a.log"])
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            Args::parse_from(["ai", "--add-source=a.log"])
+                .validate()
+                .is_err()
+        );
+        assert_eq!(Args::parse_from(["mcp"]).mode(), Output::Text);
+    }
     #[test]
     fn open_is_convenient_and_conflicts_are_explicit() {
         let a = Args::parse_from(["mcp", "--open"]);

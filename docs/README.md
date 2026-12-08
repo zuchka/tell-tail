@@ -1,39 +1,40 @@
 # Tell-Tail documentation
 
-[Install Tell-Tail](../README.md#install-and-try-it) and try it with sample data. It’s free and runs locally. You don’t need an account.
+[Build this checkout or install the release](../README.md#install-and-try-it).
+These controls use the source build. [Released guides](https://tell-tail.dev/docs/)
+
+<a id="monitor-virtually-any-application-log-locally"></a>
+
+## Start here
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail ai --demo --open
+tell-tail app.log
 ```
 
-In **AI Activity**, select **demo-deploy · status**. Look for **Execution failed** and **194 ms**. The demo reads no client logs. Press **Ctrl+C** in the terminal to stop it.
+Replace `app.log` with your file. Watch counts new lines. Add `--from start`
+to include existing ones, or pipe a command with `my-app 2>&1 | tell-tail`.
+
+Try `tell-tail --demo` or `tell-tail --demo --output web --open`. Synthetic
+timeouts appear around 16 seconds. Output pauses at 24 seconds and resumes at 30.
+
+| Try it | Terminal | Browser (`tell-tail app.log --open`) |
+| --- | --- | --- |
+| Read the timeout | Enter on `ERROR` | Select the preview |
+| Return while still frozen | Esc | **Back** |
+| See what arrived | Space | **Go live** |
+| Stop this run | q | Ctrl+C in the launching terminal |
+
+<a id="understand-what-your-ai-assistant-is-doing"></a>
+<a id="debug-your-ai-infrastructure"></a>
 
 ## Using Tell-Tail
 
-### Understand what your AI assistant is doing
-
-- [Watch tools, plugins and desktop events](DESKTOP-ACTIVITY.md#find-and-inspect-activity).
-- [Inspect commands, exit codes and failure output](PLUGIN-TRACING.md#local-call-inspection).
-- [Save history](DESKTOP-ACTIVITY.md#saved-reliability-history) or [import a Codex CLI session by workspace](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history).
-
-### Debug your AI infrastructure
-
-- [Diagnose an MCP server and check recovery](MCP.md).
-- [Trace a failure rate or p95 to the calls behind it](DESKTOP-ACTIVITY.md#investigate-reliability).
-- [Check missing telemetry with doctor](DESKTOP-ACTIVITY.md#diagnose-collection-with-doctor).
-- [Save and reopen an investigation offline](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident).
-
-### Monitor virtually any application log locally
-
-- [Try the log demo](DEMO.md), [follow a file](LOG-SOURCES.md) or [open system logs](WORKSPACES.md).
-- [Read live metrics and inspect errors](MONITORING.md) in the [browser dashboard](WEB-DASHBOARD.md).
-- [Check parsing coverage and configure a format](LOG-FORMATS.md).
-- [Send breach and recovery alerts](../README.md#webhook-alerts).
-
-[Released guides](https://tell-tail.dev/docs/) · [Troubleshooting](OPERATIONS.md) · [Unreleased preview](https://tell-tail.dev/docs/next/)
+- [Read the monitor](MONITORING.md) or [explore the demo](DEMO.md).
+- [Add a source](WORKSPACES.md), starting with a worker.
+- [Investigate a change](OPERATIONS.md#investigate-a-change) in a file, tool or MCP server.
+- [Reference](COMMANDS.md) for commands and alerts. [Parsing](LOG-FORMATS.md) · [Browser](WEB-DASHBOARD.md)
 
 <a id="integrating-and-developing"></a>
 <a id="plans-and-historical-evidence"></a>
 
-[APIs, contributing and historical notes](DEVELOPMENT.md)
+[Privacy](LOG-SOURCES.md#local-api-and-privacy) · [Troubleshooting](OPERATIONS.md) · [Development and history](DEVELOPMENT.md)

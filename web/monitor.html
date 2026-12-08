@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tell-Tail · Live monitor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/monitor.css">
+  <link rel="stylesheet" href="/log-sources.css">
+  <script type="module" src="/workspace.mjs"></script>
+  <script type="module" src="/monitor.mjs"></script>
+</head>
+<body data-collector="standalone">
+  <header class="top">
+    <div class="brand"><img src="/logo.svg" width="30" height="30" alt="">tell-tail</div>
+    <span id="scope"></span>
+    <span class="window" id="minute-label">Last 60s</span>
+    <time class="window" id="find-clock" hidden></time>
+    <select class="window" id="time-window" aria-label="Time window" hidden>
+      <option value="minute">Last 60s</option>
+      <option value="saved">Saved history</option>
+      <option value="unmatched">Unmatched imports</option>
+    </select>
+    <span id="state" role="status">Connecting</span>
+    <button id="freeze" disabled>Freeze</button>
+  </header>
+  <div id="notice" hidden><span id="connection" role="status"></span> <button id="retry">Retry</button></div>
+  <div id="missing" role="status" hidden>This source is unavailable or has been removed. <a href="/monitor">Show available sources</a></div>
+  <main id="layout">
+    <aside id="rail" hidden aria-label="Sources"></aside>
+    <section id="focus" aria-label="Selected source" hidden>
+      <div class="identity">
+        <button id="back" hidden>← Back</button>
+        <h1 id="name"></h1><span id="status"></span>
+        <button id="inspect" class="primary">Inspect</button>
+        <div id="steps" hidden>
+          <button id="prev">Prev</button><span id="position"></span><button id="next">Next</button>
+        </div>
+      </div>
+      <div id="detail" hidden>
+        <strong id="when"></strong>
+        <pre id="preview"></pre>
+        <div id="facts"></div>
+        <a id="record-link" target="_blank" rel="noopener" hidden>Full record at this snapshot (new tab)</a>
+        <details id="context">
+          <summary>Source details</summary>
+          <strong id="observed"></strong>
+          <div id="measurements"></div>
+          <a id="charts" target="_blank" rel="noopener" hidden>Live charts and exact totals (new tab)</a>
+          <a id="tool-search" target="_blank" rel="noopener" hidden>All tool calls (live, new tab)</a>
+          <a id="server-search" href="/mcp?view=timeline" target="_blank" rel="noopener" hidden>MCP diagnostics (live, new tab)</a>
+        </details>
+      </div>
+      <div id="watch">
+        <div class="measure">
+          <div><strong id="record-rate"></strong> <span id="unit"></span></div>
+          <span id="finding"></span><span id="age"></span>
+        </div>
+        <div id="summary"></div>
+      </div>
+      <div class="plot">
+        <div id="strip" class="strip" role="group" aria-label="Last 60 seconds"></div>
+        <div class="axis"><span>−60s</span><span>−30s</span><span id="edge">Now</span></div>
+      </div>
+      <div id="recent">
+        <div class="caption"><h2 id="heading"></h2><span id="kind">Error previews</span></div>
+        <div id="columns" class="evidence http" hidden><span>Received</span><span>Request</span><span>Status</span><span>Duration</span><span>ID</span></div>
+        <div id="notes"></div>
+      </div>
+      <p id="coverage"></p>
+      <details id="reliability" name="evidence" hidden>
+        <summary>Reliability and export</summary>
+        <div id="review" class="review"></div>
+      </details>
+      <details id="nearby" name="evidence" hidden>
+        <summary>Nearby events</summary>
+        <div class="nearby-filters">
+          <select id="nearby-range" aria-label="Time range">
+            <option value="near">Within 5s</option>
+            <option value="retained">All retained previews</option>
+          </select>
+          <select id="nearby-source" aria-label="Event sources">
+            <option value="current">This source</option>
+            <option value="linked">Same execution</option>
+            <option value="all">All sources</option>
+          </select>
+          <label><input type="checkbox" id="failures-only"> Failures only</label>
+        </div>
+        <p id="nearby-count" role="status"></p>
+        <div id="nearby-events"></div>
+        <a id="problems" href="/activity?view=problems" target="_blank" rel="noopener" hidden>Grouped problems (live, new tab)</a>
+      </details>
+    </section>
+    <p id="empty">Waiting for the first observation…</p>
+  </main>
+  <p id="omitted" hidden></p>
+  <footer>
+    <div class="legend"><span><b>▅</b> <span id="legend-unit">Records/s</span></span><span><b class="bad">!</b> <span id="legend-error">Error</span></span><span id="recovery" hidden><b class="good">+</b> Recovery</span><span id="other" hidden><b>o</b> Other run</span><span>2s each</span></div>
+    <span class="clock">Window ends · <time id="clock">—</time></span>
+  </footer>
+  <main id="history-panel" hidden>
+    <div class="identity">
+      <button id="history-back">← Back</button>
+      <h1 id="history-title"></h1>
+      <button id="history-refresh">Refresh</button>
+    </div>
+    <p id="history-scope"></p>
+    <p id="history-status" role="status"></p>
+    <div class="nearby-filters" id="history-filters" hidden>
+      <select id="history-group" aria-label="Group saved evidence by">
+        <option value="tool">Tools</option>
+        <option value="transport">Tool transports</option>
+        <option value="execution">Tool executions</option>
+        <option value="mcp">MCP servers</option>
+        <option value="mcp_execution">MCP server runs</option>
+      </select>
+      <select id="history-range" aria-label="Saved interval">
+        <option value="all">All retained</option>
+        <option value="hour">Last hour</option>
+      </select>
+      <select id="history-clock" aria-label="Saved time basis">
+        <option value="source">Source time</option>
+        <option value="receipt">First receipt</option>
+      </select>
+    </div>
+    <div id="history-results" class="review"></div>
+  </main>
+  <main id="find-panel" aria-label="Find activity" hidden>
+    <div class="find-controls">
+      <button id="find-back">‹ Back</button>
+      <input type="search" id="find-query" aria-label="Find activity" placeholder="Find activity" autocomplete="off" spellcheck="false" maxlength="256">
+      <select id="find-category" aria-label="Event category">
+        <option value="">All events</option>
+        <option value="tools">Tools</option>
+        <option value="mcp">MCP</option>
+        <option value="connections">Connections</option>
+        <option value="desktop">Desktop</option>
+      </select>
+      <select id="find-range" aria-label="Activity range">
+        <option value="minute">This minute</option>
+        <option value="retained">All retained</option>
+      </select>
+    </div>
+    <div class="find-meta">
+      <span id="find-status" role="status"></span>
+      <label><input type="checkbox" id="find-diagnostics"> Diagnostics<span id="find-hidden"></span></label>
+      <p id="find-coverage" hidden></p>
+    </div>
+    <div id="find-results" class="split" hidden>
+      <aside id="find-rail" aria-label="Search results">
+        <div id="find-list"></div>
+        <div class="find-pages">
+          <button id="find-newer">‹ Newer</button>
+          <span id="find-position"></span>
+          <button id="find-older">Older ›</button>
+        </div>
+      </aside>
+      <section id="find-detail" aria-label="Selected event" aria-live="polite"></section>
+    </div>
+    <div id="find-message" hidden></div>
+    <div class="find-links">
+      <a href="/activity" target="_blank" rel="noopener">Full timeline (live, new tab)</a>
+      <span id="find-range-label"></span>
+    </div>
+  </main>
+  <nav aria-label="Monitor options">
+    <button id="manage-monitor" aria-haspopup="dialog">Sources</button>
+    <a id="diagnostics" href="/mcp?view=timeline" hidden>MCP diagnostics</a>
+    <button id="find-open" aria-keyshortcuts="/" hidden>Find activity</button>
+    <span id="find-unavailable" hidden>Frozen search needs a collector snapshot.</span>
+    <a id="timeline" href="/activity" hidden>Activity timeline</a>
+    <button id="theme" aria-label="Appearance: system">System theme</button>
+  </nav>
+  <template id="collector-sources">
+    <section class="readers" aria-label="Collector inputs">
+      <article class="log-source-row">
+        <div class="log-source-info">
+          <div class="log-source-title"><strong>Desktop logs</strong><span id="desktop-state">Checking…</span></div>
+          <p id="access"></p>
+          <p id="servers"></p>
+        </div>
+        <a href="/logs">Desktop log counts</a>
+      </article>
+      <article class="log-source-row">
+        <div class="log-source-info">
+          <div class="log-source-title"><strong>Tool results</strong><span id="trace-state">Checking…</span></div>
+          <p id="calls"></p>
+        </div>
+        <a href="/activity?view=sources" data-ai>Coverage and trace setup</a>
+        <a href="/mcp?view=traces" data-mcp>Tool results and trace setup</a>
+      </article>
+      <p class="log-source-disclosure">Run <code>tell-tail doctor</code> to check local collection.</p>
+    </section>
+  </template>
+</body>
+</html>

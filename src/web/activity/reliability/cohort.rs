@@ -1,9 +1,11 @@
 use super::{Params, boolean, time};
 use crate::activity::model::{Category, Item};
+use crate::activity::reliability::mcp::ReadyOrder;
 
 use std::collections::BTreeMap;
 
 pub(super) struct Filter<'a> {
+    pub(super) ready_order: ReadyOrder,
     pub(super) by: &'a str,
     pub(super) clock: &'a str,
     bounds: Option<(i64, i64)>,
@@ -51,6 +53,7 @@ impl<'a> Filter<'a> {
             _ => return Err("Expected all retained or an absolute half-open time range"),
         };
         Ok(Self {
+            ready_order: ReadyOrder::Later,
             by,
             clock,
             bounds,
@@ -59,8 +62,12 @@ impl<'a> Filter<'a> {
             project,
         })
     }
-    pub(super) fn from_incident(s: &'a crate::incident::Selection) -> Self {
+    pub(super) fn from_incident(
+        s: &'a crate::incident::Selection,
+        ready_order: ReadyOrder,
+    ) -> Self {
         Self {
+            ready_order,
             by: &s.by,
             clock: &s.clock,
             bounds: s.since.zip(s.until),

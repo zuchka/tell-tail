@@ -9,8 +9,15 @@ pub enum View {
     Tools,
     Problems,
 }
+#[derive(Clone, Copy, Hash)]
+pub struct WatchClock {
+    pub at_ms: i64,
+    pub demo: bool,
+}
+
 #[derive(Clone, Default, Hash)]
 pub struct Filter {
+    pub watch: Option<WatchClock>,
     pub view: View,
     pub category: Option<Category>,
     pub search: String,
@@ -27,6 +34,17 @@ pub struct Filter {
 }
 impl Filter {
     pub fn matches(&self, i: &Item) -> bool {
+        let time = if let Some(clock) = self.watch {
+            if self.since_ms.is_some()
+                && (i.received_ms > clock.at_ms
+                    || (!clock.demo && (i.historical || i.client == "synthetic_replay")))
+            {
+                return false;
+            }
+            Some(i.watch_receipt(clock.at_ms))
+        } else {
+            i.occurred_ms
+        };
         (self.view != View::Tools || matches!(i.category, Category::Tools | Category::Mcp))
             && (self.view != View::Problems || i.severity != Severity::Info)
             && self.category.is_none_or(|c| c == i.category)
@@ -47,12 +65,8 @@ impl Filter {
                 .is_none_or(|s| i.scope_ref.as_ref() == Some(s))
             && self.outcome.as_ref().is_none_or(|s| i.outcome == s)
             && self.historical.is_none_or(|v| i.historical == v)
-            && self
-                .since_ms
-                .is_none_or(|t| i.occurred_ms.is_some_and(|v| v >= t))
-            && self
-                .until_ms
-                .is_none_or(|t| i.occurred_ms.is_some_and(|v| v < t))
+            && self.since_ms.is_none_or(|t| time.is_some_and(|v| v >= t))
+            && self.until_ms.is_none_or(|t| time.is_some_and(|v| v < t))
             && (self.search.is_empty()
                 || format!(
                     "{} {} {} {} {} {} {} {}",
@@ -79,6 +93,10 @@ impl Filter {
 #[derive(Serialize)]
 pub struct Row {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_receipt: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<std::sync::Arc<crate::tool_trace::inspection::Inspection>>,
     #[serde(serialize_with = "crate::tool_trace::model::decimal")]
     pub id: u64,
@@ -104,6 +122,8 @@ pub struct Row {
 impl From<&Item> for Row {
     fn from(i: &Item) -> Self {
         Self {
+            watch_ms: None,
+            result_receipt: None,
             inspection: i.inspection.clone(),
             id: i.id,
             revision: i.revision,
@@ -126,6 +146,15 @@ impl From<&Item> for Row {
         }
     }
 }
+impl Row {
+    pub(super) fn for_watch(item: &Item, clock: WatchClock) -> Self {
+        let mut row = Self::from(item);
+        row.watch_ms = Some(item.watch_receipt(clock.at_ms));
+        row.result_receipt = Some(item.watch_result(clock.at_ms).is_some());
+        row.inspection = None;
+        row
+    }
+}
 #[derive(Serialize)]
 pub struct Facets {
     pub plugins: Vec<String>,
@@ -133,6 +162,10 @@ pub struct Facets {
 }
 #[derive(Serialize)]
 pub struct Page {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strip: Option<[super::watch::Mark; 30]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained: Option<usize>,
     pub schema_version: u32,
     pub collector_epoch: String,
     #[serde(serialize_with = "crate::tool_trace::model::decimal")]
@@ -201,15 +234,22 @@ impl Store {
             None
         };
         let all = self.view(as_of)?;
+        // Find has no provider or server pickers. Leave room for its strip
+        // inside the existing response limit and omit unrelated facet names.
+        let facet_items = if filter.watch.is_none() {
+            all.as_slice()
+        } else {
+            &[]
+        };
         let facets = Facets {
-            plugins: all
+            plugins: facet_items
                 .iter()
                 .filter_map(|i| i.plugin.clone())
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .take(128)
                 .collect(),
-            servers: all
+            servers: facet_items
                 .iter()
                 .filter_map(|i| i.server.clone())
                 .collect::<BTreeSet<_>>()
@@ -237,7 +277,10 @@ impl Store {
             .iter()
             .filter(|i| before.is_none_or(|b| i.ordinal < b))
         {
-            let row = Row::from(*i);
+            let row = match filter.watch {
+                Some(clock) => Row::for_watch(i, clock),
+                None => Row::from(*i),
+            };
             let size = serde_json::to_vec(&row)
                 .map_err(|_| "Invalid activity row")?
                 .len();
@@ -250,6 +293,11 @@ impl Store {
             last = Some(i.ordinal);
         }
         Ok(Page {
+            strip: filter
+                .watch
+                .zip(filter.since_ms)
+                .map(|(clock, start)| super::watch::strip(&all, &matches, clock, start)),
+            retained: filter.watch.map(|_| all.len()),
             schema_version: SCHEMA_VERSION,
             collector_epoch: self.epoch.clone(),
             as_of,
@@ -386,6 +434,93 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn watch_minute_uses_pinned_result_receipts_and_accepts_undated_events() {
+        let mut s = Store::default();
+        let f = Filter {
+            watch: Some(WatchClock {
+                at_ms: 70_500,
+                demo: false,
+            }),
+            since_ms: Some(10_000),
+            until_ms: Some(70_000),
+            ..Default::default()
+        };
+        let mut call = Item::observation(Category::Tools, "tool", "Delayed result");
+        call.occurred_ms = Some(1);
+        call.received_ms = 2;
+        call.terminal_received_ms = Some(10_000);
+        s.accept("call".into(), call.clone()).unwrap();
+        for (n, ms) in [9_999, 10_000, 69_999, 70_000, 10_001, 10_002, 10_003]
+            .into_iter()
+            .enumerate()
+        {
+            let mut event = Item::observation(Category::Connections, "close", "Closed");
+            event.received_ms = ms;
+            event.historical = n == 4;
+            if n == 5 {
+                event.client = "synthetic_replay";
+            }
+            event.diagnostic = n == 6;
+            s.accept(n.to_string(), event).unwrap();
+        }
+        let pin = s.sequence;
+        call.terminal_received_ms = Some(70_000);
+        s.accept("call".into(), call).unwrap();
+        let page = s.page(&f, pin, None).unwrap();
+        assert_eq!(
+            (page.matched, page.retained, page.diagnostics_hidden),
+            (3, Some(8), 1)
+        );
+        assert_eq!(page.items[2].watch_ms, Some(10_000));
+        assert_eq!(page.items[2].result_receipt, Some(true));
+        assert_eq!(s.page(&f, s.sequence, None).unwrap().matched, 2);
+        let source = Filter {
+            watch: None,
+            ..f.clone()
+        };
+        assert_eq!(s.page(&source, pin, None).unwrap().matched, 0);
+        let retained = Filter {
+            since_ms: None,
+            until_ms: None,
+            ..f
+        };
+        assert_eq!(s.page(&retained, pin, None).unwrap().matched, 7);
+    }
+
+    #[test]
+    fn watch_search_and_its_cursor_cover_the_entire_filtered_snapshot() {
+        let mut s = Store::default();
+        for n in 0..120 {
+            let mut item = Item::observation(Category::Desktop, "demo", "Event");
+            if n == 0 {
+                item.subject = "needle".into();
+            }
+            s.accept(n.to_string(), item).unwrap();
+        }
+        let f = Filter {
+            watch: Some(WatchClock {
+                at_ms: 70_000,
+                demo: false,
+            }),
+            ..Default::default()
+        };
+        let page = s.page(&f, s.sequence, None).unwrap();
+        let cursor = Some(page.next_cursor.as_deref().unwrap());
+        assert!(s.page(&Filter::default(), s.sequence, cursor).is_err());
+        let minute = Filter {
+            since_ms: Some(10_000),
+            until_ms: Some(70_000),
+            ..f.clone()
+        };
+        assert!(s.page(&minute, s.sequence, cursor).is_err());
+        let search = Filter {
+            search: "needle".into(),
+            ..f
+        };
+        assert_eq!(s.page(&search, s.sequence, None).unwrap().matched, 1);
+    }
+
     #[test]
     fn filters_bins_and_paging_share_a_frozen_view() {
         let mut s = Store::default();

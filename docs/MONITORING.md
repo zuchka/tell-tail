@@ -1,47 +1,208 @@
 # Understanding a live log stream
 
-This guide covers parsing coverage, severity history, activity freshness, and
-expanded format recognition in **0.3.0 or later**. See the
-[installation instructions](../README.md#install-and-try-it) and the
-[built-in demo walkthrough](DEMO.md).
-
-Tell-Tail helps answer four questions: are records arriving, can their severity
-be recognized, is the severity mix changing, and which recent errors can I
-inspect? It measures physical log records, not requests, successful jobs, or
-application health. It does not infer root causes or predict incidents.
+Start in a [48 × 14 pane](#one-file-or-pipe-at-48--14). The same minute
+expands at [80 × 24](#one-file-or-pipe-at-80--24) and in the
+[browser](WEB-DASHBOARD.md#live-monitor). These controls use the
+[source build](COMMANDS.md#install-and-try-it).
 
 ## Start with your own logs
 
-Install or upgrade to 0.3.0 or later, then replace example files and programs
-with your own.
+Replace `app.log` with your own file. To practice without one, run the
+[synthetic demo](DEMO.md#a-guided-first-minute).
 
 ```sh
-# Watch new records in a file using the terminal dashboard
 tell-tail app.log
-
-# Include existing contents, then follow new records in a browser
-tell-tail app.log --from start --output web --open
-
-# Watch a Python worker; -u prevents Python's stdout buffering
-python3 -u worker.py 2>&1 | tell-tail --window 10
-
-# Select a top-level string severity field in JSON records
-tell-tail worker.ndjson --level-field severity
-
-# Count a completed capture and print a final report
-tell-tail capture.ndjson --once
+my-app 2>&1 | tell-tail
+tell-tail app.log --open
 ```
 
-One process observes one file or stdin. `--apple-unified` is a separate macOS
-source; see [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
+The primary input is one file or stdin. Source builds can follow
+[additional files in the terminal](#several-sources-at-48--14) or add them
+from **Sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
+`--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
 end unless `--from start` is supplied. Reading existing content may produce a
 large initial throughput spike because history uses the time of processing.
 
-`--output auto` uses the terminal dashboard when stdout and a controlling
-terminal are available; redirected output normally becomes text. Use
-`--output web` for a browser. `--open` only launches the browser; the printed URL
-also works manually. A finite stdin stream leaves the web server showing final
-metrics until Ctrl+C. `--once --output web` is not supported.
+For a pipe in the browser, use `my-app 2>&1 | tell-tail --output web --open`.
+At EOF the browser keeps the final report until Ctrl+C. See
+[inputs and output](COMMANDS.md#inputs-and-output) for scans and redirection.
+
+<a id="one-file-or-pipe-at-48--14"></a>
+
+## One file or pipe in a 48 × 14 pane
+
+In source builds the compact monitor fills panes at least 48 columns wide
+and 14 rows high. It expands when [80 × 24](#one-file-or-pipe-at-80--24) fits.
+In a split terminal, run `tell-tail app.log` and let the application write
+new lines. For a pipe, use `my-app 2>&1 | tell-tail`. Keep the producer running
+while you inspect. EOF closes the pane and prints the final report.
+
+**Watch** shows the last completed second in records/s. The total, average
+and error count cover the completed seconds shown below it, up to 60. A mark
+represents two seconds. A bar shows the mean rate for the observed part of
+that pair, a dot shows zero records, and a blank marks time before startup.
+`!` means at least one error or fatal. The right edge is the newest completed
+second. Changing `--window` changes the rolling statistics in Inspect and
+alerts independently of this strip.
+
+The bottom four rows show recent errors or, on a clean input, session counts
+and severity coverage. A preview labeled `new` arrived in the still-open
+second. One labeled `old` predates the strip. Neither counts toward the strip
+total. Times show when Tell-Tail received the line in UTC. If the system
+clock jumps, the previews switch to relative ages. **Quiet** appears after
+30 seconds without another complete record. A missing file or pending partial
+line takes precedence.
+
+| Key | What happens |
+| --- | --- |
+| ↑ / ↓, PgUp / PgDn, Home / End | Select a retained error live. Home follows the newest. An older choice stays selected until it expires. |
+| Enter | Pin the displayed frame and **Inspect** the selected error. With no error, open input diagnostics. |
+| ← / → in Inspect | Step to an older or newer retained error. ↑/↓ and page keys scroll the preview and diagnostics. |
+| Esc | Close help first, then return to the same frozen Watch position. |
+| Space | Freeze Watch or return live from either view. Ingestion and alerts keep running. |
+| `f`, `?`, `q` | Toggle fatal-only previews in Watch, open help, or quit. |
+
+Inspect includes the full safe input label, rolling window, session counts,
+severity breakdown, pending and skipped bytes, discarded partial lines and
+available backlog. A preview can end at the 512-byte capture limit. If the
+selected record leaves the 20-entry buffer, press Home in Watch to start
+following the newest again.
+
+<a id="one-file-or-pipe-at-80--24"></a>
+
+## One file or pipe in an 80 × 24 pane
+
+Widen a live pane to at least 80 columns and 24 rows. The same 30 marks
+become a six-row chart. Each bar shows the average records/s for its pair of
+seconds. The headline rate still uses the last completed second. Coral bars
+mark intervals with errors or fatals. With `NO_COLOR=1` a `!` marks them.
+The header shows the file's parent directory when the supplied path has one.
+
+The dock shows receipt times, severity and safe previews. For classified
+errors with complete JSON previews, Tell-Tail can show the HTTP request
+and status using top-level `method`, `path` and numeric `status`. Optional
+`duration_ms` and `request_id` supply the duration and ID. Missing values
+show as a dash. A mixed table falls back to text. The heading groups upstream
+timeouts only when every counted error has a retained preview for the same
+method and path and explicitly reports `"error":"upstream timeout"`. A 504
+alone cannot establish the cause.
+
+Select an older error and press Enter. **Inspect** places a `^` under its
+two-second interval or labels it as new or earlier. Nearby errors give
+context. Scroll down to see the original sanitized preview, byte rates,
+severity counts and shares, and parser guidance. End jumps to the bottom.
+Resize in either direction while reviewing. Esc returns to the frozen Watch
+selection and Space brings the latest data into view.
+
+<a id="several-sources-at-48--14"></a>
+
+## Several sources in a 48 × 14 pane
+
+Build this checkout with `cargo build --locked` and use `target/debug/tell-tail`
+for the following examples. File monitoring also works without the web feature.
+
+```sh
+tell-tail api.log --add-source worker.log
+my-app 2>&1 | tell-tail - --add-source worker.log
+tell-tail api.log --add-source worker.log --add-source queue.log --add-source proxy.log
+```
+
+The first file or pipe owns the session, alerts and final text report. EOF on
+a pipe ends the session. Each added file has its own reader, position and
+rotation handling. Added files inherit the primary parser and starting
+position. The terminal keeps up to 16 extra files for this session only.
+File-only launches open no network listener and write no source registry.
+
+| Key in Watch | Effect |
+| --- | --- |
+| ↑ / ↓ | Move between sources. The cursor, highlight and bottom two lines follow the selected source. |
+| PgUp / PgDn, Home / End | Move one page or jump to the first or last source. The scale shows the position when the list overflows. |
+| Enter, then ← / → | Pin the displayed frame and inspect older or newer evidence for that source. Use ↑ / ↓ to scroll details. |
+| Esc, Space | Esc returns to the frozen view. Space freezes a live view or catches up from Watch or Inspect. |
+| `a`, `r`, `p`, `d` | While live, add a file by path, rename an added file, pause or resume it, or remove it from the session. Resume starts a new reader at the end. Removing a source leaves the file on disk. |
+| `f`, `?`, `q` | Filter a log's previews to fatals, open help, or quit. |
+
+Four pairs of rows fit above the dock. A fifth source scrolls the list.
+When only one remains, its strip and previews expand in place. A frozen view
+preserves its evidence if the source is paused, removed or restarted. Returning
+live keeps the same source when possible, otherwise the nearest remaining one.
+
+<a id="several-sources-at-80--24"></a>
+
+## Several sources in an 80 × 24 pane
+
+Widen the same session. Each source keeps its place and gets a strip beside
+its name. The second line shows what was measured and how many seconds were
+covered. A shared directory appears in the header when the file paths supply
+one. Four sources fit at 80 × 24. Taller panes show more sources. Only the
+list scrolls when it fills up.
+
+Select a source with ↑/↓. The bottom dock shows a finding, its scope and up
+to three recent observations. Read the rows according to their source.
+
+| Source | What the dock tells you |
+| --- | --- |
+| File with errors | Receipt time, message, severity and record number. Complete HTTP previews can supply a request, status and request ID. |
+| Quiet file | End times and counts for the latest nonempty intervals when there are no retained errors. These are receipt counts. Successful log lines are not retained. |
+| Codex | Tool results across the collector. A completed host call can still report a nonzero process exit. Calls and results can fall in different minutes. |
+| MCP server | Which run failed, whether a ready event belongs to another run, and when a matching execution recovered. |
+
+Press Enter to pin what you see. A caret marks the selected interval on the
+strip. Use ←/→ to step through observations, then scroll down for full retained
+labels, details and source diagnostics. Esc returns to the frozen list. Space
+resumes live updates. Resizing preserves the selected source and pinned evidence.
+
+A single attached file expands into the [one-file chart](#one-file-or-pipe-at-80--24).
+Its diagnostics come from the bounded collector snapshot. If a selected preview
+expires or its reader restarts, Home explicitly selects the latest available
+preview.
+
+### Reading different sources together
+
+Every strip covers the same minute, in two-second intervals. Last measures
+time since receipt. Files show the latest completed rate and the number of
+records in the covered seconds. A blank means unobserved time, a dot means
+observed inactivity and `!` marks an error or failure. A leading `~` warns of
+partial coverage, including a file reader whose last bucket has yet to arrive.
+Inspect shows the publication time and retained evidence.
+
+For classified errors, a complete JSON preview with `method`, `path` and
+numeric `status` can supply the compact HTTP line. The dock groups timeouts
+only when every counted error has retained evidence with an explicit `error`
+of `timeout` or `upstream timeout`. HTTP 504 alone leaves the ordinary error count.
+
+To combine files with a synthetic collector, use a separate terminal session.
+
+```sh
+tell-tail ai --demo --output tui --add-source api.log --add-source worker.log
+tell-tail mcp --demo --output tui
+```
+
+The demo label applies to the collector. Files passed by path are real.
+Omit `--demo` to use the existing [desktop inputs](DESKTOP-ACTIVITY.md).
+Tool rows require tool observations. Calls count distinct first receipts,
+while bars and result counts use outcome receipt time. A late result can
+appear after its call has left the minute. Inspect distinguishes a completed
+host call from a process that exited with code 1. MCP rows show observed
+events. An `o` marks readiness in another run. Only a later ready event in
+the same known execution can establish recovery (`+`). Adjacency on the
+strips gives timing, never a causal link.
+
+### Attach to a running collector
+
+Run `tell-tail --attach 8765` with the **dashboard port** printed by a
+compatible local `ai` or `mcp` web collector. This is a read-only view of
+that entire collector, including its existing managed files. For a local
+example, start `tell-tail ai --demo --output web --web-port 8765` in another
+terminal first. No browser, token or exporter port is needed to attach.
+Use the existing dashboard to manage its files. Pressing `q` detaches and
+leaves collection running. A disconnect keeps the last frame visible.
+If the collector identity changes, start a fresh attachment.
+
+The viewer pages through up to 64 rows and shows `+N` for additional omitted
+rows. Each row carries up to 20 observations. The [local snapshot](WEB-SERVER.md#terminal-monitor-snapshot)
+can shorten that list to stay within its byte limit. The counts remain independent
+of preview retention.
 
 ## Three different time scopes
 
@@ -100,8 +261,9 @@ describe a stream consisting entirely of errors.
 In the browser, expand **Understand parsing coverage** for the rolling breakdown
 and supported-format guidance. **Ingestion diagnostics** shows session totals,
 so its parse-failure count can remain nonzero after rolling failures expire.
-The full terminal puts rolling coverage in the Severity panel title; the compact
-view labels it explicitly. Press `?` for format guidance.
+For one file or pipe, the terminal shows session coverage in the clean dock.
+Press Enter and scroll down in Inspect for rolling and session coverage,
+recognized rule counts and format guidance.
 
 ### Why a record is unknown
 
@@ -166,9 +328,8 @@ errors may instead reflect fewer informational records, so inspect the counts.
 
 In the browser, warnings use an amber dashed line and errors/fatals a coral solid
 line. **View exact severity values** lists their counts and elapsed intervals.
-In the terminal, `Warn/s` and `Err+fatal/s` identify the two sparklines; the title
-value is the latest completed second. Narrow terminals display only the newest
-history points that fit, and compact mode omits charts.
+Terminal Watch combines volume and error marks on one strip or chart.
+Inspect lists the warning, error and fatal counts for the window and session.
 
 ### Browser comparison: two adjacent 30-second intervals
 
@@ -216,10 +377,10 @@ similar at the record level. Inspect the input state and underlying process.
 
 | Action | Terminal | Browser |
 | --- | --- | --- |
-| Freeze/resume displayed metrics | Space | Freeze/Resume display button; Tab to it and press Space or Enter |
-| Review recent errors | Up/Down, Page Up/Page Down, Home/End; scrolling freezes the snapshot | Freeze, then scroll the preview list |
-| Show only fatal previews | `f` | Fatal only button |
-| Show/hide terminal help | `?`; Escape closes help | Parsing and diagnostic disclosures provide help |
+| Freeze/resume displayed metrics | Space | Freeze or Go live, or press Space |
+| Review recent errors | For one input, ↑/↓, PgUp/PgDn and Home/End move the live selection. Enter pins the view. | Select a preview or a strip mark to Inspect. Esc returns frozen. |
+| Show only fatal previews | `f` | Live charts and exact totals → Fatal only |
+| Show/hide terminal help | `?`, Escape closes help | Inspect → Measurements and parsing explains file coverage |
 | Stop monitoring | `q` or Ctrl+C | Ctrl+C in the launching terminal; closing a tab leaves monitoring running |
 
 Freeze does not pause ingestion, counts, or configured alert evaluation. Resuming
@@ -229,10 +390,8 @@ They are neither all historical errors nor a ranking of recurring errors. The
 fatal-only filter applies only to that retained sample. Shortened previews are
 marked; long terminal lines may also be clipped to fit the display width.
 
-The full terminal layout starts at 60 columns by 18 rows; previews appear at
-60 by 20 or larger. More space reveals more previews and footer text. Below the
-full-layout size, compact mode shows a subset of metrics, with text clipped to
-the available geometry. A 100 by 26 terminal is a useful starting size.
+The dock fits at 48 × 14. Below that minimum the summary may clip.
+Resize back to continue an open inspection.
 
 The browser keeps connection and failure banners live even while its metrics are
 frozen. If EOF occurs while frozen, resume to see final metrics. The terminal

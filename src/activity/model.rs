@@ -120,6 +120,16 @@ pub struct Evidence {
 }
 
 impl Item {
+    /// Watch places a finished call at its result, even if it began in an older minute.
+    pub fn watch_receipt(&self, at_ms: i64) -> i64 {
+        self.watch_result(at_ms).unwrap_or(self.received_ms)
+    }
+
+    pub fn watch_result(&self, at_ms: i64) -> Option<i64> {
+        self.terminal_received_ms
+            .filter(|t| self.category == Category::Tools && *t <= at_ms)
+    }
+
     pub fn matches_evidence(&self, client: Option<&str>, historical: Option<bool>) -> bool {
         (client.is_none_or(|c| c == self.client) && historical.is_none_or(|h| h == self.historical))
             || (self.rollout.is_some()

@@ -255,6 +255,24 @@ pub fn run(args: &Args) -> io::Result<i32> {
     if args.mode() == Output::Web {
         return crate::web::mcp::run(args, &signals);
     }
+    if args.mode() == Output::Tui {
+        if !crate::tui::available() {
+            return Err(io::Error::other(
+                "Terminal output needs a controlling terminal and terminal stdout",
+            ));
+        }
+        let mut running = Running::start(args, signals.requested.clone())?;
+        let mut collector = crate::monitor::collector::Collector::new(&running, args.demo);
+        let result = crate::tui::run_sources(&signals, &args.add_source, false, || {
+            if running.is_finished() {
+                return Err(io::Error::other("Collector stopped unexpectedly"));
+            }
+            collector.frame(crate::mcp::time::now_ms())
+        });
+        running.stop();
+        running.join()?;
+        return result;
+    }
     if args.desktop {
         return crate::activity::runtime::run(args, &signals);
     }

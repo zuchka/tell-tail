@@ -26,7 +26,7 @@ try {
   browser = await chromium.launch(); const page = await browser.newPage();
   const started = performance.now();
   server = await monitorMcp(['--source', 'codex-desktop', '--log-dir', dir]);
-  await page.goto(server.url);
+  await page.goto(server.url+'mcp');
   await page.waitForFunction(() => document.getElementById('event-count').textContent === '32' && document.querySelectorAll('#timeline tr').length === 32);
   const firstViewMs = performance.now() - started;
   const latencyMs = [];

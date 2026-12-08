@@ -16,13 +16,14 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
     const chatA = '01234567-89ab-7000-8000-000000000001';
     const chatB = '01234567-89ab-7000-8000-000000000002';
     let calls = [];
+    let state = 'receiving';
     let legacy = false;
     const collector = createServer((req, res) => {
       const id = req.headers['x-tell-tail-thread'];
       const filtered = calls.filter(c => c.chat === id).map(c => c.row);
       const all = calls.map(c => c.row);
       const data = {
-        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:'receiving',
+        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:state,
           panel_scopes:legacy ? undefined : ['chat','desktop']},
         '/api/traces/panel/chat': {schema_version:1,scope:'chat',calls:filtered},
         '/api/traces/panel/desktop': {schema_version:1,scope:'desktop',calls:all},
@@ -74,8 +75,8 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const feed = (args, meta) => request('tools/call', {name:'tell_tail_recent_calls',arguments:args,_meta:meta});
-    const row = tool => ({tool,status:'completed',received_ms:1700000000000,completed_ms:null,
-      duration_ms:47,execution_success:true,historical:false,inspection:{chat:'PRIVATE'}});
+    const row = tool => ({tool,status:'completed',received_ms:Date.now()-2500,completed_ms:null,
+      duration_ms:47,execution_success:tool==='alpha'?false:null,historical:false,inspection:{chat:'PRIVATE'}});
     for (const [index,useResource] of [true,false].entries()) {
       calls = [];
       const current = index === 0 ? chatA : chatB;
@@ -93,7 +94,7 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
         }
         return result;
       });
-      await page.setContent('<iframe title="Tell-Tail" sandbox="allow-scripts"></iframe>');
+      await page.setContent('<iframe width="360" height="540" title="Tell-Tail" sandbox="allow-scripts"></iframe>');
       await page.evaluate(({html,useResource}) => {
         const frame = document.querySelector('iframe');
         window.addEventListener('message', async event => {
@@ -113,16 +114,53 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
       calls = [{chat:chatA, row:row('alpha')}, {chat:chatB, row:row('beta')}];
       await frame.getByRole('row').filter({hasText:ownTool}).waitFor();
       assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
+      assert.equal(await frame.locator('#strip .mark').count(), 30);
+      assert.equal(await frame.locator('#record-rate').innerText(), '1');
+      assert.equal(await frame.locator('#strip .failure').count(), index === 0 ? 1 : 0);
+      assert.equal(await frame.locator('tbody td:nth-child(2)').innerText(), index === 0 ? 'Execution failed' : 'Host completed');
+      assert.equal(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await frame.getByRole('button', {name:ownTool}).click();
+      await frame.locator('#facts').getByText(index === 0 ? /Host completed · Execution failed/ : /Execution verdict unavailable/).waitFor();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
+      const initial = calls;
+      calls = [{chat:current, row:row('new-call')}, ...calls];
+      state = 'quiet';
+      await frame.locator('#status').getByText('Quiet').waitFor();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      assert.equal(await frame.locator('#record-rate').innerText(), '1');
+      await page.keyboard.press('Escape');
+      assert.equal(await frame.locator('tbody tr').count(), 1);
+      assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
+      await page.keyboard.press('Space');
+      assert.equal(await frame.locator('#freeze').innerText(), 'Freeze');
+      await frame.getByRole('button', {name:'new-call'}).waitFor();
+      assert.equal(await frame.locator('#record-rate').innerText(), '2');
+      calls = initial;
+      state = 'receiving';
+      await frame.locator('#strip .mark').first().click();
+      await frame.getByText('No retained call in this interval.').waitFor();
       await toggle.check();
+      assert.equal(await frame.locator('#preview').textContent(), '');
       await frame.getByRole('row').filter({hasText:otherTool}).waitFor();
       assert.equal(await frame.locator('tbody tr').count(), 2);
       assert.ok(!(await frame.locator('body').innerText()).includes('PRIVATE'));
+
+      await frame.getByRole('button',{name:otherTool}).click();
+      assert.equal(await frame.locator('#preview').innerText(), otherTool);
+      await frame.locator(index === 0 ? '#prev' : '#next').click();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      await frame.locator(index === 0 ? '#next' : '#prev').click();
 
       // Switch back with a desktop refresh in flight. Count any transient leak after the switch.
       let release;
       holdDesktop = new Promise(resolve => { release = resolve; });
       await new Promise(resolve => { desktopStarted = resolve; });
+      assert.equal(await frame.locator('#preview').innerText(), otherTool);
       await toggle.uncheck();
+      assert.equal(await frame.locator('#preview').textContent(), '');
+      assert.equal(await frame.locator('#detail').isVisible(), false);
+      assert.equal(await frame.locator('#freeze').textContent(), 'Freeze');
       assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
       await frame.locator('tbody').evaluate((body, other) => {
         window.leaked = false;

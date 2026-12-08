@@ -1,8 +1,8 @@
 # Tell-Tail · AI Activity
 
 Run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
-release called this workspace `tell-tail desktop`.
-The AI Activity workspace combines supported local desktop observations, MCP
+release called this command `tell-tail desktop`.
+The agent collector combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
 databases or claim to observe every ChatGPT cloud operation.
 
@@ -11,22 +11,27 @@ databases or claim to observe every ChatGPT cloud operation.
 See the [implementation validation](VALIDATION-DESKTOP-ACTIVITY.md) for measured
 limits, native migration evidence and live capture results.
 
-## One Tell-Tail, two workspaces
+## Watch agent activity alongside logs
 
-Use the **Logs / AI Activity** switch beside the Tell-Tail name. ChatGPT and
-Codex identify this integration, not a separate product. `/activity` opens the
-activity workspace; `/logs` opens the original metrics dashboard with aggregate
-counts from the desktop logs already followed. No second follower is started.
-The metrics are based on complete record contents and source-reported severity;
-AI Activity applies its own event semantics. Ordinary warning-level connection
-closures can therefore contribute to Logs warnings without becoming Problems.
+In source builds, **Watch** opens with available tool results and server
+observations. A passive collector can show desktop log counts while it waits for
+those inputs. [Inspect a tool or server](WEB-DASHBOARD.md#inspect-a-tool-or-server)
+to compare outcomes and nearby events. Choose **Sources → Coverage and trace
+setup** to check collection. **Sources → Add log file** adds a
+file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
+switch.
 
-Desktop Logs includes imported history at receipt time. Its byte counts exclude
+**Sources → Desktop log counts** opens `/logs` for the aggregate from the existing
+followers. The counts use complete record contents and source-reported severity.
+The activity timeline applies its own event semantics. An ordinary warning-level
+connection closure can count as a warning without becoming a Problem.
+
+The desktop aggregate includes imported history at receipt time. Its byte counts exclude
 line endings, oversized records, partial records and unread bootstrap history;
 raw previews and unavailable ingestion diagnostics are hidden. The Activity
 Sources view retains follower/discovery diagnostics. General file/stdin launches
 keep their original physical-byte counters, parsers and recent-error previews.
-See [workspaces](WORKSPACES.md) for the full entry-point contract.
+See [entry points](WORKSPACES.md) for the full entry-point contract.
 
 ## Start with Activity
 
@@ -41,8 +46,7 @@ tell-tail ai --once --output json
 `--open` opens the default browser once at startup. `--output web` prints the
 local URL without opening a browser. The login service does not open browser
 windows at login or after crashes. The plugin opens the URL from `tracing status`
-when you request the dashboard. The root page is **Activity**; **Tools & MCP** is
-one destination within it. `/mcp` keeps the existing detailed MCP dashboard.
+when you request the dashboard. The timeline remains at `/activity`. `/mcp` keeps the existing detailed MCP dashboard.
 The independent `tell-tail mcp` command and APIs remain compatible.
 
 On macOS, Tell-Tail checks both clients’ log directories. Codex Desktop supplies
@@ -61,6 +65,16 @@ Headless text and JSON work without the `web` feature; the dashboard and receive
 require it. Demo and trace replay read no client logs and cannot enable an intake.
 
 ## Find and inspect activity
+
+From Watch, choose [**Find activity**](WEB-DASHBOARD.md#find-activity) or
+press `/`. Search tools, MCP, connections and desktop events together or
+choose a category. **This minute** uses the receipt clock. **All retained**
+widens the same frozen search to collector memory, including observations
+read at startup. Saved history and unmatched imports stay separate.
+
+For source-time navigation, grouped problems or advanced filters, choose
+**Full timeline (live, new tab)**. It opens `/activity` with its own live
+selection. Your original search stays frozen.
 
 - **Activity** starts with compact rows and a four-lane time navigator. Recorded
   source time positions observations on the chart; the feed uses stable ingestion
@@ -106,7 +120,13 @@ appearance preferences are saved in the browser; searches and evidence are not.
 
 ## Investigate reliability
 
-Open **AI Activity → Tools & MCP → Reliability** in the desktop dashboard. Choose
+In Watch, open a tool result or server observation. Choose
+[**Reliability and export** in Inspect](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence)
+to follow counts in the frozen minute. Use **Full investigation at this
+snapshot** to open the same group in a separate tab.
+
+For collector-wide comparisons, choose **Find activity → Full timeline →
+Tools & MCP → Reliability**. In this full reader, choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
 server** shows observations from the server logs. The default window is the last
 hour of source time. Use **All retained** to include older and undated records,
@@ -144,7 +164,9 @@ cargo run --locked -- ai --trace-replay tests/fixtures/tool-trace/reliability.nd
 
 ### Save and reopen a frozen incident
 
-Choose **Tool execution** or **MCP server execution**, then **Investigate**.
+In Inspect, choose **This execution** or **This server run** and open
+**Highlights and records**. In the full reader, choose **Tool execution**
+or **MCP server execution**, then **Investigate**.
 You can also investigate a qualified tool, transport server or passive MCP server.
 A tool execution can span multiple servers. The MCP execution view keeps each
 client and server distinct. Each record with unknown execution scope gets its own row.
@@ -156,6 +178,13 @@ still uses the call's source time or first receipt. A failure whose ordering
 time is unavailable has its own witness. The slowest call opens the last member
 of the ranked timing sample, including the ID tie-break. A qualifying recovery
 opens both the failed group and the matching ready event.
+
+Recovery requires a Ready strictly later than the last failure in the
+group. Equal timestamps leave the order indeterminate unless a later
+matching Ready arrives. Older incidents keep their recorded counts and
+show a warning if they treated a tie as recovery. New incidents with
+such ties use metric version 2 and require an updated reader. Other
+exports keep metric version 1.
 
 A dated per-call gap opens the affected call and shows when the collector
 observed the gap. Earlier records that carry only a gap flag show an unknown
@@ -201,7 +230,8 @@ byte offsets can be visible to the recipient.
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
 recovery witness after restarting the desktop collector. Capture is off by default.
-Preview the fields, enable capture, then select **Saved history** in Reliability.
+Preview the fields, enable capture, then choose
+[Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window) in the browser monitor.
 An already running desktop collector picks up the setting.
 
 ```sh
@@ -258,7 +288,7 @@ tell-tail history import --format otlp --file tool-results.pb --apply
 
 An imported OTLP result can share a saved live record only when its native
 execution and call identifiers match. Fixture identifiers have their own scope.
-Open **Unmatched imports** to inspect imported observations that lack a reliable
+Choose **Unmatched imports** in the time selector to inspect observations that lack a reliable
 identity. They have separate counts. File imports write directly to the archive
 and never trigger live alerts.
 
@@ -321,8 +351,9 @@ Changes to the bytes or selection invalidate the cursor. For a call, the offset
 locates its first observed record. For an interrupted turn, it locates the
 abort or the start that remained open at end of input.
 
-In **AI Activity → Tools & MCP → Reliability**, select **Saved history**, **Codex CLI rollout**,
-and the workspace. Choose **All retained** for an older run. Click a metric,
+In **Saved history**, open **Source and workspace filters**. Choose
+**Codex CLI rollout**, the workspace and **All retained** for an older run.
+Choose **Apply filters**. Click a metric,
 then a record. Requests, structured completions and output markers for the same
 native call appear in one detail with recorded field values and individual
 source byte offsets. Compare the opaque source reference to the apply receipt.

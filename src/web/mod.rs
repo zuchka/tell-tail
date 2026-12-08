@@ -5,6 +5,7 @@ mod browser;
 pub mod incident;
 mod log_sources;
 pub mod mcp;
+mod monitor;
 mod socket;
 mod trace;
 
@@ -55,6 +56,8 @@ const HEARTBEAT: Duration = Duration::from_secs(15);
 pub fn run(args: &crate::cli::Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
     let mut server = Server::bind(args.web_port.unwrap_or(0))?;
     server.open_browser = args.open;
+    server.primary = args.path().map(std::path::Path::to_owned);
+    server.demo = args.demo;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -278,18 +281,40 @@ fn secure_response(mut response: Response) -> Response {
     response
 }
 
-fn router(app: App) -> Router {
+fn router(
+    app: App,
+    reader: SnapshotReader,
+    files: crate::log_sources::Manager,
+    demo: bool,
+) -> Router {
+    let sources = log_sources::App {
+        manager: Arc::new(std::sync::Mutex::new(files)),
+        streams: app.streams.clone(),
+        host: app.host.clone(),
+    };
+    let monitor = Arc::new(std::sync::Mutex::new(monitor::Monitor::standalone(
+        reader,
+        demo,
+        sources.manager.clone(),
+    )));
     assets::routes()
+        .route(
+            "/api/monitor/browser",
+            get(move |req: Request| monitor::browser(monitor, req)),
+        )
         .route("/api/snapshot", get(snapshot))
         .route("/api/events", get(events))
         .layer(middleware::from_fn_with_state(app.clone(), local_request))
         .with_state(app)
+        .merge(log_sources::router(sources))
 }
 
 /// A loopback listener bound before ingestion starts. No runtime is needed to bind.
 pub struct Server {
     listener: TcpListener,
     open_browser: bool,
+    primary: Option<std::path::PathBuf>,
+    demo: bool,
     #[cfg(test)]
     probe: Arc<socket::Probe>,
 }
@@ -342,6 +367,8 @@ impl Server {
         Ok(Self {
             listener,
             open_browser: false,
+            primary: None,
+            demo: false,
             #[cfg(test)]
             probe: Arc::default(),
         })
@@ -359,11 +386,16 @@ impl Server {
         let mut subscription = reader.subscribe()?;
         let initial = subscription.changed().await.expect("initial publication");
         let (tx, frames) = watch::channel(Arc::new(Delivery::encode(initial)?));
-        let app = router(App {
-            frames,
-            streams: Arc::new(Semaphore::new(STREAMS)),
-            host: host.clone(),
-        });
+        let app = router(
+            App {
+                frames,
+                streams: Arc::new(Semaphore::new(STREAMS)),
+                host: host.clone(),
+            },
+            reader,
+            crate::log_sources::Manager::session(self.primary)?,
+            self.demo,
+        );
         let connections = Arc::new(Semaphore::new(CONNECTIONS));
         let mut tasks = JoinSet::new();
         let mut control = tokio::time::interval(Duration::from_millis(10));

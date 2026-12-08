@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 pub mod query;
 pub mod sources;
+mod watch;
 pub use sources::{Sources, TraceSource};
 
 const MAX_ITEMS_PER_CATEGORY: usize = 1000;

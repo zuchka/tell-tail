@@ -69,6 +69,21 @@ fn help_and_argument_errors_have_stable_exit_contracts() {
     ] {
         assert!(help.contains(flag), "{flag}");
     }
+    assert!(help.starts_with("Watch local logs"));
+    let examples = help.split_once("Usage:").unwrap().0;
+    for command in [
+        "tell-tail app.log",
+        "my-app 2>&1 | tell-tail",
+        "tell-tail --demo",
+    ] {
+        assert!(examples.contains(command));
+    }
+    assert_eq!(
+        examples.contains("tell-tail app.log --open"),
+        cfg!(feature = "web")
+    );
+    assert!(help.contains("Enter to inspect"));
+    assert!(help.contains("Space to resume"));
     assert!(!help.contains("--__tell-tail-output-worker"));
     assert!(!help.contains("--__tell-tail-webhook-worker"));
     for args in [
@@ -79,6 +94,17 @@ fn help_and_argument_errors_have_stable_exit_contracts() {
         vec!["--max-record-bytes", "0"],
         vec!["--max-record-bytes", "16777217"],
         vec!["--unknown"],
+        vec!["--open"],
+        vec!["-", "--open"],
+        vec!["--demo", "--open"],
+        vec!["app.log", "--open", "--once"],
+        vec!["app.log", "--open", "--output", "text"],
+        vec!["app.log", "--open", "--output", "json"],
+        vec!["app.log", "--open", "--output", "tui"],
+        vec!["app.log", "--open", "--output", "prometheus"],
+        vec!["app.log", "--open", "--add-source", "worker.log"],
+        #[cfg(not(feature = "web"))]
+        vec!["app.log", "--open"],
         vec!["--once"],
         vec!["--level-field", ""],
         vec!["--output", "invalid"],

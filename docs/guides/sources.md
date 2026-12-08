@@ -1,0 +1,54 @@
+# Add a worker
+
+You’re following `app.log`. A worker writes to `worker.log`. Keep the first file visible while you check the second.
+
+## Follow two files
+
+From live Watch in a terminal, press **a**, enter the worker’s path and press Enter. Or start both files together.
+
+```sh
+tell-tail app.log --add-source worker.log
+```
+
+In a browser run `tell-tail app.log --open`. Choose **Sources → Add log file**, paste the absolute path to `worker.log` and press Enter. The filename becomes the label. Give it a different name if two files share one. By default Tell-Tail waits for new entries.
+
+![Sources lists the original API log and the worker added by path](screens/file-controls.png "In this example the launch command owns api.log. Pause source stops reading worker.log in every tab. Freeze holds only your display.")
+
+Close **Sources** and wait for the next complete worker line. Check that its count changes. Use ↑/↓ to change focus while the list stays live. Press Enter to inspect the selected source. A standalone run remembers additions until you quit with **q** or stop Tell-Tail with Ctrl+C. A managed collector can save [file settings](log-sources.md#saved-settings-and-limits).
+
+## Read a quiet row
+
+These synthetic examples combine two files with tool results and server events. Each layout shows the same measurements. The terminal places the selected evidence below the sources.
+
+![Four sources in a 48 by 14 terminal with three API errors and a quiet worker](screens/sources.png "The worker last wrote 47 seconds ago. Select it and check that the reader is still following the file.")
+
+![Four aligned strips in an 80 by 24 terminal with the selected API log below](screens/sources-wide.png "The worker is still connected. Compare the strips for timing, then inspect each source for evidence.")
+
+In a wide browser, select a source on the left. In a narrow panel, select one above the details.
+
+![Two files, Codex and an MCP server beside the selected API log](screens/watch-4.png "The API logged three errors. Codex recorded one failed call. The timing suggests where to look next, without establishing a cause.")
+
+![A narrow browser stacks the four sources above the selected file and timeout previews](screens/narrow-4.png "At 360 pixels the order stays fixed. Back keeps this snapshot frozen until you choose Go live.")
+
+Select the failed interval and check the highlighted source before comparing records. Press **Back** to keep the other rows at the same moment. **Go live** resumes updates.
+
+![One selected API timeout beside the frozen source list](screens/inspect-4.png "Inspect keeps the worker, tool and server in view. The selected request belongs to the API log.")
+
+## Combine files and tools
+
+Start an agent collector first. In its browser, add the two files as above. A separate file monitor continues to own its own inputs.
+
+```sh
+tell-tail ai --demo --open
+```
+
+For a terminal, run `tell-tail ai --demo --output tui --add-source app.log --add-source worker.log`. The demo generates agent events. Files you supply are real. The exact events will differ from the illustrations.
+
+To see a running collector in a terminal, use `tell-tail --attach 8765` with its actual dashboard port. This read-only view covers the entire collector. Press **q** to detach.
+
+## Watch the operating system
+
+Run `tell-tail desktop` or `tell-tail desktop --open`. On macOS this reads new unified log events. On Linux it follows the system journal. Check that entries arrive when the system logs an event. This foreground run keeps counters and recent errors in memory. Stop it with Ctrl+C.
+
+[Watch tool calls →](watch.md) [Check an MCP server →](servers.md)
+{ .next }

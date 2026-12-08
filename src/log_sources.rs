@@ -138,13 +138,28 @@ impl Source {
         source
     }
 }
+pub(crate) struct MonitorInput {
+    pub id: u64,
+    pub label: String,
+    pub paused: bool,
+    pub publication: Option<PublishedSnapshot>,
+}
+
 pub struct Manager {
+    primary: Option<PathBuf>,
     path: Option<PathBuf>,
     _lock: Option<File>,
     next_id: u64,
     sources: Vec<Source>,
 }
 impl Manager {
+    /// The launch reader is owned by the CLI, outside the editable registry.
+    pub(crate) fn session(primary: Option<PathBuf>) -> io::Result<Self> {
+        let mut manager = Self::open(None)?;
+        manager.primary = primary;
+        Ok(manager)
+    }
+
     pub fn open(path: Option<PathBuf>) -> io::Result<Self> {
         let mut registry = Registry {
             version: 1,
@@ -199,6 +214,7 @@ impl Manager {
             source.config.args()?;
         }
         Ok(Self {
+            primary: None,
             path,
             _lock: lock,
             next_id: registry.next_id,
@@ -233,20 +249,20 @@ impl Manager {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
         };
-        let normalized = fs::canonicalize(&config.path).unwrap_or_else(|_| config.path.clone());
-        if self
-            .path
-            .as_ref()
-            .is_some_and(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == normalized)
-        {
+        let matches = |path: &PathBuf| crate::monitor::files::duplicate(path, &config.path);
+        if self.path.as_ref().is_some_and(matches) {
             return Err(invalid("The source registry cannot monitor itself"));
         }
-        if self.sources.iter().any(|s| {
-            Some(s.saved.id) != except
-                && fs::canonicalize(&s.saved.config.path)
-                    .unwrap_or_else(|_| s.saved.config.path.clone())
-                    == normalized
-        }) {
+        if self.primary.as_ref().is_some_and(matches) {
+            return Err(invalid(
+                "This file is already monitored by the launch command",
+            ));
+        }
+        if self
+            .sources
+            .iter()
+            .any(|s| Some(s.saved.id) != except && matches(&s.saved.config.path))
+        {
             return Err(invalid("This file is already an application log source"));
         }
         Ok(())
@@ -328,6 +344,7 @@ impl Manager {
                 {
                     return Ok(());
                 }
+                self.validate_new(&saved[index].config, Some(id))?;
                 saved[index].enabled = true;
                 let source = Source::start(saved[index].clone());
                 if let Some(error) = &source.error {
@@ -352,6 +369,22 @@ impl Manager {
                 )
             })
     }
+    pub(crate) fn monitor_inputs(&self) -> Vec<MonitorInput> {
+        self.sources
+            .iter()
+            .map(|s| MonitorInput {
+                id: s.saved.id,
+                label: s.saved.config.name.escape_debug().to_string(),
+                paused: !s.saved.enabled,
+                publication: if s.saved.enabled {
+                    s.running.as_ref().map(|r| r.snapshot_reader().latest())
+                } else {
+                    None
+                },
+            })
+            .collect()
+    }
+
     pub fn list(&self) -> serde_json::Value {
         let sources:Vec<_>=self.sources.iter().map(|s|{
             let snapshot=s.running.as_ref().map(Running::snapshot);
@@ -368,6 +401,26 @@ mod tests {
     fn config(path: PathBuf) -> Config {
         serde_json::from_value(serde_json::json!({"name":"App","path":path,"from":"start"}))
             .unwrap()
+    }
+    #[test]
+    fn session_never_owns_or_reopens_the_launch_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("main.log");
+        let alias = dir.path().join("alias.log");
+        fs::write(&path, "").unwrap();
+        fs::hard_link(&path, &alias).unwrap();
+        let mut m = Manager::session(Some(path.clone())).unwrap();
+        assert_eq!(m.list()["persistent"], false);
+        assert!(m.add(config(alias.clone())).is_err());
+        let peer = dir.path().join("other.log");
+        let id = m.add(config(peer.clone())).unwrap();
+        assert!(m.edit(id, config(path.clone())).is_err());
+        m.action(id, "pause").unwrap();
+        fs::hard_link(&path, &peer).unwrap();
+        assert!(m.action(id, "resume").is_err());
+        assert_eq!(m.list()["sources"][0]["state"], "paused");
+        m.action(id, "remove").unwrap();
+        assert!(m.monitor_inputs().is_empty());
     }
     #[test]
     fn registry_preserves_settings_pause_and_source_identity_without_file_mutation() {

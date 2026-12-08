@@ -26,7 +26,7 @@ async function setup(t, mock = false) {
       close() { this.closed = true; }
     };
   });
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   if (mock) await page.waitForFunction(() => window.streams.length > 0);
   return { server, page };
 }
@@ -129,7 +129,7 @@ test('real SSE freezes only display, resumes by keyboard and retains final state
     await page.keyboard.press('Tab');
     visited.push(await page.evaluate(()=>document.activeElement.getAttribute('href')||document.activeElement.id));
   }
-  assert.ok(visited.includes('/logs')&&visited.includes('/activity'),'workspace links are keyboard reachable');
+  assert.ok(visited.includes('/')&&visited.includes('/monitor'),'monitor links are keyboard reachable');
   assert.equal(await page.locator('#freeze').evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.getElementById('freeze').getAttribute('aria-pressed') === 'true');
@@ -188,7 +188,7 @@ test('four streams have a clear capacity state, no automatic retries and manual 
   const fifth = await page.context().newPage();
   let eventRequests = 0;
   fifth.on('request', r => { if (r.url().endsWith('/api/events')) eventRequests++; });
-  await fifth.goto(server.url);
+  await fifth.goto(server.url + 'logs');
   await fifth.waitForFunction(() => document.getElementById('connection').textContent.startsWith('Stream capacity'));
   assert.equal(await fifth.locator('#total-records').textContent(), '0');
   await fifth.waitForTimeout(1500);

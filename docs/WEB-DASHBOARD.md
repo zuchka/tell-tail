@@ -1,14 +1,12 @@
-# Embedded metrics dashboard
+# Browser monitor and log diagnostics
 
-Implemented October 20, 2026. The dashboard uses the production
-[frame contract](WEB-FRAMES.md) and [loopback server](WEB-SERVER.md).
-
-Parsing coverage, severity histories and their 30-second comparison, activity
-ages, and the built-in demo require **0.3.0 or later**. Read [Understanding a live log stream](MONITORING.md) for formulas,
-examples, time scopes, and limitations, or start with the [demo walkthrough](DEMO.md).
+Follow a file in [Watch](#live-monitor). Select an error to inspect it, then
+expand **Measurements and parsing**. Choose **Back** and **Go live** to
+catch up.
 
 ```sh
-tell-tail app.log --from start --output web --open
+tell-tail app.log --open
+tell-tail --demo --output web --open
 tell-tail desktop --open  # System logs on macOS or systemd Linux (0.6.0 or later)
 my-app 2>&1 | tell-tail --output web
 ```
@@ -16,12 +14,185 @@ my-app 2>&1 | tell-tail --output web
 The printed `http://127.0.0.1:<port>/` URL works in a browser without Node, an
 internet connection, or a frontend server. `--web-port 8765` selects a fixed port;
 the default lets the OS choose. Normal stdin EOF retains final metrics until
-Ctrl+C. Browser closure never stops ingestion. Only a bounded set of recent
-error/fatal previews is retained; this is not a persistent log archive.
+Ctrl+C. Browser closure never stops ingestion. File and stdin sessions keep a bounded set of recent error and fatal previews in memory.
 The [Apple unified source](APPLE-UNIFIED.md) starts and owns native live capture;
 it does not need piped stdin or `jq`.
 
-## Display
+## Live monitor
+
+In a source build, the printed address opens Watch directly for files,
+stdin, the log demo, system logs, AI and MCP. The same view is at `/monitor`.
+An explicitly opened trace replay keeps its recorded timeline. Visit
+[entry points and source boundaries](WORKSPACES.md) for saved links and scopes.
+
+One source fills the page. With two or more, the source list occupies 38%
+of the width above 760 px and stacks above the selected source at smaller
+widths. Select a row or use ↑/↓ to move focus while collection continues.
+For one file, ↑/↓ moves among the three visible previews.
+
+- **Watch** shows 30 two-second intervals, oldest first. Blank space means
+  missing coverage. A short dash means an observed interval with no input.
+  The headline uses the last completed second. The average uses covered
+  seconds only. A short pipe can end before a full second elapses. In that
+  case the session total and retained previews still appear.
+- **Inspect** pins the displayed snapshot. Choose an observation or select
+  a mark for its exact interval. Use Tab to reach the strip, ←/→ to move and
+  Enter to inspect. An exclamation point means at least one failure. If the
+  relevant preview has expired the monitor says so. Use **Prev** and **Next**
+  to review retained evidence. For a file or pipe, **Measurements and parsing**
+  shows recognition over the configured window, session counts, parse failures
+  and backlog at the frozen moment. Other inputs have **Source details**.
+- **Back** or Esc restores Watch at the same frozen position. **Go live** or
+  Space resumes. **Freeze** pauses display updates while collection and
+  alerts continue. Connection and source changes remain visible.
+- **Sources** shows current reader states even when Watch is frozen.
+  Choose **Add log file** and enter an absolute local path. Standalone
+  additions last until this process exits. You can pause, resume, edit and
+  remove these followers. The launch command owns the original input.
+  A managed collector discloses when its registry saves changes across
+  restarts. [File options and privacy](LOG-SOURCES.md)
+
+In a mixed view, log bars show mean records/s, tool bars count received
+results and MCP bars count events. A completed tool call can show a failing
+process exit. A plus sign identifies matched recovery evidence. An `o` marks
+a different run. Select the mark to inspect the observations behind it.
+
+### Inspect a tool or server
+
+Select a tool result to see what the host reported, whether execution
+succeeded, whether the tool reported an error and any known nonzero process
+exit. Unknown means the evidence is missing. A reported duration and the
+time between receipts can differ. Select a server failure to see its reason
+and check for a later Ready from the same client, server and run. Inspect
+shows the matching record IDs and explains which other runs it excluded.
+
+**Nearby events** compares previews from the frozen snapshot. It opens on
+tool and server rows. Expand it on a file when the monitor also has tool or
+server evidence.
+
+- Select a strip mark for **Selected 2s**, or a preview for **Within 5s**
+  on either side of its receipt. **All retained previews** includes evidence
+  outside the minute when available.
+- Start with **This source**. **Same execution** requires a known execution
+  on that source. **All sources** compares receipt times across inputs.
+  Events arriving together can have unrelated causes.
+- **Failures only** keeps errors and reported failures. The selected event
+  stays pinned above the list. Expand any of the latest 20 matches in place.
+  The counts cover available previews. Check the coverage warning before
+  interpreting an empty list.
+
+On an AI collector, **Full record at this snapshot** opens the selected
+revision. **Source details** offers a live search of all tool calls or MCP
+diagnostics. **Failures only** also reveals **Grouped problems**. These
+links open in new tabs so the original selection stays frozen.
+
+### Follow a count and save the evidence
+
+On an AI collector, select a call or server event in Watch and expand
+**Reliability and export**. The group starts with this tool or server.
+Choose an execution, server run or transport to change the group. Counts
+come from the frozen collector revision, including records beyond the
+20 previews. A file, desktop aggregate or MCP-only session has no such
+activity store.
+
+- **Frozen 60s** ends at the snapshot. Select a strip mark to also offer
+  **Selected 2s**. Reliability uses the call’s first receipt. The strip
+  counts arriving results, so a long call can start outside the selected
+  interval. **All retained** includes older records from the same intake.
+- Select a count, either side of a ratio, or a percentile. Open a record
+  to see its evidence. **Previous evidence** retraces the drill and
+  **Return to counts** restores focus. **Highlights and records** shows
+  failures, gaps, slow calls and recovery witnesses for the group.
+- **Preview incident export** shows the size, time bounds and privacy
+  details. Open the record count to review the complete group. The file
+  preserves the denominators and witnesses, even when you were looking
+  at one failure. Changing the group, time range or selected observation
+  clears the preview. **Save selected incident** downloads a local file.
+  [Reopen it offline](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident).
+
+Opening **Nearby events** closes reliability review. **Back** returns
+to frozen Watch. Only **Go live** or Space catches up with intake.
+
+### Change the time window
+
+On an AI collector, open **Last 60s** in the header. The two archive
+choices read local records across all workspaces, even when Watch has
+no selected source. Opening either leaves capture settings unchanged.
+
+- **Saved history** shows committed tool results and MCP events. Choose
+  **Tools** or **MCP servers** to start. Read the capture setting, retention
+  limits and snapshot number above the [group list](guides/screens/saved-groups.png).
+- **Unmatched imports** keeps ambiguous imports separate from the saved
+  totals. An [observation without a call identity](guides/screens/unmatched.png)
+  can also lack a timestamp. Select either count to check its record.
+
+The archive starts at **All retained**. **Last hour** uses the hour ending
+when you opened or refreshed the snapshot. **Source time** lists undated
+records separately. Their evidence travels with an export. **First receipt**
+places records by the collector’s clock. Archive totals have no live strip.
+
+Changing the grouping, interval or clock keeps the same saved revision.
+Select a count to inspect its members or preview an incident as above.
+**Source and workspace filters** opens the same snapshot in the full
+reader, where you can bookmark a selection. **Refresh** reads the latest
+committed evidence. If retention or a purge expires a snapshot, its
+records and download disappear.
+
+**Back**, Esc or **Last 60s** restores the frozen minute and any open
+investigation. **Go live** returns to current intake. To start or stop
+saving, see [Saved reliability history](DESKTOP-ACTIVITY.md#saved-reliability-history).
+
+### Find activity
+
+On an AI collector, choose **Find activity** below Watch or press `/`.
+The minute freezes while collection continues. Search across this collector
+even if the selected file has disappeared or Watch has no tool previews.
+
+1. Choose **Connections** and search for `transport closed`. The search
+   covers the entire selection, including results beyond the first page.
+   **Diagnostics** includes the hidden matching records in the count.
+2. Select a result. In a wide browser, ↑/↓ in the results moves the
+   selection beside the evidence. At 760 px or less, **Results** returns
+   from the event to the same row. **Older** and **Newer** page through
+   matches in ingestion order.
+3. Compare **Received** with **Source time**. The 30 marks cover the same
+   completed minute as Watch, using result receipt for a finished call when
+   available. The strip counts matching records across every page. A blank
+   interval lacks full coverage. A dash means zero observed matches.
+4. Follow a nearby match to compare up to two other events in that category
+   within five seconds of the receipt. **Previous** retraces the step.
+   An app-wide close cannot establish whether a particular chat failed.
+5. Choose **All retained** to search earlier records in this collector’s
+   memory. The original clock stays fixed. The minute strip disappears
+   and older receipts are labeled. For committed data, return to the
+   [time selector](#change-the-time-window).
+
+**Back** restores the same frozen Watch or Inspect position. Esc follows
+the displayed return action. Choose **Go live** to catch up. If the
+collector restarts or drops the selected revision, Find clears the results
+and explains why. A search never enables capture or reads file bodies.
+
+### Open the full readers
+
+In **Measurements and parsing**, **Live charts and exact totals** opens
+[log diagnostics](#log-diagnostics) in a new tab for the selected file.
+The charts can advance independently. Close the tab to see the same frozen
+error. **Open live monitor** in the chart tab opens Watch on that file.
+
+On a collector, open **Sources** for desktop log counts and trace setup.
+On an AI collector, choose **Find activity → Full timeline (live, new tab)**.
+It starts a separate live view at `/activity` with its own filters. If the
+collector cannot pin searches, Watch keeps the **Activity timeline** link.
+Even without a selected source, the timeline has **Problems**.
+**Tools & MCP** reaches both **Reliability** and
+**MCP diagnostics**. On an MCP-only
+collector, **MCP diagnostics** opens the timeline directly from Watch.
+The [Codex panel](PLUGIN-TRACING.md)
+stays in the current chat until you switch to **All desktop activity**.
+
+## Log diagnostics
+
+The details below describe the chart viewer at `/logs` and its own controls.
 
 - Source, input state, elapsed time, and exact session entry/byte totals.
 - Last complete record and last error/fatal ages, measured at the displayed
@@ -114,7 +285,10 @@ normal EOF retrieves the server's retained final frame.
 
 ## Browser opening
 
-`--open` requires `--output web`. It passes only the bound dashboard URL as one
+With a file in a source build, `--open` selects web output automatically.
+For a pipe, the built-in log demo or a file on 0.6.0, use `--output web --open`.
+Use `--output web` alone to print the address without opening a tab.
+The [loopback server](WEB-SERVER.md) passes only the bound dashboard URL as one
 argument to `open` on macOS or `xdg-open` on Linux, without a shell, after the
 listener and initial frame are ready. Standard input/output/error are redirected
 to null, and the opener gets its own process group. Spawn/exit failures produce a

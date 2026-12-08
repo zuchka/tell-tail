@@ -1,0 +1,33 @@
+These images use synthetic inputs. They show the source build. The public
+release keeps its own examples in the website repository.
+
+The 48 × 14 and 80 × 24 images came from real PTY sessions. For one file,
+feed api.log with the checkout timeouts from tests/fixtures/monitor/four.json.
+For the four-source case, use the two files and synthetic collector in
+scripts/check_attached_terminal.py. Capture the colored terminal cells in
+Watch and Inspect. Wall times differ between runs.
+
+The browser examples use the embedded monitor and diagnostics. From the root:
+
+  cargo build --locked
+  npm ci --prefix browser-tests
+  node browser-tests/capture-docs.mjs work/docs
+
+Review at full size before replacing images. The harness's sources.png is
+the diagnostics screen, saved here as collection.png. Keep sources.png for
+the small terminal. CAPTURE=watch regenerates eight monitor views, including
+the tool failure at 360 px and the matching MCP recovery at 1120 px. It
+also captures file-controls.png with two synthetic paths under /project
+and the file rows from the shared minute. No local project is read.
+CAPTURE=find records the synthetic demo-deploy failure in the wide results
+rail and a connection close from a throwaway desktop log at 360 px.
+CAPTURE=review opens the synthetic agent demo, follows a reported failure
+in its execution and previews the complete incident at 360 px.
+CAPTURE=history imports two fixtures into an isolated archive and stops
+capture. It shows the saved groups, a single unmatched record at 360 px
+and the full reader filtered to the example workspace.
+Only copy images used in a guide. The exact clock and demo rates may vary.
+
+Task links refer to filenames in the staged MkDocs site. The Ding builder
+copies these pages, resolves the pinned source revision in the install
+guide, and supplies the reference pages and downloadable replay.

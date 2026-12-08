@@ -3,7 +3,7 @@
 // Exercise the actual embedded dashboards, with throwaway sources and no desktop configuration.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, monitor, monitorDesktop, monitorMcp, openIncident, root } from './helpers.mjs';
@@ -35,13 +35,13 @@ async function capture(server, route, visit, width = 1120, height = 940) {
     assert.doesNotMatch(await page.locator('body').innerText(), /PRIVATE_|\/Users\/|x-tell-tail-probe-key/);
     const options = { path: join(output, name + '.png'), animations: 'disabled' };
     if (maxHeight) {
-      const box = selector ? await area.boundingBox() : { x: 0, y: 0, width, height };
+      const box = selector ? await area.boundingBox() : { x: 0, y: 0, ...page.viewportSize() };
       await page.screenshot({ ...options, clip: { ...box, height: Math.min(maxHeight, box.height) } });
     } else await area.screenshot(options);
     console.log(name);
   };
   try {
-    await page.goto(server.url + route);
+    if (route !== null) await page.goto(server.url + route);
     await visit(page, shot, server.url);
   } finally {
     await page.close();
@@ -49,18 +49,124 @@ async function capture(server, route, visit, width = 1120, height = 940) {
   }
 }
 
-async function activity() {
+// Use the same minute as the terminal layout tests so every caption can
+// refer to the same receipts, independent of machine speed and wall time.
+async function watch() {
+  const frame = JSON.parse(await fixture('monitor/browser.json'));
+  for (const size of [1, 4]) {
+    const server = size === 1 ? await monitor() : await monitorDesktop(['--demo']);
+    await capture(server, null, async (p, shot, url) => {
+      let seq = 0, rows = frame.rows.slice(0, size);
+      // Four-source fixture from monitor::fixture::batch, including its
+      // independent activity revision. The file-only example has no store.
+      const activity = size === 4 ? {as_of:'12', since_ms:frame.at_ms - 60000, partial:false, tool_status:'receiving'} : undefined;
+      await p.route('**/api/monitor/browser', r => r.fulfill({
+        json: { ...frame, activity, rows, sequence: String(++seq) },
+      }));
+      await p.goto(url);
+      await p.locator('#name').getByText('api.log').waitFor();
+      assert.equal(await p.locator('.source').count(), size === 1 ? 0 : size);
+      // Include the complete source controls even when the evidence changes height.
+      const monitorShot = async (name, suffix = size) => {
+        await p.evaluate(() => window.scrollTo(0, 0));
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const bottom = await p.getByRole('navigation', { name: 'Monitor options' })
+          .evaluate(nav => Math.ceil(nav.getBoundingClientRect().bottom));
+        assert.ok(bottom > 0 && bottom <= p.viewportSize().height);
+        await shot(name + '-' + suffix, null, bottom);
+      };
+      await monitorShot('watch');
+      await p.locator('#inspect').click();
+      await p.locator('#preview').waitFor();
+      if (size === 1) await p.getByText('Measurements and parsing', {exact:true}).click();
+      await monitorShot('inspect');
+      await p.locator('#back').click();
+      await p.setViewportSize({ width: 360, height: 1100 });
+      await monitorShot('narrow');
+      if (size === 4) {
+        await p.locator('.source').filter({hasText:'Codex'}).click();
+        await p.locator('#strip .failure').click();
+        await p.getByLabel('Event sources').selectOption('all');
+        await p.locator('#facts').getByText('Exit 1').waitFor();
+        await p.locator('#nearby-events').getByText(/req-608/).first().waitFor();
+        await monitorShot('inspect', 'tool');
+        await p.locator('#back').click();
+        await p.setViewportSize({width:1120,height:1100});
+        await p.locator('.source').filter({hasText:'docs MCP'}).click();
+        await p.locator('#strip .failure').click();
+        await p.locator('#facts').getByText('Recovered after 18s').waitFor();
+        await monitorShot('inspect', 'server');
+      } else {
+        // Match standalone reader keys without publishing a developer's paths.
+        rows = frame.rows.slice(0, 2).map((row, i) => ({
+          ...row, key: i ? 'managed:1' : 'primary', context: ['/project/' + row.label, ...row.context.slice(1)],
+        }));
+        await p.route('**/api/log-sources', r => r.fulfill({json:{
+          persistent:false, limit:16, sources:[{id:1, enabled:true, state:'following',
+            config:{name:rows[1].label, path:rows[1].context[0]}}],
+        }}));
+        await p.setViewportSize({width:960,height:800});
+        await p.locator('#freeze').click();
+        await p.locator('#rail').getByText('worker.log').waitFor();
+        await p.getByRole('button', {name:'Sources',exact:true}).click();
+        await p.getByRole('button', {name:'Pause source'}).waitFor();
+        await shot('file-controls', '.log-source-dialog');
+      }
+    });
+  }
+}
+
+async function find() {
+  async function captureFind(p, shot, name) {
+    await p.locator('#find-detail dl').waitFor();
+    await p.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+    const bottom = await p.locator('nav').evaluate(nav => Math.ceil(nav.getBoundingClientRect().bottom));
+    assert.ok(bottom <= p.viewportSize().height);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(name, null, bottom);
+  }
   await capture(await monitorDesktop(['--demo']), '', async (p, shot) => {
+    await p.locator('#summary').getByText(/4 results/).waitFor();
+    await p.locator('#find-open').click();
+    await p.locator('.find-hit').filter({hasText:'demo-deploy'}).click();
+    await p.locator('#find-detail').getByText('194 ms · source reported').waitFor();
+    await captureFind(p, shot, 'failed-call');
+  }, 1024, 1200);
+
+  const dir = join(home, 'find'), file = join(dir, 'desktop.log');
+  await mkdir(dir);
+  await writeFile(file, '');
+  await capture(await monitorDesktop(['--source','codex-desktop','--log-dir',dir]), '', async (p, shot) => {
+    await p.locator('#find-open').waitFor();
+    const lines = (await fixture('desktop-activity.log')).split('\n').slice(0,3);
+    await appendFile(file, lines.map((line, i) =>
+      line.replace(/^\S+/, new Date(Date.now() - 1200 + i * 500).toISOString())).join('\n') + '\n');
+    // Wait for Watch itself to publish the completed receipt interval.
+    await p.waitForResponse(async response => {
+      if (!response.url().endsWith('/api/monitor/browser')) return false;
+      const frame = await response.json();
+      const {items, as_of} = await (await fetch(new URL('/api/activity/items', response.url()))).json();
+      return items.length === 3 && frame.activity.as_of === as_of
+        && Math.floor(frame.at_ms / 1000) * 1000 > items[0].received_ms;
+    });
+    await p.locator('#find-open').click();
+    await p.locator('#find-category').selectOption('connections');
+    await p.locator('.find-hit').filter({hasText:'transport closed'}).click();
+    await p.locator('.find-nearby').waitFor();
+    await captureFind(p, shot, 'search');
+  }, 360, 1100);
+}
+
+async function activity() {
+  await capture(await monitorDesktop(['--demo']), 'activity', async (p, shot) => {
     const failed = p.locator('.event-row').filter({ hasText: 'demo-deploy' }).first();
     await failed.waitFor();
     await shot('activity', null, 527);
     await p.locator('#pause').click();
     await p.locator('#search').fill('demo-deploy');
     await p.waitForFunction(() => document.querySelectorAll('.event-row').length === 1);
-    await shot('search', 'main', 343);
     await failed.click();
     await p.locator('#detail-title').filter({ hasText: 'demo-deploy' }).waitFor();
-    await shot('failed-call', '#inspector', 625);
     await p.keyboard.press('Escape');
     await p.locator('[data-view="sources"]').click();
     await p.getByText(/Local call inspection is off/).first().waitFor();
@@ -96,7 +202,7 @@ async function inspection() {
   await writeFile(join(home, 'archived_sessions', 'rollout-test-' + chat + '.jsonl'), records.map(r => JSON.stringify(r)).join('\n'));
   const server = await monitorDesktop([...desktop, '--trace-port', '0', '--trace-token-file', key,
     '--trace-config-out', config, '--inspect-chat-index', index]);
-  await capture(server, '', async (p, shot) => {
+  await capture(server, 'activity', async (p, shot) => {
     const endpoint = (await readFile(config, 'utf8')).match(/endpoint = "([^"]+)"/)[1];
     const make = fields => Buffer.concat(Object.entries({ 'event.name': 'codex.tool_result', 'conversation.id': chat,
       tool_namespace: 'functions', success: 'true', ...fields }).map(([k, v]) => attr(k, v)));
@@ -129,7 +235,7 @@ async function inspection() {
 }
 
 async function mcp() {
-  await capture(await monitorMcp(['--demo']), '', async (p, shot) => {
+  await capture(await monitorMcp(['--demo']), 'mcp', async (p, shot) => {
     await p.locator('#timeline tr').first().waitFor();
     await shot('mcp-timeline', null, 731);
     await p.locator('#issues-tab').click();
@@ -144,6 +250,23 @@ async function mcp() {
     await p.locator('td > a[data-metric=recovered]').click();
     await p.getByRole('link', { name: /^Ready record/ }).waitFor();
     await shot('recovery', '#results');
+  });
+}
+
+async function review() {
+  await capture(await monitorDesktop(['--demo']), '', async (p, shot) => {
+    await p.locator('#notes button').filter({hasText:'status'}).click();
+    await p.locator('#reliability > summary').click();
+    await p.getByLabel('Reliability group').selectOption('execution');
+    await p.locator('[data-metric=reported_failure]').click();
+    await p.locator('#members tbody').getByText('status',{exact:true}).waitFor();
+    await p.getByText(/Export covers all 4 records/).waitFor();
+    await shot('inspect-count', '#reliability');
+    await p.setViewportSize({width:360,height:900});
+    await p.getByRole('button',{name:'Preview incident export'}).click();
+    await p.getByRole('button',{name:'Save selected incident'}).waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot('inspect-export','.save-incident');
   });
 }
 
@@ -176,14 +299,36 @@ async function investigations() {
 }
 
 async function history() {
+  const env = {...process.env, TELL_TAIL_HISTORY_DIR:join(home,'saved-examples')};
+  const run = (...args) => execFileSync(resolve(root, process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'), args, {env,encoding:'utf8'});
   const file = join(home, 'rollout.jsonl');
   await writeFile(file, await fixture('codex-rollout/exec-0.171.jsonl'));
-  cli('history', 'enable', '--days', '7', '--mib', '100');
-  const project = JSON.parse(cli('history', 'workspace', '--path', '/PRIVATE/worktree', '--alias', 'backend')).id;
+  run('history', 'enable', '--days', '7', '--mib', '100');
+  const project = JSON.parse(run('history', 'workspace', '--path', '/PRIVATE/worktree', '--alias', 'backend')).id;
   const args = ['history', 'import', '--format', 'codex-rollout', '--file', file];
-  cli(...args, '--dry-run');
-  cli(...args, '--apply');
-  await capture(await monitorDesktop(desktop), all + '&dataset=saved&client=codex_cli&project=' + project, async (p, shot) => {
+  run(...args, '--dry-run');
+  run(...args, '--apply');
+  run('history','import','--file',join(root,'tests/fixtures/tool-trace/reliability.ndjson'),'--apply');
+  run('history','disable');
+  await capture(await monitorDesktop(desktop,env), '', async (p, shot, url) => {
+    const time = p.getByLabel('Time window',{exact:true});
+    async function savedShot(name) {
+      await p.getByText(/Capture disabled · 7 days · 100 MiB/).waitFor();
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const bottom = await p.locator('#history-panel').evaluate(el => Math.ceil(el.getBoundingClientRect().bottom));
+      assert.ok(bottom <= p.viewportSize().height);
+      await shot(name,null,bottom);
+    }
+    await time.selectOption('saved');
+    await p.locator('.archive-rail button').filter({hasText:'docs.search'}).click();
+    await p.locator('.archive-focus [data-metric=calls]').getByText('4',{exact:true}).waitFor();
+    await savedShot('saved-groups');
+    await p.setViewportSize({width:360,height:940});
+    await time.selectOption('unmatched');
+    await p.getByRole('button',{name:'Uncorrelated observations, 1'}).waitFor();
+    await savedShot('unmatched');
+    await p.setViewportSize({width:1120,height:940});
+    await p.goto(url + all + '&dataset=saved&client=codex_cli&project=' + project);
     await p.locator('td > a[data-metric=calls]').waitFor();
     await shot('history', 'main', 678);
     await p.locator('td > a[data-metric=calls]').click();
@@ -194,7 +339,7 @@ async function history() {
 }
 
 async function stream() {
-  await capture(await monitor(['--demo', '--window', '5']), '', async (p, shot) => {
+  await capture(await monitor(['--demo', '--window', '5']), 'logs', async (p, shot) => {
     await p.getByText(/demo \(synthetic/).first().waitFor();
     await p.waitForTimeout(3300);
     await shot('log-source', '.source-panel');
@@ -217,7 +362,7 @@ async function stream() {
 }
 
 try {
-  const tasks = { activity, inspection, investigations, history, mcp, stream };
+  const tasks = { watch, find, review, activity, inspection, investigations, history, mcp, stream };
   const selected = process.env.CAPTURE?.split(',') || Object.keys(tasks);
   const results = await Promise.allSettled(selected.map(name => tasks[name]()));
   for (const result of results) if (result.status === 'rejected') { console.error(result.reason); process.exitCode = 1; }

@@ -38,6 +38,7 @@ const PARAMS: &[&str] = &[
     "cursor",
     "dataset",
     "floor",
+    "anchor",
 ];
 type Params = BTreeMap<String, String>;
 
@@ -87,11 +88,12 @@ fn witness(
 fn summary_row(
     d: &Dimensions,
     g: &Cohort,
-    by: &str,
+    f: &Filter,
     links: &Links,
     index: &BTreeMap<u64, &Item>,
 ) -> Value {
-    let m = Metrics::new(is_mcp(by), &g.selected);
+    let by = f.by;
+    let m = Metrics::ordered(is_mcp(by), &g.selected, f.ready_order);
     let href = links.evidence(g.id);
     let mut cells: BTreeMap<_, _> = m
         .members
@@ -188,7 +190,7 @@ fn evidence(
         .get("metric")
         .ok_or("Missing reliability metric")?
         .as_str();
-    let m = Metrics::new(is_mcp(f.by), &g.selected);
+    let m = Metrics::ordered(is_mcp(f.by), &g.selected, f.ready_order);
     let mut metadata = json!({"dimensions":dims,"metric":metric,"group":id.to_string()});
     if params.contains_key("issue") != (metric == "group_members") {
         return Err("Unexpected failure group filter");
@@ -363,6 +365,11 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
     let drill = mode == Mode::Evidence;
     let cursor = p.remove("cursor");
     let pinned = p.contains_key("epoch") && p.contains_key("as_of");
+    if p.contains_key("anchor")
+        && (mode != Mode::Summary || !pinned || cursor.is_some() || p.contains_key("dataset"))
+    {
+        return Err("Expected a pinned live summary for the selected record");
+    }
     if p.contains_key("epoch") != p.contains_key("as_of")
         || ((cursor.is_some() || mode != Mode::Summary) && !pinned)
     {
@@ -462,7 +469,7 @@ fn result(app: &App, mut p: Params, mode: Mode) -> Result<Response, &'static str
     if mode == Mode::Projects {
         return Ok(json(&project_page(cursor.as_deref())?, 16 * 1024));
     }
-    let catalog = (mode == Mode::Summary)
+    let catalog = (mode == Mode::Summary && !p.contains_key("anchor"))
         .then(|| project_page(None))
         .transpose()?;
     let frame = FrozenPage {
@@ -512,12 +519,20 @@ impl FrozenPage<'_> {
             at,
             coverage,
         } = self;
-        let groups = cohorts(f, items);
+        let mut groups = cohorts(f, items);
         let mut href = format!(
             "{BASE}{}?{}",
             if drill { "/evidence" } else { "" },
             links.base
         );
+        // Inspect knows an observation ID, not the group's smallest ID.
+        // Resolve it against the complete pinned cohort before pagination.
+        // Evidence and export links then use the normal canonical group.
+        if p.contains_key("anchor") {
+            let anchor = integer(p, "anchor")?;
+            groups.retain(|_, g| g.selected.iter().any(|i| i.id == anchor));
+            href.push_str(&format!("&anchor={anchor}"));
+        }
         if drill {
             // Only validated identifiers and fixed metric names enter a returned URL.
             let metric = p.get("metric").ok_or("Missing reliability metric")?;
@@ -535,7 +550,13 @@ impl FrozenPage<'_> {
             (
                 groups.len(),
                 page(groups.iter(), offset, |(d, g)| {
-                    summary_row(d, g, f.by, links, &index)
+                    let mut row = summary_row(d, g, f, links, &index);
+                    if p.contains_key("anchor") || p.contains_key("dataset") {
+                        row["preview_href"] =
+                            format!("{BASE}/preview?{}&group={}", links.base, g.id).into();
+                        row["record_count"] = g.record_ids().len().into();
+                    }
+                    row
                 }),
                 Value::Null,
             )

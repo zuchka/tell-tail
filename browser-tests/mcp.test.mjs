@@ -19,7 +19,7 @@ test('MCP dashboard shows safe evidence, freezes, searches, resumes and fits sma
   const errors = [], external = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => { if (!r.url().startsWith(server.url)) external.push(r.url()); });
-  await page.goto(server.url);
+  await page.goto(server.url+'mcp');
   await page.waitForFunction(() => document.querySelectorAll('#timeline tr').length === 1);
   assert.match(await page.locator('#issues').textContent(), /OAuth reauthentication/);
   assert.match(await page.locator('#timeline').textContent(), /Imported history/);
@@ -67,7 +67,7 @@ test('many failure groups keep the timeline visible and support keyboard inspect
   t.after(() => server.close());
   const browser = await chromium.launch(); t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await page.goto(server.url);
+  await page.goto(server.url+'mcp');
   await page.waitForFunction(() => document.querySelectorAll('#timeline tr').length === 80);
   assert.equal(await page.locator('#issues-view').isVisible(), false);
   const before = await page.locator('#timeline tr').first().boundingBox();

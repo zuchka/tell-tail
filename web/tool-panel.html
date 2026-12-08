@@ -3,31 +3,62 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tell-Tail · Tool activity</title>
+<style>/* workspace */</style>
+<style>/* monitor */</style>
 <style>
-:root { color-scheme:light dark; font:14px/1.45 system-ui,sans-serif; color:CanvasText; background:Canvas }
-* { box-sizing:border-box }
-body { margin:0 auto; max-width:56rem; padding:18px }
-header { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-h1 { font-size:19px; letter-spacing:-.03em; margin:0; flex:auto }
-#status { display:flex; align-items:center; gap:6px; font-size:12px }
-#status::before { content:""; width:7px; height:7px; border-radius:50%; background:GrayText }
-#status[data-state="receiving"]::before { background:light-dark(#127450,#70d8ab) }
-.scope { display:inline-flex; align-items:center; gap:6px; margin-top:12px; cursor:pointer }
-.scope input { accent-color:light-dark(#127450,#70d8ab) }
-#message { color:GrayText; margin:5px 0 16px }
-table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums }
-th,td { padding:9px 2px; border-bottom:1px solid color-mix(in srgb, CanvasText 15%, transparent); text-align:left; vertical-align:top }
-th { font-weight:500; color:GrayText }
-td:first-child { width:56%; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,monospace }
-time { display:block; color:GrayText; font:11px/1.5 system-ui,sans-serif }
-th:last-child, td:last-child { text-align:right; white-space:nowrap }
-td[data-failed="true"] { color:light-dark(#983b20,#ffaf92) }
+body { max-width: 56rem; margin: auto }
+.top { flex-wrap: wrap; gap: 8px }
+.brand svg { width: 28px; height: 28px; padding: 4px; background: var(--graphite); border-radius: 6px }
+#status { margin-left: auto; color: var(--info) }
+#message, .scope { font-size: 13px; color: var(--tt-muted) }
+.scope { display: flex; align-items: center; gap: 6px; padding: 12px; cursor: pointer; border-top: 1px solid var(--tt-border) }
+.scope input { accent-color: var(--good) }
+#message { padding: 10px 12px }
+#focus { padding: 12px }
+#strip { height: 46px }
+#summary { margin-bottom: 12px }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px; font-size: 12px }
+th, td { padding: 8px 2px; border-bottom: 1px solid var(--tt-border); text-align: left; vertical-align: top; overflow-wrap: anywhere }
+th, time { font-weight: 500; color: var(--tt-muted) }
+time { display: block; font-size: 11px }
+th:first-child { width: 44% }
+td:first-child { font-family: var(--mono) }
+th:last-child, td:last-child { width: 24%; text-align: right }
+td button { color: var(--info); font: inherit; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; min-height: 28px }
+#detail .identity { flex-wrap: wrap }
+#position { white-space: nowrap }
+#detail { margin-top: 10px }
 </style>
-<header><h1>Tool activity</h1><span id="status" role="status">Connecting</span></header>
-<label class="scope"><input id="desktop" type="checkbox" role="switch" autocomplete="off">All desktop activity</label>
+<header class="top">
+  <div class="brand"><!-- mark -->tell-tail</div>
+  <span id="status" role="status">Connecting</span>
+  <button id="freeze" aria-pressed="false" hidden>Freeze</button>
+</header>
 <p id="message">Recent tool results from this chat.</p>
-<table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
+<main id="focus" hidden>
+  <div class="identity"><h1>Tool calls</h1><span id="age"></span><button id="inspect" class="primary">Inspect</button></div>
+  <div class="measure">
+    <div><span id="record-rate"></span> <span id="unit">calls / 60s</span></div>
+    <span id="finding"></span>
+  </div>
+  <div class="plot">
+    <div id="strip" class="strip" aria-label="Retained calls by first receipt"></div>
+    <div class="axis"><span>−60s</span><span>2s each</span><span id="edge">Now</span></div>
+  </div>
+  <p id="summary">First receipt · Up to 30 calls. Gaps may reflect missing evidence.</p>
+  <section id="detail" hidden aria-label="Inspect call">
+    <div class="identity">
+      <button id="back">← Back</button>
+      <div id="steps"><button id="prev">Prev</button><span id="position"></span><button id="next">Next</button></div>
+    </div>
+    <p id="preview"></p><p id="facts"></p>
+  </section>
+  <table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
+</main>
+<label class="scope"><input id="desktop" type="checkbox" role="switch" autocomplete="off">All desktop activity</label>
 <script type="module">
+/* time strip */
+const $ = id => document.getElementById(id);
 const status = document.querySelector('#status');
 const message = document.querySelector('#message');
 const table = document.querySelector('table');
@@ -45,34 +76,164 @@ const states = {
   upgrade_required: ['Upgrade needed', 'Ask Tell-Tail to upgrade the local collector for chat filtering.'],
   unavailable: ['Unavailable', 'The collector could not return recent calls. Retrying…'],
 };
+const labels = {completed:'Host completed',failed:'Failed',denied:'Denied',incomplete:'Incomplete',cancelled:'Cancelled',running:'Running',conflict:'Conflict'};
+const failed = call => call.status === 'failed' || (call.status === 'completed' && call.execution_success === false);
+function outcome(call) {
+  if (call.status === 'completed' && call.execution_success != null)
+    return call.execution_success ? 'Execution succeeded' : 'Execution failed';
+  return labels[call.status] ?? 'Unknown';
+}
+function snapshot(calls) {
+  const end = Math.floor(Date.now() / 1000) * 1000;
+  const bins = Array.from({length:30}, () => []);
+  for (const call of calls) {
+    const index = Math.floor((call.received_ms - end + 60000) / 2000);
+    bins[index]?.push(call);
+  }
+  return {calls, bins, end};
+}
+let latest, shown, inspection, trigger;
+let frozen = false;
+function freeze(value) {
+  frozen = value;
+  $('freeze').textContent = value ? 'Go live' : 'Freeze';
+  $('freeze').setAttribute('aria-pressed', String(value));
+  $('edge').textContent = value ? 'Frozen · ' + new Date(shown.end).toLocaleTimeString() : 'Now';
+}
+function inspect(bucket, index = 0) {
+  trigger = document.activeElement;
+  freeze(true);
+  const calls = bucket == null ? shown.calls : shown.bins[bucket];
+  inspection = {calls, index};
+  for (const [i, mark] of [...$('strip').children].entries()) {
+    mark.classList.toggle('chosen', i === bucket);
+  }
+  table.hidden = $('inspect').hidden = true;
+  $('detail').hidden = false;
+  showCall();
+  $('back').focus();
+}
+function showCall() {
+  const {calls, index} = inspection;
+  const call = calls[index];
+  $('position').textContent = calls.length ? `${index + 1} / ${calls.length}` : 'No calls';
+  $('prev').disabled = index <= 0;
+  $('next').disabled = index + 1 >= calls.length;
+  $('preview').textContent = call?.tool ?? 'No retained call in this interval.';
+  const receipt = call ? 'Received ' + new Date(call.received_ms).toLocaleString() : '';
+  const completion = call?.completed_ms == null ? '' : 'Completed ' + new Date(call.completed_ms).toLocaleString();
+  const duration = call?.duration_ms == null ? 'Duration unavailable' : call.duration_ms + ' ms';
+  $('facts').textContent = call ? [labels[call.status], call.status === 'completed' &&
+    (call.execution_success == null ? 'Execution verdict unavailable' : outcome(call)),
+    duration, receipt, completion].filter(Boolean).join(' · ') : '';
+}
+function step(delta) {
+  const index = inspection.index + delta;
+  if (!inspection.calls[index]) return;
+  inspection.index = index;
+  showCall();
+  if (document.activeElement.disabled) $(delta > 0 ? 'prev' : 'next').focus();
+}
+function closeDetail() {
+  inspection = null;
+  $('detail').hidden = true;
+  table.hidden = $('inspect').hidden = false;
+  $('strip').querySelector('.chosen')?.classList.remove('chosen');
+  for (const id of ['position','preview','facts']) $(id).textContent = '';
+  trigger?.focus({preventScroll:true});
+  trigger = null;
+}
+function toggleFreeze() {
+  if (!shown) return;
+  if (inspection) closeDetail();
+  freeze(!frozen);
+  if (!frozen) paint(latest);
+}
+$('freeze').onclick = toggleFreeze;
+$('inspect').onclick = () => inspect();
+$('back').onclick = closeDetail;
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+document.addEventListener('keydown', e => {
+  if (!shown || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target === desktop) return;
+  if (e.key === 'Escape' && inspection) closeDetail();
+  if (e.key === ' ' && e.target !== $('freeze')) {
+    e.preventDefault();
+    toggleFreeze();
+  }
+  if (inspection && !e.target.closest('#strip') && ['ArrowRight','ArrowLeft'].includes(e.key)) {
+    e.preventDefault();
+    step(e.key === 'ArrowRight' ? 1 : -1);
+  }
+});
+function resetView() {
+  trigger = null;
+  closeDetail();
+  freeze(false);
+  latest = shown = null;
+  $('freeze').hidden = true;
+  $('focus').hidden = table.hidden = true;
+  rows.replaceChildren();
+  $('strip').replaceChildren();
+  for (const id of ['age','record-rate','finding']) $(id).textContent = '';
+}
 function render(data) {
   if (!data || data.scope !== scope() || !Object.hasOwn(states, data.status) || !Array.isArray(data.calls)) throw new Error('Invalid feed');
   const [label, note] = states[data.status];
   status.dataset.state = data.status;
   status.textContent = label;
-  message.textContent = note ?? (data.calls.length ? description()
-    : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.'));
+  if (note) {
+    message.textContent = note;
+    return resetView();
+  }
+  latest = snapshot(data.calls.slice(0, 30));
+  if (!frozen) paint(latest);
+}
+function paint(frame) {
+  const {calls, bins, end} = frame;
+  message.textContent = calls.length ? description()
+    : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.');
+  const prior = shown?.calls[document.activeElement.dataset.index];
+  shown = frame;
+  $('freeze').hidden = !calls.length;
+  $('focus').hidden = !calls.length;
+  const recent = bins.flat();
+  const failures = recent.filter(failed).length;
+  $('record-rate').textContent = recent.length;
+  $('finding').textContent = failures ? `! ${failures} failed` : recent.length ? 'No reported failures' : 'No receipts in window';
+  $('finding').className = failures ? 'bad' : '';
+  const age = Math.floor((end - Math.max(...calls.map(c => c.received_ms))) / 1000);
+  $('age').textContent = calls.length ? `Last ${age < 60 ? Math.max(0, age) + 's' : Math.floor(age / 60) + 'm'} ago` : '';
+  drawStrip($('strip'), bins.map(bucket => ({
+    rate:bucket.length, empty:!bucket.length, glyph:bucket.some(failed) ? '!' : '',
+    value:bucket.length ? bucket.length + ' calls · ' + bucket.filter(failed).length + ' failed' : 'No retained calls',
+  })), i => inspect(i));
   const fragment = document.createDocumentFragment();
-  for (const call of data.calls) {
+  let restore;
+  for (const [index, call] of calls.entries()) {
     const row = document.createElement('tr');
     const name = row.insertCell();
-    name.textContent = call.tool;
+    const button = document.createElement('button');
+    button.textContent = call.tool;
+    button.dataset.index = index;
+    button.onclick = () => inspect(null, index);
+    if (call.tool === prior?.tool && call.received_ms === prior.received_ms) restore = button;
+    name.append(button);
     const time = document.createElement('time');
     const received = new Date(call.received_ms);
     time.textContent = received.toLocaleTimeString();
     time.dateTime = received.toISOString();
     time.title = 'Received ' + received.toLocaleString();
     name.append(time);
-    const outcome = row.insertCell();
-    const labels = {completed:'Completed',failed:'Failed',denied:'Denied',incomplete:'Incomplete',cancelled:'Cancelled',running:'Running',conflict:'Conflict'};
-    const success = call.status === 'completed' && call.execution_success === true;
-    outcome.textContent = success ? 'Succeeded' : (labels[call.status] ?? 'Unknown');
-    outcome.dataset.failed = String(['failed','denied'].includes(call.status));
+    const verdict = row.insertCell();
+    verdict.textContent = outcome(call);
+    if (failed(call)) verdict.className = 'bad';
     row.insertCell().textContent = call.duration_ms == null ? '—' : call.duration_ms + ' ms';
     fragment.append(row);
   }
   rows.replaceChildren(fragment);
-  table.hidden = !data.calls.length;
+  table.hidden = !calls.length;
+  if (prior) (restore ?? $('inspect')).focus({preventScroll:true});
 }
 
 // MCP Apps bridge. Only the parent sandbox can handshake or supply tool results.
@@ -100,6 +261,7 @@ let timer;
 let refreshing = false;
 let generation = 0;
 function disconnected() {
+  resetView();
   status.textContent = 'Disconnected';
   status.dataset.state = 'disconnected';
   message.textContent = 'Updates paused. Reconnecting to the desktop host…';
@@ -123,6 +285,7 @@ window.addEventListener('message', event => {
     updateTheme(msg.params);
   } else if (msg.method === 'ui/resource-teardown') {
     disposed = true;
+    resetView();
     clearTimeout(timer);
     send({id:msg.id, result:{}});
   }
@@ -162,8 +325,7 @@ async function refresh() {
 }
 desktop.addEventListener('change', () => {
   generation++;
-  rows.replaceChildren();
-  table.hidden = true;
+  resetView();
   status.textContent = 'Loading';
   status.dataset.state = 'loading';
   message.textContent = description();

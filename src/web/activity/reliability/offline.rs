@@ -1,7 +1,10 @@
 //! A single validated selection, with no collector or history handle.
 use super::{Filter, FrozenPage, Links, error_response, json};
 use crate::{
-    activity::model::Item,
+    activity::{
+        model::Item,
+        reliability::mcp::{ReadyOrder, servers},
+    },
     incident::{Bundle, Selection},
     web::trace::query,
 };
@@ -17,6 +20,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 struct Snapshot {
+    order: ReadyOrder,
     items: Vec<Item>,
     selection: Selection,
     coverage: Value,
@@ -30,14 +34,22 @@ fn fingerprint(bytes: &[u8]) -> String {
         .collect()
 }
 pub(in crate::web) fn routes(b: Bundle) -> Result<Router, &'static str> {
+    let order = b.ready_order();
     let fingerprint = fingerprint(&b.encode()?);
     let items = b.items()?;
     let mut coverage =
         serde_json::json!({"trace":b.coverage.trace,"last_gap_ms":b.coverage.last_gap_ms});
+    if order == ReadyOrder::LegacyAtOrAfter && super::is_mcp(&b.selection.by) {
+        let filter = Filter::from_incident(&b.selection, order);
+        if servers(items.iter().filter(|i| filter.in_range(i))).tied_ready {
+            coverage["legacy_tie"] = true.into();
+        }
+    }
     for flag in b.coverage.flags {
         coverage[flag] = true.into();
     }
     let s = Arc::new(Snapshot {
+        order,
         items,
         selection: b.selection,
         coverage,
@@ -67,7 +79,7 @@ async fn page(State(s): State<Arc<Snapshot>>, req: Request) -> Response {
     }
     let cursor = p.remove("cursor");
     let frame = FrozenPage {
-        f: &Filter::from_incident(&s.selection),
+        f: &Filter::from_incident(&s.selection, s.order),
         items: &s.items,
         links: Links {
             base: format!("bundle={}", s.fingerprint),

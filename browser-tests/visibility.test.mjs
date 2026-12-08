@@ -12,7 +12,7 @@ test('a native hidden tab releases its stream and resumes with the current snaps
   const context = desktop.browser.contexts()[0];
   const page = await context.newPage();
   await page.bringToFront();
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   server.child.stdin.write('INFO first\n');
   await page.waitForFunction(() => document.getElementById('total-records').textContent === '1');
   await page.locator('#freeze').click();
@@ -40,4 +40,33 @@ test('a native hidden tab releases its stream and resumes with the current snaps
   await page.bringToFront();
   await page.waitForFunction(() => document.getElementById('connection').textContent.startsWith('Complete'));
   assert.equal(await page.locator('#total-records').textContent(), '4');
+});
+
+test('a background monitor releases its poll and returns to a frozen receipt with a final frame waiting', { skip: process.env.RUN_HEADED_TESTS !== '1' }, async t => {
+  const server = await monitor();
+  t.after(() => server.close());
+  const desktop = await launchDesktop();
+  t.after(() => desktop.close());
+  const context = desktop.browser.contexts()[0];
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  let reads = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/monitor/browser')) reads++; });
+  await page.bringToFront();
+  await page.goto(server.url + 'monitor');
+  server.child.stdin.write('ERROR before hiding\n');
+  await page.locator('#notes button').first().click();
+  const away = await context.newPage();
+  await away.bringToFront();
+  await page.waitForFunction(() => document.hidden, null, {polling:100, timeout:8000});
+  const hidden = reads;
+  server.child.stdin.end('ERROR after hiding\n');
+  await delay(1000);
+  assert.equal(reads, hidden);
+  await page.bringToFront();
+  await page.locator('#connection').getByText(/Complete/).waitFor();
+  assert.match(await page.locator('#preview').textContent(), /before hiding/);
+  await page.locator('#freeze').click();
+  await page.locator('#notes').getByText('ERROR after hiding').waitFor();
+  assert.equal(await page.locator('#state').textContent(), 'Complete');
 });

@@ -11,7 +11,10 @@ use tokio::time::{sleep, timeout};
 async fn dashboard_assets_are_embedded_fixed_routes_with_local_security_headers() {
     let h = Harness::new("stdin".into());
     for (path, mime, marker) in [
-        ("/", "text/html", "id=\"record-rate\""),
+        ("/", "text/html", "/monitor.mjs"),
+        ("/monitor", "text/html", "/monitor.mjs"),
+        ("/time-strip.mjs", "text/javascript", "drawStrip"),
+        ("/logs", "text/html", "/dashboard.mjs"),
         ("/dashboard.css", "text/css", ".metrics-grid"),
         ("/dashboard.mjs", "text/javascript", "./frame.mjs"),
         ("/frame.mjs", "text/javascript", "parseFrame"),
@@ -620,4 +623,34 @@ fn serves_current_frames_and_checks_local_requests() {
             stop.store(1, Ordering::Relaxed);
             task.await.unwrap().unwrap();
         });
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn browser_projection_requires_an_explicit_local_unscoped_request() {
+    let h = Harness::new("/local/api.log".into());
+    for (header, status) in [
+        ("", "403"),
+        (
+            "X-Tell-Tail-Monitor: 1\r\nX-Tell-Tail-Thread: chat\r\n",
+            "403",
+        ),
+        (
+            "X-Tell-Tail-Monitor: 1\r\nOrigin: https://foreign.test\r\n",
+            "403",
+        ),
+        ("X-Tell-Tail-Monitor: 1\r\n", "200"),
+    ] {
+        let response = h
+            .request(&format!(
+                "GET /api/monitor/browser HTTP/1.1\r\nHost: {}\r\n{header}\r\n",
+                h.address
+            ))
+            .await;
+        assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+        if status == "200" {
+            assert!(response.contains(r#""label":"api.log""#));
+            assert!(response.contains(r#""sequence":"0""#));
+        }
+    }
+    h.finish().await.unwrap();
 }
