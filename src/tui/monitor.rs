@@ -16,7 +16,6 @@ use ratatui::{
 };
 
 mod inspect;
-#[cfg(test)]
 pub(in crate::tui) mod multi;
 #[cfg(test)]
 mod tests;
@@ -422,7 +421,7 @@ pub(super) fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, re
     no_color(frame);
 }
 
-fn no_color(frame: &mut Frame) {
+pub(super) fn no_color(frame: &mut Frame) {
     if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
         for cell in &mut frame.buffer_mut().content {
             cell.fg = Color::Reset;

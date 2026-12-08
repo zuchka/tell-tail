@@ -15,7 +15,8 @@ use tell_tail::{
 };
 
 fn run(args: &Args) -> io::Result<i32> {
-    if !args.demo
+    if args.add_source.is_empty()
+        && !args.demo
         && !args.apple_unified
         && !args.journal
         && args.path().is_none()
@@ -26,6 +27,13 @@ fn run(args: &Args) -> io::Result<i32> {
     }
     let use_tui = args.output == Output::Tui
         || (args.output == Output::Auto && !args.once && tui::available());
+    if !args.add_source.is_empty()
+        && (!use_tui || (args.path().is_none() && io::stdin().is_terminal()))
+    {
+        return Err(io::Error::other(
+            "--add-source needs a primary file or pipe and terminal stdout",
+        ));
+    }
     if use_tui && !tui::available() {
         return Err(io::Error::other(
             "dashboard needs terminal stdout and a controlling terminal; use --output text or json",
@@ -48,7 +56,7 @@ fn run(args: &Args) -> io::Result<i32> {
     let mut running = Running::start(&resolved_args, signals.requested.clone())?;
     if use_tui {
         let writer = StdoutWriter::new(signals.requested.clone())?;
-        let snapshot = tui::run(&mut running, writer, signals.requested.clone())?;
+        let snapshot = tui::run_files(&mut running, writer, signals.requested.clone(), args)?;
         running.join()?;
         let mut writer = StdoutWriter::new(signals.requested.clone())?;
         writer.write_all(output::render(&snapshot, Output::Text)?.as_bytes())?;

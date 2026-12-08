@@ -403,6 +403,8 @@ impl Viewer {
                     "  Space Freeze / Live   f Fatal previews",
                     "  ! Failure   + Recovered   o Other run",
                     "  Blank unseen · dot idle · UTC receipt",
+                    "  a Add file   p Pause/resume session file",
+                    "  r Rename     d Remove session file",
                     "  q Quit   Ctrl-C Interrupt",
                     "  Esc Close help",
                 ]

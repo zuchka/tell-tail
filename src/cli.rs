@@ -92,6 +92,9 @@ For a file named ai, desktop, mcp, tracing, history, doctor, or incident, use a 
 pub struct Args {
     /// File to follow; omit or use - to read stdin.
     pub file: Option<PathBuf>,
+    /// Add a session-only file to the terminal. Repeat for multiple files.
+    #[arg(long, value_name="PATH", conflicts_with_all=["once","demo","apple_unified"])]
+    pub add_source: Vec<PathBuf>,
     /// Run mixed-format synthetic logs; profile/field/path/envelope flags select matching examples.
     #[arg(long, conflicts_with_all = ["file", "apple_unified", "once", "from", "format"])]
     pub demo: bool,
@@ -228,6 +231,9 @@ impl Args {
             .filter(|p| *p != std::path::Path::new("-"))
     }
     pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.add_source.is_empty() && !matches!(self.output, Output::Auto | Output::Tui) {
+            return Err("--add-source requires terminal output");
+        }
         if self.apple_unified {
             if !cfg!(target_os = "macos") {
                 return Err(

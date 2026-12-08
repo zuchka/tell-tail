@@ -1,5 +1,6 @@
 mod monitor;
 mod navigation;
+mod session;
 mod theme;
 
 use crate::{
@@ -7,7 +8,6 @@ use crate::{
 };
 use crossterm::{
     cursor::{MoveTo, Show},
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     execute,
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -24,11 +24,7 @@ use std::{
     cell::RefCell,
     io::{self, IsTerminal, Write},
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
+    sync::{Arc, atomic::AtomicUsize},
 };
 
 pub fn available() -> bool {
@@ -63,11 +59,7 @@ impl Drop for Restore {
         restore_screen();
     }
 }
-pub fn run(
-    running: &mut Running,
-    writer: StdoutWriter,
-    stop: Arc<AtomicUsize>,
-) -> io::Result<Snapshot> {
+fn open_terminal(writer: StdoutWriter) -> io::Result<Restore> {
     std::panic::set_hook(Box::new(|info| {
         let _ = terminal::disable_raw_mode();
         crate::writer::diagnostic(&format!("tell-tail: {info}\n"));
@@ -89,20 +81,54 @@ pub fn run(
         Clear(ClearType::All),
         MoveTo(0, 0)
     )?;
+    Ok(restore)
+}
+
+pub fn run(
+    running: &mut Running,
+    writer: StdoutWriter,
+    stop: Arc<AtomicUsize>,
+) -> io::Result<Snapshot> {
+    use clap::Parser;
+    run_files(
+        running,
+        writer,
+        stop,
+        &crate::cli::Args::parse_from(["tell-tail"]),
+    )
+}
+
+pub fn run_files(
+    running: &mut Running,
+    writer: StdoutWriter,
+    stop: Arc<AtomicUsize>,
+    args: &crate::cli::Args,
+) -> io::Result<Snapshot> {
+    let mut session = session::Session::new(Some(args), &args.add_source)?;
+    let mut restore = open_terminal(writer)?;
+    let terminal = restore.terminal.as_mut().expect("active terminal");
     let reader = running.snapshot_reader();
     let mut nav = Navigation::default();
     loop {
         let current = reader.latest();
         nav.refresh(&current);
-        let rendered = terminal.draw(|frame| {
-            draw_review(
-                frame,
-                nav.displayed(&current),
-                nav.frozen.is_some(),
-                nav.help,
-                &nav.review,
-            )
-        })?;
+        let multi = session.primary(&current);
+        let area = terminal
+            .draw(|frame| {
+                if let Some(live) = &multi {
+                    session.draw(frame, live);
+                } else {
+                    draw_review(
+                        frame,
+                        nav.displayed(&current),
+                        nav.frozen.is_some(),
+                        nav.help,
+                        &nav.review,
+                    );
+                }
+                session.overlay(frame);
+            })?
+            .area;
         if current.snapshot.state.is_final() {
             return Ok(current.snapshot);
         }
@@ -110,18 +136,11 @@ pub fn run(
             running.join()?;
             continue;
         }
-        if event::poll(Duration::from_millis(200))?
-            && let Event::Key(key) = event::read()?
-        {
-            if key.kind == KeyEventKind::Release {
-                continue;
-            }
-            match key.code {
-                KeyCode::Char('q') => running.stop(),
-                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    stop.store(signal_hook::consts::SIGINT as usize, Ordering::Relaxed)
-                }
-                code => nav.key(code, current, rendered.area),
+        if let Some(code) = session.poll(&stop)? {
+            let can_add =
+                multi.is_some() || (monitor::fits(area) && nav.frozen.is_none() && !nav.help);
+            if !session.handle(code, multi.as_ref(), can_add) {
+                nav.key(code, current, area);
             }
         }
     }
@@ -497,7 +516,9 @@ mod tests {
         parse::Classification,
         stats::{State, Stats},
     };
+    use crossterm::event::KeyCode;
     use ratatui::backend::TestBackend;
+    use std::time::Duration;
 
     #[test]
     fn activity_ages_and_file_waiting_guidance_are_visible() {

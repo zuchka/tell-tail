@@ -224,7 +224,7 @@ pub(super) fn help(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Revie
         "  ← / →   Older / newer in Inspect".into(),
         "  Esc     Close help or return frozen".into(),
         "  Space   Freeze or return live".into(),
-        "  f       Toggle fatal-only on Watch".into(),
+        "  f Fatal only    a Add session file".into(),
         "  q       Quit     Ctrl-C   Interrupt".into(),
         Line::from(dim("  UTC receipt · new / old outside strip")),
         Line::from(dim("  Blank unseen · dot idle · ! error or fatal")),
