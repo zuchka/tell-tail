@@ -24,17 +24,6 @@ pub(super) fn candidates() -> Vec<Source> {
         .collect()
 }
 
-pub(super) fn port() -> Option<u16> {
-    #[cfg(feature = "web")]
-    {
-        crate::tool_trace::service::project_port()
-    }
-    #[cfg(not(feature = "web"))]
-    {
-        None
-    }
-}
-
 pub(super) struct Desktop {
     running: Running,
     collector: Collector,
@@ -105,7 +94,7 @@ impl Desktop {
 pub(super) fn receiver() -> Option<(u16, bool)> {
     #[cfg(feature = "web")]
     {
-        let port = port()?;
+        let port = crate::tool_trace::service::project_port()?;
         let health = crate::tool_trace::service::snapshot(port)?;
         Some((port, health["status"] == "waiting_for_exporter"))
     }

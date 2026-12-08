@@ -18,7 +18,7 @@ use crate::{
     runtime::Signals,
 };
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use options::{COUNT, Options};
+use options::{Options, option_count};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -60,7 +60,7 @@ impl Picker {
                 rows.push(source.clone());
             }
         }
-        let cursor = if rows.is_empty() { 0 } else { COUNT };
+        let cursor = if rows.is_empty() { 0 } else { option_count() };
         Ok(Self {
             rows,
             selected,
@@ -74,7 +74,7 @@ impl Picker {
     }
 
     fn toggle(&mut self, root: &Path) -> io::Result<()> {
-        if self.cursor < COUNT {
+        if self.cursor < option_count() {
             let before = self.options.tools();
             self.options.toggle(self.cursor)?;
             if before != self.options.tools() {
@@ -85,7 +85,7 @@ impl Picker {
             }
             return Ok(());
         }
-        let Some(s) = self.rows.get(self.cursor - COUNT) else {
+        let Some(s) = self.rows.get(self.cursor - option_count()) else {
             return Ok(());
         };
         if let Some(i) = self.selected.iter().position(|v| v == s) {
@@ -106,7 +106,9 @@ impl Picker {
         } else {
             self.selected.retain(|s| *s != Source::CodexTools);
         }
-        self.cursor = self.cursor.min((COUNT + self.rows.len()).saturating_sub(1));
+        self.cursor = self
+            .cursor
+            .min((option_count() + self.rows.len()).saturating_sub(1));
     }
 
     fn show_tools(&self) -> bool {
@@ -125,7 +127,7 @@ impl Picker {
             files(root, &next)?;
             self.selected = next;
         }
-        self.cursor = COUNT
+        self.cursor = option_count()
             + self
                 .rows
                 .iter()
@@ -146,7 +148,7 @@ impl Picker {
             return;
         }
         let capacity = Self::capacity(height);
-        let start = (self.cursor + 1).saturating_sub(COUNT + capacity);
+        let start = (self.cursor + 1).saturating_sub(option_count() + capacity);
         let title = root
             .file_name()
             .unwrap_or(root.as_os_str())
@@ -166,7 +168,7 @@ impl Picker {
                 theme::MUTED,
             ),
         ])];
-        if COUNT > 0 {
+        if option_count() > 0 {
             lines.extend(self.options.rows(width, self.cursor));
         }
         let count = format!(
@@ -177,7 +179,7 @@ impl Picker {
         );
         lines.push(Line::styled(format!("This project · {count}"), theme::INFO));
         for (i, source) in self.rows.iter().enumerate().skip(start).take(capacity) {
-            let focus = self.cursor == COUNT + i;
+            let focus = self.cursor == option_count() + i;
             let checked = self.selected.contains(source);
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
@@ -219,7 +221,7 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    if COUNT > 0 {
+                    if option_count() > 0 {
                         self.options.hint(self.cursor, self.show_tools())
                     } else {
                         "Use Space to choose files for this project"
@@ -244,7 +246,7 @@ impl Picker {
     }
 
     fn capacity(height: usize) -> usize {
-        height.saturating_sub(6 + COUNT + usize::from(COUNT > 0))
+        height.saturating_sub(6 + option_count() + usize::from(option_count() > 0))
     }
 
     fn choose(
@@ -328,7 +330,7 @@ impl Picker {
                 self.prompt = Some(value);
                 continue;
             }
-            let last = (COUNT + self.rows.len()).saturating_sub(1);
+            let last = (option_count() + self.rows.len()).saturating_sub(1);
             match key.code {
                 KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
                 KeyCode::Down => self.cursor = (self.cursor + 1).min(last),

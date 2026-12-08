@@ -6,11 +6,13 @@ use crate::history::{self, diagnostics::Retention};
 use crate::tool_trace::service::preferences::Capture;
 use std::io;
 
-pub(super) const COUNT: usize = if cfg!(all(feature = "web", target_os = "macos")) {
-    3
-} else {
-    0
-};
+pub(super) fn option_count() -> usize {
+    if cfg!(all(feature = "web", target_os = "macos")) {
+        3
+    } else {
+        0
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Options {
@@ -25,7 +27,7 @@ pub(super) struct Options {
 impl Options {
     pub(super) fn read() -> Self {
         let mut settings = Self::default();
-        if COUNT == 0 {
+        if option_count() == 0 {
             return settings;
         }
         #[cfg(feature = "web")]
@@ -77,7 +79,7 @@ impl Options {
     }
 
     pub(super) fn pending(&self, show_tools: bool) -> bool {
-        self.upgrade(show_tools) || (0..COUNT).any(|i| self.changed(i))
+        self.upgrade(show_tools) || (0..option_count()).any(|i| self.changed(i))
     }
 
     fn label(&self, i: usize) -> String {
@@ -99,7 +101,7 @@ impl Options {
             format!("{:<n$}Now", "Codex · all chats on this Mac", n = width - 3),
             theme::INFO,
         )];
-        for i in 0..COUNT {
+        for i in 0..option_count() {
             let focus = i == cursor;
             let marker = if self.current[i].is_none() {
                 "[-]"
@@ -160,7 +162,7 @@ impl Options {
             Line::styled("tell-tail  /  Review changes", theme::BRAND),
             Line::styled("All chats and projects on this Mac", theme::INFO),
         ];
-        for i in 0..COUNT {
+        for i in 0..option_count() {
             if self.changed(i) {
                 let action = if self.chosen[i] { "On " } else { "Off" };
                 lines.push(Line::from(format!("{action}  {}", self.label(i))));
