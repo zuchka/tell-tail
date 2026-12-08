@@ -111,6 +111,8 @@ MCP diagnostics
 For a file named ai, desktop, mcp, tracing, history, doctor, or incident, use a path such as ./ai or put -- before the filename."
 )]
 pub struct Args {
+    #[arg(skip)]
+    pub project_file: bool,
     /// File to follow; omit or use - to read stdin.
     pub file: Option<PathBuf>,
     /// Add a session-only file to the terminal. Repeat for multiple files.

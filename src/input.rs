@@ -41,9 +41,14 @@ impl Input {
         }
         match args.path() {
             Some(path) if args.once => Ok(Self::Finite(platform::open_regular(path)?)),
-            Some(path) => Ok(Self::Follow(Follower::open(
+            Some(path) => Ok(Self::Follow(Follower::open_with(
                 path.to_owned(),
                 args.from.unwrap_or(From::End),
+                if args.project_file {
+                    platform::open_project_file
+                } else {
+                    platform::open_regular
+                },
             )?)),
             None => Ok(Self::Stdin(platform::Stdin::open()?)),
         }
@@ -85,6 +90,7 @@ fn read_event(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<Event> {
 }
 
 pub struct Follower {
+    open_file: fn(&std::path::Path) -> io::Result<File>,
     path: PathBuf,
     current: Option<FollowedFile>,
     check_at: Instant,
@@ -115,14 +121,23 @@ impl FollowedFile {
 }
 
 impl Follower {
+    #[cfg(test)]
     fn open(path: PathBuf, from: From) -> io::Result<Self> {
+        Self::open_with(path, from, platform::open_regular)
+    }
+    fn open_with(
+        path: PathBuf,
+        from: From,
+        open_file: fn(&std::path::Path) -> io::Result<File>,
+    ) -> io::Result<Self> {
         let mut this = Self {
+            open_file,
             path,
             current: None,
             check_at: Instant::now(),
             state: State::Following,
         };
-        match platform::open_regular(&this.path) {
+        match open_file(&this.path) {
             Ok(file) => {
                 let mut current = FollowedFile::at_start(file);
                 if from == From::End {
@@ -169,7 +184,7 @@ impl Follower {
                 .as_ref()
                 .is_some_and(|p| !platform::same_file(&meta, p))
             {
-                match platform::open_regular(&self.path) {
+                match (self.open_file)(&self.path) {
                     Ok(replacement) => current.replacement = Some((replacement, meta.len())),
                     Err(e) if e.kind() == io::ErrorKind::NotFound => self.state = State::Waiting,
                     Err(e) => return Err(e),
@@ -182,7 +197,7 @@ impl Follower {
                 return Ok(true);
             }
         } else if path_meta.is_some() {
-            match platform::open_regular(&self.path) {
+            match (self.open_file)(&self.path) {
                 Ok(file) => {
                     self.current = Some(FollowedFile::at_start(file));
                     return Ok(true);
@@ -258,6 +273,29 @@ mod tests {
             }
         }
         out
+    }
+    #[test]
+    fn project_follower_rejects_link_substitution_on_rotation_and_creation() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let file = root.join("app.log");
+        let peer = root.join("other.log");
+        std::fs::write(&file, []).unwrap();
+        std::fs::write(&peer, b"secret").unwrap();
+        let mut f =
+            Follower::open_with(file.clone(), From::End, platform::open_project_file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        symlink(&peer, file).unwrap();
+        assert!(f.check().is_err());
+        let mut waiting = Follower::open_with(
+            root.join("logs/other.log"),
+            From::End,
+            platform::open_project_file,
+        )
+        .unwrap();
+        symlink(&root, root.join("logs")).unwrap();
+        assert!(waiting.check().is_err());
     }
     #[test]
     fn follows_append_rename_truncation_and_reappearance() {
