@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tell-Tail · Live monitor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/monitor.css">
+  <script type="module" src="/workspace.mjs"></script>
+  <script type="module" src="/monitor.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/logo.svg" width="30" height="30" alt="">tell-tail</div>
+    <span id="scope"></span>
+    <span class="window">Last 60s</span>
+    <span id="state" role="status">Connecting</span>
+    <button id="freeze" disabled>Freeze</button>
+  </header>
+  <div id="notice" hidden><span id="connection" role="status"></span> <button id="retry">Retry</button></div>
+  <main>
+    <section id="focus" aria-label="Selected source" hidden>
+      <div class="identity">
+        <h1 id="name"></h1><span id="status"></span>
+      </div>
+      <div id="watch">
+        <div class="measure">
+          <div><strong id="record-rate"></strong> <span id="unit"></span></div>
+          <span id="finding"></span><span id="age"></span>
+        </div>
+        <div id="summary"></div>
+      </div>
+      <div class="plot">
+        <div id="strip" class="strip" role="group" aria-label="Last 60 seconds"></div>
+        <div class="axis"><span>−60s</span><span>−30s</span><span id="edge">Now</span></div>
+      </div>
+      <div class="caption"><h2 id="heading"></h2><span id="kind">Error previews</span></div>
+      <div id="columns" class="evidence http" hidden><span>Received</span><span>Request</span><span>Status</span><span>Duration</span><span>ID</span></div>
+      <div id="notes"></div>
+      <p id="coverage"></p>
+    </section>
+    <p id="empty">Waiting for the first observation…</p>
+  </main>
+  <footer>
+    <div class="legend"><span><b>▅</b> Records/s</span><span><b class="bad">!</b> Error</span><span>2s each</span></div>
+    <span class="clock">Window ends · <time id="clock">—</time></span>
+  </footer>
+  <nav aria-label="Monitor options">
+    <a id="diagnostics" href="/logs">Log diagnostics</a>
+    <button id="theme" aria-label="Appearance: system">System theme</button>
+  </nav>
+</body>
+</html>
