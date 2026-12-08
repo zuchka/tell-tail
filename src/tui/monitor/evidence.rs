@@ -1,4 +1,4 @@
-//! The standard file dock uses only the complete, sanitized errors already retained.
+//! The file dock uses only the complete, sanitized errors already retained.
 use super::*;
 use crate::monitor::frame::Request;
 
@@ -64,7 +64,7 @@ fn request_line(
         Period::Older => "old",
         Period::Covered => "",
     };
-    let mut line = Line::from(vec![
+    let line = Line::from(vec![
         Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
         dim(column(
             &format!("{} {tag}", receipt(v.snapshot, entry, review)),
@@ -82,15 +82,37 @@ fn request_line(
             false,
         )),
     ]);
-    if selected {
-        line.push_span(" ".repeat(width.saturating_sub(line.width())));
-        line = line.style(Style::default().bg(theme::SUBTLE));
+    highlight(line, width, selected)
+}
+
+pub(super) fn compact_preview(
+    v: &LogView<'_>,
+    entry: &RecentError,
+    width: usize,
+    selected: bool,
+    review: &Review,
+) -> Line<'static> {
+    if entry.level != crate::parse::Level::Fatal
+        && v.period(entry.elapsed_seconds) == Period::Covered
+        && let Some(http) = Http::from_entry(entry)
+    {
+        let mut line = Line::from(vec![
+            Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
+            dim(column(&receipt(v.snapshot, entry, review), 11)),
+            column(&http.route(), 17).into(),
+            Span::styled(
+                column(&format!("HTTP {}", http.request.status), 11),
+                theme::INCIDENT,
+            ),
+        ]);
+        line.push_span(clip(&http.duration(), width - line.width(), false));
+        return highlight(line, width, selected);
     }
-    line
+    preview(v, entry, width, selected, review)
 }
 
 // Only label a group when every error in the completed interval is accounted for.
-fn timeouts(v: &LogView<'_>, entries: &[&RecentError]) -> Option<(String, String)> {
+pub(super) fn timeouts(v: &LogView<'_>, entries: &[&RecentError]) -> Option<(String, String)> {
     if v.total.errors == 0 || entries.len() as u64 != v.total.errors {
         return None;
     }

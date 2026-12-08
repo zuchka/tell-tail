@@ -320,6 +320,10 @@ fn preview(
         width.saturating_sub(line.width()),
         entry.truncated,
     ));
+    highlight(line, width, selected)
+}
+
+fn highlight(mut line: Line<'static>, width: usize, selected: bool) -> Line<'static> {
     if selected {
         line.push_span(" ".repeat(width.saturating_sub(line.width())));
         line = line.style(Style::default().bg(theme::SUBTLE));
@@ -409,9 +413,22 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
     } else {
         let selected = review.offset.min(entries.len() - 1);
         let start = selected.saturating_sub(2);
-        lines.push(finding(v, review, &entries, width, 3));
+        if !review.fatal_only
+            && entries.len() <= 3
+            && let Some((title, _)) = evidence::timeouts(v, &entries)
+        {
+            lines.push(Line::from(bold(format!("  {title}"))));
+        } else {
+            lines.push(finding(v, review, &entries, width, 3));
+        }
         for (index, entry) in entries.iter().enumerate().skip(start).take(3) {
-            lines.push(preview(v, entry, width, index == selected, review));
+            lines.push(evidence::compact_preview(
+                v,
+                entry,
+                width,
+                index == selected,
+                review,
+            ));
         }
     }
     lines.resize(4, Line::default());

@@ -30,6 +30,8 @@ fn exact_one_file_watch_uses_only_evidence_in_the_input() {
         .lines()
         .take(14)
         .collect();
+    let structured = rows(&crate::monitor::fixture::api(), 48, 14, &Review::default());
+    assert_eq!(structured, reference);
     let pane = rows(&minute(1), 48, 14, &Review::default());
     assert_eq!(pane[..8], reference[..8]);
     assert_eq!(
