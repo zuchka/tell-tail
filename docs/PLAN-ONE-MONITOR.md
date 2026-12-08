@@ -179,9 +179,17 @@ The [file investigation](../browser-tests/monitor.test.mjs) pinned the first err
 
 **Phase 9 · Verified locally, December 7, 2026.** [Inspect](WEB-DASHBOARD.md#inspect-a-tool-or-server) now answers two questions in the frozen minute. [Did the command fail even though the host completed the call?](guides/screens/inspect-tool.png) [Which Ready belongs to the failed server run?](guides/screens/inspect-server.png) The browser compares receipts on the selected source by default. Widening to all sources requires a choice. No new capture or saved history is needed.
 
-**More** now has four links on AI collectors. Activity timeline still covers connection and desktop events beyond the monitor previews. Reliability and export, Saved history and Unmatched imports keep their current readers. The old tool, Problems and MCP links work from bookmarks. [Navigation tests](../browser-tests/entry.test.mjs) reach all three through the timeline at 360 px with an empty collector and an unavailable source. Live searches from Inspect open separately.
+Phase 9 left four links in **More** on AI collectors. Activity timeline still covers connection and desktop events beyond the monitor previews. Reliability and export, Saved history and Unmatched imports kept their readers. The old tool, Problems and MCP links work from bookmarks. [Navigation tests](../browser-tests/entry.test.mjs) reach all three through the timeline at 360 px with an empty collector and an unavailable source. Live searches from Inspect open separately.
 
 [Browser tests](../browser-tests/monitor.test.mjs) paired failure 9 with Ready 11 after 18 seconds and excluded Ready 10 from another run. Filtering nearby errors, expanding evidence and receiving a new frame preserved the selected receipt. [Frame tests](../src/web/monitor/browser.rs) kept the recovery pair for 64 busy servers after trimming previews. All 103 browser tests and the separate chat isolation test passed. Rust passed 329 tests with one native lifecycle test ignored. The build without web support passed 48 monitor and terminal tests. Both terminal attachment sizes, formatting, Clippy and local guide builds passed.
+
+**Phase 10 · Verified locally, December 7, 2026.** [Reliability and export](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence) opens on the selected call or server event. [Select a count](guides/screens/inspect-count.png) to see its records at the frozen revision. Changing the group or receipt interval clears the [export preview](guides/screens/inspect-export.png). The file keeps the whole selected group so its denominators, timing ranks and recovery evidence can be verified offline.
+
+**More** has three links on AI collectors. Activity timeline still reaches the full reliability reader through Tools & MCP when there is no observation to inspect. Saved history and Unmatched imports still open their own evidence selections. File and MCP-only sessions and the chat panel keep their existing scope.
+
+The [browser checks](../browser-tests/monitor-reliability.test.mjs) followed a failure and a percentile, reviewed a four-call export, reopened it offline and rejected an expired download. The MCP checks compared a new incident with a [previously exported file](../tests/fixtures/mcp/tied-ready-v1.json). New calculations require a strictly later Ready. The older file retains its original count and displays a warning about event order.
+
+All 111 browser tests and the separate chat isolation test passed. Rust passed 330 tests with one opt-in native lifecycle test ignored. Another 54 tests passed without web support. Both terminal sizes, formatting, Clippy and both local guide builds passed.
 
 | Destination | Current home or remaining work |
 | --- | --- |
@@ -189,10 +197,10 @@ The [file investigation](../browser-tests/monitor.test.mjs) pinned the first err
 | Log charts and parsing details | Inspect a file → Measurements and parsing. Live charts open separately to preserve the frozen view. |
 | Tool calls and Problems | Inspect a result → Nearby events. Filter by execution, failures or source. Open the timeline to search the full collector. |
 | MCP diagnostics | Inspect a failed start → reason, matching Ready and other runs. Source details opens the live timeline. |
-| Reliability and export | Select a count → contributing records → save this selection |
+| Reliability and export | Inspect a call or server → Reliability and export → select a count → review records → preview and save the incident |
 | Saved history and unmatched imports | Time selector → saved evidence, with the scope and retention shown |
 
-The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit and find the correct recovery without leaving Inspect. The next implementation candidate is following a reliability count to its records and saving that selection. Keep each remaining **More** link until its replacement also works with an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery and predict which records a file will contain. The next implementation candidate is an explicit choice of saved evidence and unmatched imports, with retention and scope visible. Keep each remaining **More** link until its replacement also works with an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
