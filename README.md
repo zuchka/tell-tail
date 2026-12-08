@@ -148,3 +148,6 @@ Passive Claude Desktop MCP diagnostics are a separate source.
 Select **Pi** for this project's saved sessions. For unsaved sessions
 on macOS, enable the Pi live extension in the same picker and reload Pi.
 The [source guide](docs/guides/sources.md#pi-saved-sessions) covers both.
+
+Cursor editor and Grok Build terminal hooks are experimental on macOS.
+Both have fixture coverage only. See the [hook limitations](docs/guides/troubleshooting.md#cursor-hooks-show-no-results).

@@ -65,6 +65,17 @@ impl Options {
             && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         {
             for c in &inventory.candidates {
+                if c.agent == Agent::CursorTerminal
+                    && (!c.legacy_terminal || home.join(".grok/hooks/tell-tail.json").is_file())
+                {
+                    options.adapter(
+                        c.agent,
+                        service::hooks::terminal(root, &home),
+                        service::hooks::terminal_settings,
+                        true,
+                        "Reload Grok Build · hooks unverified.",
+                    );
+                }
                 if c.agent == Agent::CursorEditor {
                     options.adapter(
                         c.agent,

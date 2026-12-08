@@ -121,7 +121,11 @@ impl Event {
             workspace: None,
             inspection,
             execution_id: self.session,
-            call_id: Some(self.call),
+            call_id: if agent == Agent::CursorTerminal && self.call.is_empty() {
+                None
+            } else {
+                Some(self.call)
+            },
             event_id: None,
             parent_call_id: if inspect { self.parent } else { None },
             tool: self.tool,

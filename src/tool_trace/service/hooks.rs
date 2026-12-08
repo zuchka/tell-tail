@@ -39,6 +39,64 @@ pub fn settings(c: &Client, _: bool) -> io::Result<String> {
     Ok(edited)
 }
 
+pub fn terminal(root: &Path, home: &Path) -> io::Result<Client> {
+    Client::read(
+        Agent::CursorTerminal,
+        home.join(".grok/hooks/tell-tail.json"),
+        root,
+    )
+}
+pub fn terminal_settings(c: &Client, _: bool) -> io::Result<String> {
+    if c.original().is_some() {
+        return Err(io::Error::other("Existing Grok hook left unchanged"));
+    }
+    let entry = json!([{"hooks":[{"type":"command","command":command(c)?,"timeout":1}]}]);
+    Ok(serde_json::to_string_pretty(
+        &json!({"hooks":{"PostToolUse":entry,"PostToolUseFailure":entry,"PermissionDenied":entry}}),
+    )?)
+}
+fn terminal_event(v: &Value, inspect: bool) -> Option<Event> {
+    let phase = match v["hookEventName"].as_str()? {
+        "PostToolUse" => Phase::Completed,
+        "PermissionDenied" => Phase::Denied,
+        "PostToolUseFailure" if v["isInterrupt"] == true => Phase::Cancelled,
+        "PostToolUseFailure" if v["failureType"] == "timeout" => Phase::TimedOut,
+        "PostToolUseFailure" => Phase::Failed,
+        _ => return None,
+    };
+    // Do not synthesize IDs from commands, subagent names or timestamps.
+    Some(Event {
+        version: 1,
+        session: v["sessionId"].as_str()?.into(),
+        call: v["toolUseId"]
+            .as_str()
+            .or_else(|| v["toolCallId"].as_str())
+            .unwrap_or_default()
+            .into(),
+        tool: v["toolName"].as_str()?.into(),
+        parent: inspect
+            .then(|| v["parentToolCallId"].as_str())
+            .flatten()
+            .map(Into::into),
+        cwd: v["workspaceRoot"]
+            .as_str()
+            .or_else(|| v["cwd"].as_str())
+            .map(Into::into),
+        phase,
+        time_ms: None,
+        duration_ms: if phase == Phase::Denied {
+            None
+        } else {
+            v["durationMs"].as_u64()
+        },
+        success: (phase == Phase::TimedOut).then_some(false),
+        command: inspect
+            .then(|| v["toolInput"]["command"].as_str())
+            .flatten()
+            .map(|s| s.chars().take(1536).collect()),
+    })
+}
+
 fn editor_event(v: &Value, inspect: bool) -> Option<Event> {
     let phase = match v["hook_event_name"].as_str()? {
         "postToolUse" => Phase::Completed,
@@ -89,6 +147,7 @@ fn deliver(agent: Agent, dir: &Path, input: &[u8]) -> Option<()> {
     }
     let raw: Value = serde_json::from_slice(input).ok()?;
     let event = match agent {
+        Agent::CursorTerminal => terminal_event(&raw, grant.inspect)?,
         Agent::CursorEditor if std::env::var_os("GROK_HOOK_EVENT").is_none() => {
             editor_event(&raw, grant.inspect)?
         }
@@ -126,6 +185,7 @@ pub fn observer() -> bool {
         .and_then(|s| s.to_str())
     {
         Some("--internal-observe-cursor_editor") => Agent::CursorEditor,
+        Some("--internal-observe-cursor_terminal") => Agent::CursorTerminal,
         _ => return false,
     };
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -149,6 +209,35 @@ pub fn observer() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terminal_events_do_not_turn_subagents_into_calls() {
+        let mut v = json!({"hookEventName":"PostToolUse","sessionId":"session","toolName":"bash","toolInput":{"command":"PRIVATE"},"parentToolCallId":"parent","transcriptPath":"/ignored"});
+        let call = terminal_event(&v, false)
+            .unwrap()
+            .observation(Agent::CursorTerminal, false, "test")
+            .unwrap();
+        assert!(
+            call.call_id.is_none() && call.inspection.is_none() && call.parent_call_id.is_none()
+        );
+        v["toolCallId"] = json!("child");
+        let event = terminal_event(&v, true).unwrap();
+        assert_eq!(event.parent.as_deref(), Some("parent"));
+        assert_eq!(event.command.as_deref(), Some("PRIVATE"));
+        for name in ["PreToolUse", "SubagentStart", "SubagentStop", "postToolUse"] {
+            v["hookEventName"] = json!(name);
+            assert!(terminal_event(&v, true).is_none());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let c = Client::at(
+            dir.path(),
+            Agent::CursorTerminal,
+            dir.path().join("file"),
+            4567,
+        )
+        .unwrap();
+        let settings = terminal_settings(&c, true).unwrap();
+        assert!(settings.contains("PostToolUseFailure") && !settings.contains("PreToolUse"));
+    }
     #[test]
     fn editor_merge_restores_foreign_hooks_and_never_gates() {
         let tmp = tempfile::tempdir().unwrap();

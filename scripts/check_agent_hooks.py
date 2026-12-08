@@ -63,9 +63,44 @@ def exercise(root):
         call = page["calls"][0]
         assert call["duration_ms"] == 120 and call["status"] == "failed"
         assert call["origin"]["agent"] == "cursor_editor"
+        enable("cursor_terminal")
+        terminal = dict(
+            hookEventName="PermissionDenied",
+            sessionId="PRIVATE_SESSION",
+            toolCallId="PRIVATE_ID",
+            toolName="Shell",
+            cwd=str(root),
+            toolInput=dict(command="PRIVATE"),
+        )
+        invoke(
+            json.dumps(terminal).encode(),
+            "cursor_terminal",
+            GROK_HOOK_EVENT="PermissionDenied",
+        )
+        invoke(
+            json.dumps({**event, "tool_use_id": "another"}).encode(),
+            GROK_HOOK_EVENT="PostToolUseFailure",
+        )
+        page = calls(port, 2)
+        assert len(page["calls"]) == 2
+        assert any(
+            c["status"] == "denied" and c["origin"]["agent"] == "cursor_terminal"
+            for c in page["calls"]
+        )
         child.terminate()
         child.wait(timeout=4)
         invoke(body)
+        invoke(json.dumps(terminal).encode(), "cursor_terminal")
+        # A client keeping the input pipe open cannot stall the observer.
+        with subprocess.Popen(
+            [binary, "--internal-observe-cursor_terminal"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env(root),
+        ) as p:
+            assert p.wait(timeout=2) == 0
+            assert p.stdout.read() == p.stderr.read() == b""
 
 
 if __name__ == "__main__":

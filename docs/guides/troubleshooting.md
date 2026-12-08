@@ -62,3 +62,13 @@ returns no instructions, even on delivery failure. A multi-root workspace
 without a unique match cannot be shown as this project. The observer
 ignores supplied transcript paths, error text, model parameters and output.
 A changed or incompatible hook file stays untouched.
+
+The Grok Build adapter uses a separate user-level file and handles
+completion, failure and permission-denied notifications. A terminal reading
+a compatible editor file also supplies a Grok environment marker. The editor
+observer ignores that invocation. A missing tool ID stays uncorrelated.
+Subagent lifecycle notifications alone do not identify individual calls.
+Optional inspection allows bounded command previews and explicit parent
+tool links where supplied. Legacy Cursor terminal support and actual
+delivery from both clients remain unverified. Follow the client's own
+trust prompts for your project. Tell-Tail never grants trust.

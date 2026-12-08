@@ -120,3 +120,7 @@ Seven focused tests passed with `cargo test --locked --lib -- bridge::tests proj
 ## 6.2 · Merge passive Cursor result hooks and bound offline delivery
 
 `cargo test --locked --lib -- service::hooks monitor::activity` passed three fixture tests. `python scripts/check_agent_hooks.py` exercised a copied executable, malformed and oversized input, duplicate timeouts, an unavailable receiver and empty stdout and stderr. Timeout, denial, cancellation and multi-root exclusion are distinct in fixtures. No pre-tool gate installed. Model parameters, transcript and output are deliberately ignored. Client delivery is unverified.
+
+## 6.3 · Observe passive Grok Build terminal results with a separate user hook
+
+`cargo test --locked --lib service::hooks` passed three tests. `python scripts/check_agent_hooks.py` passed with the copied binary and real receiver, including shared IDs, terminal denial, blocked input timeout, offline delivery, a Grok compatibility invocation and empty responses. No native clients available. Subagent events without tool identity are ignored and no transcript paths are opened. Actual trust prompts, ID fields and command capture require verification in each client. Next, probe OpenCode.
