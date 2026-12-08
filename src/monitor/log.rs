@@ -5,7 +5,7 @@ use crate::stats::{Snapshot, State};
 pub(crate) const MARKS: usize = 30;
 const QUIET_SECONDS: f64 = 30.0;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Mark {
     pub seconds: u8,
     pub records: u64,
@@ -34,6 +34,12 @@ pub(crate) struct LogView<'a> {
 
 impl<'a> LogView<'a> {
     pub fn new(snapshot: &'a Snapshot) -> Self {
+        Self::aligned(snapshot, 0)
+    }
+
+    // Offset is the distance from this reader's last complete second to
+    // the common right edge. Missing seconds are never filled with zeros.
+    pub fn aligned(snapshot: &'a Snapshot, offset: i64) -> Self {
         let mut strip = [Mark::default(); MARKS];
         let mut total = Mark::default();
         // Work backwards so an odd startup second belongs to the oldest
@@ -46,7 +52,11 @@ impl<'a> LogView<'a> {
             .take(MARKS * 2)
             .enumerate()
         {
-            for bucket in [&mut strip[MARKS - 1 - i / 2], &mut total] {
+            let position = i as i64 + offset;
+            if !(0..60).contains(&position) {
+                continue;
+            }
+            for bucket in [&mut strip[MARKS - 1 - position as usize / 2], &mut total] {
                 bucket.seconds += 1;
                 bucket.records = bucket.records.saturating_add(records);
                 bucket.errors = bucket.errors.saturating_add(severity.error);
@@ -56,7 +66,9 @@ impl<'a> LogView<'a> {
             snapshot,
             strip,
             total,
-            last_rate: snapshot.history.last().copied(),
+            last_rate: usize::try_from(-offset)
+                .ok()
+                .and_then(|i| snapshot.history.iter().rev().nth(i).copied()),
         }
     }
 

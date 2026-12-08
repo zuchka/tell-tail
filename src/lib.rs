@@ -30,9 +30,7 @@ pub mod web;
 
 pub mod prometheus;
 
-mod monitor {
-    pub(crate) mod log;
-}
+mod monitor;
 
 pub mod tui;
 
