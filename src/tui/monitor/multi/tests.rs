@@ -377,3 +377,34 @@ fn a_lone_attached_file_matches_direct_watch_and_never_retargets_an_expired_pin(
     v.key(KeyCode::Home, &f);
     assert!(sized(&mut v, &f, 80, 24)[17].starts_with("› 10:42:42"));
 }
+
+#[test]
+fn long_execution_labels_leave_room_for_the_action_and_remain_available_in_inspect() {
+    let mut f = four();
+    f.rows[2].notes[0].title = "functions.exec_command".into();
+    for (note, run) in
+        f.rows[3]
+            .notes
+            .iter_mut()
+            .zip(["mcp-abcd12345678", "mcp-ffffffff0000", "mcp-abcd12345678"])
+    {
+        note.details[2] = format!("Run {run}");
+    }
+    let mut v = Viewer::default();
+    v.select(2, &f);
+    assert!(sized(&mut v, &f, 80, 24)[17].contains("exec_command "));
+    v.key(KeyCode::Enter, &f);
+    v.key(KeyCode::End, &f);
+    assert!(
+        sized(&mut v, &f, 80, 24)
+            .join("")
+            .contains("functions.exec_command")
+    );
+    v.key(KeyCode::Char(' '), &f);
+    v.key(KeyCode::Down, &f);
+    let rows = sized(&mut v, &f, 80, 24);
+    assert!(rows[17].contains("Run …345678 ready"));
+    assert!(rows[19].contains("Run …345678 startup"));
+    f.rows[3].notes[1].details[2] = "Run mcp-ffff12345678".into();
+    assert!(!sized(&mut v, &f, 80, 24)[17].contains("…345678"));
+}

@@ -21,6 +21,26 @@ fn run(note: &Note) -> &str {
     field(note, "Run ").unwrap_or("unknown")
 }
 
+// Shorten only the collector's opaque IDs, and only when the suffix
+// identifies a single execution in the retained evidence.
+fn short_run(row: &Row, note: &Note) -> String {
+    let id = run(note);
+    if let Some(hash) = id.strip_prefix("mcp-")
+        && hash.len() > 8
+        && hash.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        let suffix = &hash[hash.len() - 6..];
+        if row
+            .notes
+            .iter()
+            .all(|n| run(n) == id || !run(n).ends_with(suffix))
+        {
+            return format!("…{suffix}");
+        }
+    }
+    id.into()
+}
+
 fn recovery(note: &Note) -> Option<(u64, u64)> {
     let (delay, id) = field(note, "Recovered after ")?.split_once("s · same run #")?;
     Some((delay.parse().ok()?, id.parse().ok()?))
@@ -50,6 +70,11 @@ impl Evidence {
             } => {
                 for (item, n) in self.items.iter_mut().zip(&row.notes) {
                     let status = host(n);
+                    if let Some(name) = n.title.strip_prefix("functions.")
+                        && !row.notes.iter().any(|other| other.title == name)
+                    {
+                        item.what = name.into();
+                    }
                     item.context = format!("Host {}", status.to_ascii_lowercase());
                     item.detail = format!("Host {status} · call #{}", n.id);
                     item.result = if let Some(code) = exit(n) {
@@ -98,7 +123,7 @@ impl Evidence {
                         .map_or("event", |(phase, _)| phase);
                     item.what = format!(
                         "Run {} {}",
-                        run(n),
+                        short_run(row, n),
                         if kind == "Ready" { "ready" } else { phase }
                     );
                     item.result = kind.into();
@@ -122,7 +147,7 @@ impl Evidence {
                 self.detail = "Readiness is an observation".into();
                 self.proof = "Server events only".into();
                 if recovered && let Some((ready, (delay, prior))) = matches.first() {
-                    self.title = format!("Run {} recovered after {delay}s", run(ready));
+                    self.title = format!("Run {} recovered after {delay}s", short_run(row, ready));
                     if startups(row) && row.notes.iter().any(|n| n.id == *prior && n.failed) {
                         self.detail = "Ready matched the failed startup".into();
                         self.proof = "Execution IDs matched   ·   Startup events only".into();
