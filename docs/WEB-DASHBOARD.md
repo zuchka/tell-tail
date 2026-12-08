@@ -86,6 +86,33 @@ revision. **Source details** offers a live search of all tool calls or MCP
 diagnostics. **Failures only** also reveals **Grouped problems**. These
 links open in new tabs so the original selection stays frozen.
 
+### Follow a count and save the evidence
+
+On an AI collector, select a call or server event in Watch and expand
+**Reliability and export**. The group starts with this tool or server.
+Choose an execution, server run or transport to change the group. Counts
+come from the frozen collector revision, including records beyond the
+20 previews. A file, desktop aggregate or MCP-only session has no such
+activity store.
+
+- **Frozen 60s** ends at the snapshot. Select a strip mark to also offer
+  **Selected 2s**. Reliability uses the call’s first receipt. The strip
+  counts arriving results, so a long call can start outside the selected
+  interval. **All retained** includes older records from the same intake.
+- Select a count, either side of a ratio, or a percentile. Open a record
+  to see its evidence. **Previous evidence** retraces the drill and
+  **Return to counts** restores focus. **Highlights and records** shows
+  failures, gaps, slow calls and recovery witnesses for the group.
+- **Preview incident export** shows the size, time bounds and privacy
+  details. Open the record count to review the complete group. The file
+  preserves the denominators and witnesses, even when you were looking
+  at one failure. Changing the group, time range or selected observation
+  clears the preview. **Save selected incident** downloads a local file.
+  [Reopen it offline](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident).
+
+Opening **Nearby events** closes reliability review. **Back** returns
+to frozen Watch. Only **Go live** or Space catches up with intake.
+
 ### Open the full readers
 
 In **Measurements and parsing**, **Live charts and exact totals** opens
@@ -94,10 +121,11 @@ The charts can advance independently. Close the tab to see the same frozen
 error. **Open live monitor** in the chart tab opens Watch on that file.
 
 On a collector, open **Sources** for desktop log counts and trace setup.
-On an AI collector, **More** offers **Activity timeline**, **Reliability
-and export**, **Saved history** and **Unmatched imports**. Esc closes it
+On an AI collector, **More** offers **Activity timeline**, **Saved history**
+and **Unmatched imports**. Esc closes it
 first, keeping Inspect open. Even without a selected source, the timeline
-has **Problems** and **Tools & MCP → MCP diagnostics**. On an MCP-only
+has **Problems**. **Tools & MCP** reaches both **Reliability** and
+**MCP diagnostics**. On an MCP-only
 collector, **MCP diagnostics** opens the timeline directly from Watch.
 The [Codex panel](PLUGIN-TRACING.md)
 stays in the current chat until you switch to **All desktop activity**.

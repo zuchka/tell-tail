@@ -75,6 +75,15 @@ the failure and Ready IDs and source times even if a preview drops out.
 Execution references are opaque and local to the reader. The browser
 compares this frozen data without fetching call inputs or outputs.
 
+Expanding reliability on an AI collector sends the activity row’s
+`revision` as `epoch`, `generation` as `as_of` and the observation ID as
+`anchor` to `GET /api/activity/reliability`. A pinned live summary can
+select the group containing that record before pagination. An excluded
+record gives an empty selection. The server returns the canonical
+evidence and incident preview links for that group. An expired pin
+returns HTTP 410. A cursor, saved dataset or export request cannot use
+`anchor`.
+
 Each visible tab requests one complete view at a time, normally 400 ms
 after its previous response. A hidden tab cancels its request. Failures
 retain the displayed view and back off up to eight seconds. Additional

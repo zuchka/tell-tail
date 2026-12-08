@@ -113,7 +113,13 @@ appearance preferences are saved in the browser; searches and evidence are not.
 
 ## Investigate reliability
 
-Open **More → Reliability and export** in the desktop dashboard. Choose
+In Watch, open a tool result or server observation. Choose
+[**Reliability and export** in Inspect](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence)
+to follow counts in the frozen minute. Use **Full investigation at this
+snapshot** to open the same group in a separate tab.
+
+For collector-wide comparisons, choose **More → Activity timeline →
+Tools & MCP → Reliability**. In this full reader, choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
 server** shows observations from the server logs. The default window is the last
 hour of source time. Use **All retained** to include older and undated records,
@@ -151,7 +157,9 @@ cargo run --locked -- ai --trace-replay tests/fixtures/tool-trace/reliability.nd
 
 ### Save and reopen a frozen incident
 
-Choose **Tool execution** or **MCP server execution**, then **Investigate**.
+In Inspect, choose **This execution** or **This server run** and open
+**Highlights and records**. In the full reader, choose **Tool execution**
+or **MCP server execution**, then **Investigate**.
 You can also investigate a qualified tool, transport server or passive MCP server.
 A tool execution can span multiple servers. The MCP execution view keeps each
 client and server distinct. Each record with unknown execution scope gets its own row.
@@ -163,6 +171,13 @@ still uses the call's source time or first receipt. A failure whose ordering
 time is unavailable has its own witness. The slowest call opens the last member
 of the ranked timing sample, including the ID tie-break. A qualifying recovery
 opens both the failed group and the matching ready event.
+
+Recovery requires a Ready strictly later than the last failure in the
+group. Equal timestamps leave the order indeterminate unless a later
+matching Ready arrives. Older incidents keep their recorded counts and
+show a warning if they treated a tie as recovery. New incidents with
+such ties use metric version 2 and require an updated reader. Other
+exports keep metric version 1.
 
 A dated per-call gap opens the affected call and shows when the collector
 observed the gap. Earlier records that carry only a gap flag show an unknown
@@ -328,7 +343,7 @@ Changes to the bytes or selection invalidate the cursor. For a call, the offset
 locates its first observed record. For an interrupted turn, it locates the
 abort or the start that remained open at end of input.
 
-In **More → Reliability and export**, select **Saved history**, **Codex CLI rollout**,
+In **More → Saved history**, select **Codex CLI rollout**,
 and the workspace. Choose **All retained** for an older run. Click a metric,
 then a record. Requests, structured completions and output markers for the same
 native call appear in one detail with recorded field values and individual

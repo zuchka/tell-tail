@@ -50,7 +50,8 @@ See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitati
 
 ## Investigate retained tool results
 
-In a source build, choose **More → Reliability and export**. In 0.6.0,
+In a source build, open a result and expand **Reliability and export** in
+[Inspect](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence). In 0.6.0,
 open **AI Activity → Tools & MCP → Reliability**
 to inspect per-tool or per-server outcomes. Each metric opens the records used
 to compute it, including both parts of a failure rate and the ranked timing
