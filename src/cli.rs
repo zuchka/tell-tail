@@ -87,7 +87,7 @@ Space to resume  · q to quit"
 #[command(
     version,
     about = start_help(),
-    after_help = "Press a in live Watch to add a file. In a web build, use Manage sources in the browser.
+    after_help = "Press a in live Watch to add a file. In a web build, use Sources in the browser.
 
 Agent activity
   tell-tail ai --open          Watch supported Codex and Claude Desktop logs

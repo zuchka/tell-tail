@@ -1,6 +1,7 @@
 import { drawStrip } from './time-strip.mjs';
 import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
+import { updateInputs } from './log-sources.mjs';
 
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
@@ -328,6 +329,7 @@ let connection = 'Connecting';
 function status(value) {
   connection = value;
   const trouble = ['Stale', 'Invalid frame', 'Reconnecting'].includes(value);
+  updateInputs(latest, trouble ? value : null);
   const now = latest?.rows.find(r => r.key === currentRow()?.key);
   const changed = frozen && (!now || now.revision !== currentRow()?.revision
     || ['Complete','Stopped','Failed','Paused','Stale'].includes(now.status) && currentRow()?.status !== now.status);

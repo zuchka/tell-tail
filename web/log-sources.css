@@ -12,3 +12,8 @@
 .log-source-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0}.log-source-fields label{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:600;min-width:0}.log-source-fields .full{grid-column:1/-1}.log-source-fields input,.log-source-fields select{width:100%;min-width:0;box-sizing:border-box}.log-source-fields small{font-weight:400;color:var(--tt-muted);line-height:1.5}.log-source-dialog details{border-block:1px solid var(--tt-border);padding:16px 0}.log-source-dialog summary{cursor:pointer}.log-source-dialog form>.log-source-actions{margin-top:20px;justify-content:flex-end}.log-source-status:empty{display:none}.log-source-status{line-height:1.5;font-size:13px}.log-source-confirm p{line-height:1.6}.log-source-overview .log-source-row:last-child{border-bottom:0}
 @media(max-width:640px){.log-source-dialog{padding:18px}.log-source-fields{grid-template-columns:1fr}.log-source-row{align-items:flex-start;flex-direction:column}.log-source-picker{align-items:stretch}.log-source-picker label{width:100%}.log-source-picker select{max-width:none}.log-source-actions button,.log-source-view{min-height:44px;box-sizing:border-box}.log-source-view{display:inline-flex;align-items:center}}
 @media(pointer:coarse){.log-source-dialog button,#user-sources button,.log-source-picker button,.log-source-picker select{min-height:44px}}
+.log-source-title strong { overflow-wrap: anywhere }
+.log-source-dialog .log-source-info { max-width: 100% }
+.log-source-dialog .log-source-title { gap: 4px 12px }
+.log-source-dialog .log-source-row { gap: 10px }
+.log-source-dialog .log-source-disclosure a { white-space: normal }

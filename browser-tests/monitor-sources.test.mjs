@@ -57,6 +57,32 @@ test('standalone session uses the protected file routes and one bounded snapshot
   assert.equal((await fetch(server.url + 'api/snapshot')).headers.get('x-tell-tail-streams-available'), '4');
 });
 
+test('Sources follows stdin through EOF while Inspect keeps its frozen position', async t => {
+  const server = await monitor();
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:360,height:680}});
+  page.setDefaultTimeout(6000);
+  server.child.stdin.write('ERROR frozen preview\n');
+  await page.goto(server.url);
+  await page.locator('#notes button').click();
+  const sources = page.getByRole('button', {name:'Sources', exact:true});
+  await sources.click();
+  const dialog = page.getByRole('dialog', {name:'Sources'});
+  await dialog.getByText(/needs a separate collector/).waitFor();
+  const input = dialog.locator('article');
+  await input.getByText('Launch input').waitFor();
+  assert.equal(await input.locator('button').count(), 0);
+  assert.doesNotMatch(await dialog.innerText(), /frozen preview/);
+  server.child.stdin.end();
+  await input.getByText('Complete').waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await sources.evaluate(b => b === document.activeElement));
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
+  assert.equal(await page.locator('#preview').textContent(), 'ERROR frozen preview');
+});
+
 test('two real tabs share a session file, while pause, freeze and removal stay independent', async t => {
   const { server, dir } = await session(t);
   const file = join(dir, 'worker.log');
@@ -73,7 +99,10 @@ test('two real tabs share a session file, while pause, freeze and removal stay i
   const dialog = manager.locator('dialog');
   const action = name => dialog.getByRole('button',{ name, exact:true }).tap();
   await dialog.getByText(/last for this session/).waitFor();
+  await dialog.locator('article').getByText('api.log', {exact:true}).waitFor();
+  assert.equal(await dialog.locator('article button').count(), 0);
   await action('Add log file');
+  assert.equal(await dialog.locator('article:visible').count(), 0);
   const label = '<img src=x> ' + 'worker'.repeat(16);
   await dialog.getByLabel('Name', {exact:true}).fill(label);
   await dialog.getByLabel('Local file path').fill(file);
@@ -86,14 +115,16 @@ test('two real tabs share a session file, while pause, freeze and removal stay i
   await page.locator('#inspect').tap();
   assert.equal(await page.locator('#name').textContent(), label);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await action('Pause');
+  assert.equal(await dialog.locator('article').count(), 2);
+  assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
+  await action('Pause source');
   await page.locator('#connection').getByText(/Paused/).waitFor();
   assert.match(await page.locator('#preview').textContent(), /retry failed/);
   await page.locator('#back').tap();
   await page.locator('#freeze').tap();
   await page.getByText('Paused', {exact:true}).first().waitFor();
   assert.equal(await page.locator('#notes').textContent(), '');
-  await action('Resume');
+  await action('Resume source');
   await page.locator('#notes').getByText('ERROR retry failed').waitFor();
   await action('Remove');
   await action('Remove source');
