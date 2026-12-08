@@ -1,88 +1,62 @@
-# One Tell-Tail, two workspaces
+# One monitor for local sources
 
-Tell-Tail is the product. Logs and AI Activity are complementary workspaces;
-ChatGPT and Codex are integrations. The workspace switch and shared appearance
-are available in Tell-Tail 0.5.0 and later. The commands below apply to 0.6.0 and later. In 0.5.0, `desktop` opened AI Activity.
+This guide describes the source build. Published 0.6.0 builds have a
+Logs / AI Activity switch. In this checkout, open Tell-Tail beside your
+code and choose the source you want to watch. Each launch owns its inputs.
 
-| Entry point | Opens first | What switching does |
+| Start here | What you see | Where to look next |
 | --- | --- | --- |
-| `tell-tail app.log --output web --open` | Logs | AI Activity explains how to open the plugin's collector or start an AI Activity session |
-| `tell-tail --demo --output web --open` | Logs | Keeps the existing log demo, charts and error review |
-| `tell-tail desktop --open` | Logs | Follows macOS unified logs or the Linux system journal |
-| `tell-tail ai --open` | AI Activity | Logs offers desktop aggregate metrics and user-selected application logs |
-| Managed plugin collector | AI Activity | Same two workspaces; application log sources are saved across collector restarts |
-| `tell-tail mcp --open` | Focused MCP diagnostics | Logs shows aggregate followed-log metrics; the AI Activity link retains this focused MCP session |
+| `tell-tail app.log` or `my-app 2>&1 \| tell-tail` | One file or pipe fills the terminal | Enter inspects the selected error. Press `a` in live Watch to add a file. |
+| `tell-tail app.log --output web --open` | The same minute in the browser | Select a mark or preview. **Log diagnostics** opens parsing and charts. |
+| `tell-tail --demo --output web --open` | A labeled synthetic log stream | Inspect an error and watch the quiet interval. |
+| `tell-tail desktop --open` | macOS unified logs or the Linux system journal | **Log diagnostics** shows the metrics for this stream. |
+| `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | **More** leads to coverage, trace setup, activity, problems, saved history and export. |
+| `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | **More** leads to server diagnostics, desktop counts and trace setup. |
+| Codex side panel | Retained calls for the adjacent chat | **Inspect** stays in that scope. **All desktop activity** explicitly widens it. |
+| `tell-tail incident open FILE` | A read-only snapshot of a single exported investigation | Follow a measurement to its evidence. The original collector can stay off. |
 
-The root URL preserves the collector's entry point. `/logs` is the metrics
-workspace; `/activity` is AI Activity or its explicit entry page when this
-process is only monitoring a file/stdin stream. `/mcp` retains focused diagnostics
-in AI Activity sessions. Explicit application-file selection is available through the
-protected [source-management API](LOG-SOURCES.md); no directory browsing, automatic
-port scanning or extra automatic log discovery is introduced.
+## Watch and Inspect
 
-Switching pages leaves the collector running. Opening AI Activity in a file
-monitor does not reinterpret arbitrary application logs as AI events. The entry
-page explains how to use an existing managed collector or open a temporary
-`tell-tail ai --open` session in a separate local dashboard. This preserves the
-original file/stdin input and process lifecycle.
+The [terminal](MONITORING.md#one-file-or-pipe-at-48--14) uses a bottom dock.
+The [browser](WEB-DASHBOARD.md#live-monitor) gives a single input the full
+width. With several inputs, select a source on the left or above the detail
+at narrow widths. Moving focus keeps the view live. Inspect pins the view
+while intake continues. Back or Esc returns to the same frozen view. Choose
+**Go live** or press Space to catch up.
 
-## Logs stays first-class
+## Existing links
 
-The original throughput and severity monitor keeps its rolling chart, severity
-history, parsing guidance, exact values, source freshness, error previews, freeze
-controls, terminal output, Prometheus and HTTP/SSE contract. Header styling and
-navigation change; file/stdin counting and parsing do not.
+- `/` and `/monitor` open Watch on live servers. Explicit trace replay and
+  saved investigation queries open the corresponding reader.
+- `/logs` opens log diagnostics. `/logs?source=ID` and `/monitor?source=ID`
+  select a configured file within that server. A missing file registration
+  produces an unavailable state. The link never creates a follower.
+- `/activity` opens the timeline on an AI collector. On a file or pipe
+  server it explains how to start a separate agent session. Find those
+  instructions in **Manage sources → How to add agent activity**.
+- `/mcp` opens server diagnostics on collectors. An MCP-only collector
+  keeps its focused reader at `/activity` too. Existing investigation
+  filters and pinned evidence links still work on the serving collector.
+- `/activity/reliability` offers per-tool and per-server evidence on AI
+  collectors. **Workspace** here means a registered project directory.
+  [Project filters and CLI history](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
 
-For AI Activity collectors, complete records from the existing follower also feed
-bounded `Stats` counters. The original metrics renderer and frame/SSE contract
-are reused. This aggregate stream counts record content bytes, excludes oversized
-and unfinished records, and includes bounded imported history when received.
-Charts measure collector processing time, not original event time. Both mirrored
-physical records count in Logs; AI Activity preserves MCP mirror deduplication.
-These differences are visible in the desktop Logs explanation.
+## Input boundaries
 
-Raw desktop bodies are classified transiently and discarded; there is no desktop
-recent-error buffer. Unavailable low-level ingestion diagnostics are hidden in
-that workspace; use AI Activity → Sources for follower coverage. General
-file/stdin Logs continues to offer its existing raw error previews and physical
-input-byte diagnostics. Tracing configuration is unchanged.
+**Manage sources** adds a selected [local file](LOG-SOURCES.md). Standalone
+file and pipe sessions forget additions on exit. Managed installations save
+the configuration locally. The dialog states which applies. Navigating
+between pages keeps collection running and never enables tracing, scans
+other ports or joins independent monitors.
 
-## Investigate a project in AI Activity
+**More → Desktop log counts** uses the existing desktop followers. These
+counts include complete record contents, including imported history at
+receipt time, and exclude oversized or unfinished records. Mirrored physical
+records count separately here. MCP investigations can deduplicate them.
+Desktop log bodies are discarded after classification. File and stdin
+sessions keep their bounded error previews and physical byte counts.
 
-Open **Tools & MCP → Reliability** for per-tool and per-server counts. The
-**Workspace** filter here identifies a registered project directory. Select a
-project to follow its calls, timings and recovery evidence through the same
-frozen investigation. Use **Unknown workspace** for records without a registered
-root. [Workspace registration and CLI history](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
-
-## Application log sources
-
-Use **Manage sources** in Logs or **Application logs** in AI Activity → Sources to
-add, edit, pause, resume or remove a regular local file. These sources retain the
-original error previews and diagnostics; automatic desktop capture stays metadata
-only. The managed plugin saves source configuration across collector restarts.
-See [application log sources](LOG-SOURCES.md) for persistence, parsing options,
-limits and the difference between pausing monitoring and freezing the display.
-
-## A shared product frame
-
-Both workspaces use the same Tell-Tail mark, Logs / AI Activity navigation,
-colors, typography and appearance control. Light, dark and system appearance
-carry between pages on the same dashboard origin. Existing AI Activity
-appearance preferences are read for migration; new preferences use
-`tell-tail-preferences`. Appearance and row density are stored as browser preferences; the current
-application-log selection uses tab session storage. Source configuration lives in
-the local collector registry, separately from those preferences. Storage
-restrictions still allow appearance changes for the current page.
-
-AI Activity keeps its compact event feed, inspector, time lanes and subnavigation.
-Logs keeps the visual structure suited to metrics and log review. The product
-frame is shared without forcing these different tasks into the same chart layout.
-Browser cache restoration reconnects AI Activity while keeping a paused view fixed.
-
-No beta packaging, release, version bump or changes to plugin installation are
-part of this pass. The plugin's descriptive text identifies its integration and
-both workspaces without creating a second product identity.
-
-See the [validation record](VALIDATION-WORKSPACES.md) for regression checks,
-reviewed screenshots and installed-collector acceptance.
+Browser appearance preferences use `tell-tail-preferences` on the local
+origin. The file selection travels in the URL. Neither setting controls
+the collector's persistent registry. The [0.6.0 validation record](VALIDATION-WORKSPACES.md)
+describes the previous navigation.

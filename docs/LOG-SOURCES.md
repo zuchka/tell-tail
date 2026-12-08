@@ -6,7 +6,8 @@ process, or plugin installation. Existing file/stdin CLI commands remain unchang
 
 ## Add and inspect a file
 
-1. Open **Logs → Manage sources**, or **AI Activity → Sources → Application logs**.
+1. In a source build, choose **Manage sources** in Watch. On a 0.6.0
+   installation, use **Logs → Manage sources** or **AI Activity → Sources → Application logs**.
 2. Choose **Add log file**, give it a name, and paste its absolute local path.
    On macOS, Finder's Option → Copy as Pathname supplies this path. This is a
    local file follower, not a browser upload or remote file picker.
@@ -14,7 +15,7 @@ process, or plugin installation. Existing file/stdin CLI commands remain unchang
    files remain in a waiting state until they appear. Only regular files are
    supported; directories, devices, sockets and named pipes are rejected.
 4. Set a format or expand **Parsing and limits** when needed, then save.
-5. Select the file in Logs, or use **View logs** from Sources.
+5. Select the file in Watch. **Log diagnostics** opens charts and exact counts.
 
 Each file uses the original engine: byte/record accounting, rotation and truncation
 handling, throughput and severity history, parsing coverage, exact values,
@@ -24,15 +25,14 @@ and nested JSON severity paths are available. Invalid combinations leave the for
 and existing source unchanged. Terminal, stdin, Prometheus and webhook capabilities
 remain available through their existing CLI commands; this is not a new alert editor.
 
-The desktop aggregate remains a separate choice in Logs. Its metadata-only metrics
+Find desktop counts under **More → Desktop log counts**. Its metadata-only metrics
 and counting semantics are unchanged. Application log bodies do not enter the AI
-Activity store, filters, timeline, or tool-call tracing pipeline. Selecting different
-sources reloads the metrics view so histories and counters cannot mix. The current
-selection follows the Logs link back from AI Activity within the same browser tab.
+Activity store, filters, timeline, or tool-call tracing pipeline. Selecting a file updates the focus in place. The diagnostics URL carries the
+file ID so **Open live monitor** can return to that file.
 
 ## Control monitoring
 
-- **Freeze display** preserves the visible metrics while collection continues.
+- **Freeze** in Watch and **Freeze display** in diagnostics preserve the visible metrics while collection continues.
 - **Pause** in source management stops that file's follower. Its final snapshot
   stays available in the current collector session; a collector restart clears it.
 - **Resume** or **Edit → Save** starts a new metrics session. Editing only the name
@@ -57,7 +57,8 @@ stored locally with private file permissions and atomic replacement. Invalid
 registries fail explicitly and are preserved. A lock prevents two collectors from
 writing the same registry concurrently. A failed save leaves active sources unchanged.
 
-Standalone `ai` or `mcp` web sessions keep sources only for that process unless
+Standalone file, pipe and system log sessions keep additions until exit.
+Standalone `ai` or `mcp` web sessions also keep sources only for that process unless
 a registry is selected explicitly:
 
 ```sh

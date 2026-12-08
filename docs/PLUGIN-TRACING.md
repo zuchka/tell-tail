@@ -3,12 +3,11 @@
 Available in Tell-Tail 0.5.0 with the default `web` feature. The collector receives **Codex OTLP HTTP/protobuf tool results**. The
 passive `tell-tail mcp --open` command still requires no client configuration.
 
-The [Activity workspace](DESKTOP-ACTIVITY.md) is the default for new managed
-collectors. Its Tools & MCP destination combines results with server diagnostics.
-The existing MCP dashboard remains at `/mcp`. The same installed collector supports
-[user-selected application logs](LOG-SOURCES.md), with saved settings and original
-log metrics/error review in Logs. Those previews are separate from metadata-only
-tool tracing.
+A source build opens [Watch](WORKSPACES.md) on the managed collector.
+**Tool details** opens the relevant investigation. **More** offers the activity
+timeline, trace setup, server diagnostics and saved evidence. The detailed
+MCP reader remains at `/mcp`. **Manage sources** can add [application files](LOG-SOURCES.md)
+to Watch. Their error previews stay separate from tool telemetry.
 
 The MCP dashboard’s Tool calls tab shows a bounded table with tool identity, outcome, duration,
 execution label, filters, pagination, and an inspector. Pause freezes the displayed
@@ -48,7 +47,8 @@ See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitati
 
 ## Investigate retained tool results
 
-In Tell-Tail 0.6.0 or later, open **AI Activity → Tools & MCP → Reliability**
+In a source build, choose **More → Reliability and export**. In 0.6.0,
+open **AI Activity → Tools & MCP → Reliability**
 to inspect per-tool or per-server outcomes. Each metric opens the records used
 to compute it, including both parts of a failure rate and the ranked timing
 sample. [Reliability metric definitions](DESKTOP-ACTIVITY.md#investigate-reliability)
@@ -193,6 +193,17 @@ disabled upgrades, explicit rollback, failed activation recovery, credential/con
 preservation, edited-exporter refusal, uninstall and interrupted cleanup recovery.
 
 ## Install the desktop plugin
+
+In a source build, the panel shows up to 30 recent calls from the existing
+feed. Its minute strip counts calls by **first receipt**. The feed has no
+separate result receipt time, so the strip cannot show when a late outcome
+arrived. Blank intervals can also mean older evidence fell outside the limit.
+
+Choose a tool or a two-second interval to **Inspect** the retained metadata.
+**Host completed** alone leaves the execution verdict unknown. Back or Esc
+returns frozen. Go live or Space resumes. Details use the same bounded response
+and never request a call from another chat. Switching scope clears the strip,
+list and pinned details before the next response arrives.
 
 For the tool activity panel, add `zuchka/tell-tail-plugins` in **Plugins → Add a marketplace** on an Apple Silicon Mac and install **Tell-Tail** 0.5.0 or later. In a local Codex chat, open the side-panel tab picker and choose **Tell-Tail**. The panel reads the existing managed collector and refreshes while visible. If it shows Offline, ask Tell-Tail to check tracing status. First-time persistent tracing requires setup and one Codex restart. Run a read-only tool in the adjacent chat and look for its name, outcome and duration. Turn on **All desktop activity** to include other local chats. Switch it off to return to this chat. Each newly opened panel starts with the switch off. If the panel asks for a collector upgrade, updating the managed collector clears its in-memory history.
 

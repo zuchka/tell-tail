@@ -1,8 +1,8 @@
 # Tell-Tail · AI Activity
 
 Run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
-release called this workspace `tell-tail desktop`.
-The AI Activity workspace combines supported local desktop observations, MCP
+release called this command `tell-tail desktop`.
+The agent collector combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
 databases or claim to observe every ChatGPT cloud operation.
 
@@ -11,22 +11,26 @@ databases or claim to observe every ChatGPT cloud operation.
 See the [implementation validation](VALIDATION-DESKTOP-ACTIVITY.md) for measured
 limits, native migration evidence and live capture results.
 
-## One Tell-Tail, two workspaces
+## Watch agent activity alongside logs
 
-Use the **Logs / AI Activity** switch beside the Tell-Tail name. ChatGPT and
-Codex identify this integration, not a separate product. `/activity` opens the
-activity workspace; `/logs` opens the original metrics dashboard with aggregate
-counts from the desktop logs already followed. No second follower is started.
-The metrics are based on complete record contents and source-reported severity;
-AI Activity applies its own event semantics. Ordinary warning-level connection
-closures can therefore contribute to Logs warnings without becoming Problems.
+In source builds, **Watch** opens with available tool results and server
+observations. A passive collector can show desktop log counts while it waits for
+those inputs. Choose **More → Sources and trace setup** to check coverage or
+**More → Activity timeline** for individual events. **Manage sources** adds a
+file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
+switch.
 
-Desktop Logs includes imported history at receipt time. Its byte counts exclude
+**More → Desktop log counts** opens `/logs` for the aggregate from the existing
+followers. The counts use complete record contents and source-reported severity.
+The activity timeline applies its own event semantics. An ordinary warning-level
+connection closure can count as a warning without becoming a Problem.
+
+The desktop aggregate includes imported history at receipt time. Its byte counts exclude
 line endings, oversized records, partial records and unread bootstrap history;
 raw previews and unavailable ingestion diagnostics are hidden. The Activity
 Sources view retains follower/discovery diagnostics. General file/stdin launches
 keep their original physical-byte counters, parsers and recent-error previews.
-See [workspaces](WORKSPACES.md) for the full entry-point contract.
+See [entry points](WORKSPACES.md) for the full entry-point contract.
 
 ## Start with Activity
 
@@ -41,8 +45,7 @@ tell-tail ai --once --output json
 `--open` opens the default browser once at startup. `--output web` prints the
 local URL without opening a browser. The login service does not open browser
 windows at login or after crashes. The plugin opens the URL from `tracing status`
-when you request the dashboard. The root page is **Activity**; **Tools & MCP** is
-one destination within it. `/mcp` keeps the existing detailed MCP dashboard.
+when you request the dashboard. The timeline remains at `/activity`. `/mcp` keeps the existing detailed MCP dashboard.
 The independent `tell-tail mcp` command and APIs remain compatible.
 
 On macOS, Tell-Tail checks both clients’ log directories. Codex Desktop supplies
@@ -106,7 +109,7 @@ appearance preferences are saved in the browser; searches and evidence are not.
 
 ## Investigate reliability
 
-Open **AI Activity → Tools & MCP → Reliability** in the desktop dashboard. Choose
+Open **More → Reliability and export** in the desktop dashboard. Choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
 server** shows observations from the server logs. The default window is the last
 hour of source time. Use **All retained** to include older and undated records,
@@ -321,7 +324,7 @@ Changes to the bytes or selection invalidate the cursor. For a call, the offset
 locates its first observed record. For an interrupted turn, it locates the
 abort or the start that remained open at end of input.
 
-In **AI Activity → Tools & MCP → Reliability**, select **Saved history**, **Codex CLI rollout**,
+In **More → Reliability and export**, select **Saved history**, **Codex CLI rollout**,
 and the workspace. Choose **All retained** for an older run. Click a metric,
 then a record. Requests, structured completions and output markers for the same
 native call appear in one detail with recorded field values and individual
