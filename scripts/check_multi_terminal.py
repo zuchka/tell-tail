@@ -18,7 +18,7 @@ BINARY = Path(os.environ.get("TELL_TAIL_TEST_BINARY", Path(__file__).resolve().p
 
 
 class Pane:
-    def __init__(self, cwd, *args, color=True):
+    def __init__(self, cwd, *args, color=True, home=None):
         self.master, self.slave = pty.openpty()
         self.screen = pyte.Screen(48, 14)
         self.stream = pyte.ByteStream(self.screen)
@@ -31,7 +31,7 @@ class Pane:
 
         self.proc = subprocess.Popen([BINARY, *args], cwd=cwd, stdin=subprocess.PIPE,
                                      stdout=self.slave, stderr=self.slave, preexec_fn=setup,
-                                     env={**os.environ, "HOME": str(cwd), "TERM": "xterm-256color",
+                                     env={**os.environ, "HOME": str(home or cwd), "TERM": "xterm-256color",
                                           "NO_COLOR": "" if color else "1"})
 
     def resize(self, width, height):
@@ -53,10 +53,10 @@ class Pane:
                 self.raw.extend(data)
                 self.stream.feed(data)
 
-    def expect(self, *parts, key=None, absent=()):
+    def expect(self, *parts, key=None, absent=(), timeout=5):
         if key:
             os.write(self.master, key)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + timeout
         while True:
             text = "\n".join(self.screen.display)
             if all(p in text for p in parts) and not any(p in text for p in absent):

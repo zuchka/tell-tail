@@ -164,3 +164,7 @@ The fixture generator changed only tool note details. `cargo test --locked --lib
 ## 8.3a · Preserve non-Codex observers through shared receiver upgrades and rollback
 
 `TELL_TAIL_TEST_BINARY` with `cargo test --locked --lib native_lifecycle_preserves_credentials_recovers_and_uninstalls -- --ignored` passed on the macOS GUI domain in 27.84 s. The temporary label covered Codex-only upgrade, failed activation recovery, receiver-only upgrade and rollback, preserved credentials, re-enabling Codex and uninstall. No live label used. Next, test installed picker activation.
+
+## 8.3b · Drive the packaged picker through real isolated Codex, Claude and Pi clients
+
+`python scripts/check_agent_install.py` passed from an extracted Cargo package using a test-only launchd label and ports. A single reviewed `tell-tail .` activated all three clients against mock models. Verified cancellation, five calls without duplicated Pi results, two simultaneous projects, resume, v delivery check, removal and original Claude bytes. The first harness stopped draining the PTY while awaiting inference and hit backpressure. Continuously draining it fixed the test. `check_terminal.py --monitor --alerts`, multi, attached, twelve project checks and backpressure all passed.

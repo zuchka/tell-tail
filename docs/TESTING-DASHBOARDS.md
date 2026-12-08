@@ -315,3 +315,19 @@ p95. The transport summary took 0.53 ms and its first call-evidence page took
 1.02 ms. Each figure uses 40 loopback HTTP reads, including JSON decoding in the
 benchmark client. These are single-machine measurements. Peak sampled memory
 increased by about 6.3 MiB. These timings end before browser rendering.
+
+### Installed agent picker checks
+
+On a Mac with a GUI launchd domain, local Codex, Claude Code and Pi
+executables and the PTY test environment, run
+`python scripts/check_agent_install.py`. This contributor test extracts
+a local Cargo package, substitutes a random test label and two unused
+loopback ports, and builds a temporary executable outside the checkout.
+It uses disposable homes and mock inference. The test drives the same
+`tell-tail .` picker as a user. Do not point a normal production label
+at a temporary home.
+
+For the separate OpenCode v2 service use
+`python scripts/check_opencode.py`. Hook fixtures run against a copied
+default build with `python scripts/check_agent_hooks.py`. The latter
+does not require Cursor or Grok Build and cannot verify a native prompt.
