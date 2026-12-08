@@ -184,3 +184,7 @@ During installed validation, `python scripts/check_agent_clients.py codex-tui co
 ## 8.3e · Restore reviewed observers when the final history change fails
 
 `cargo fmt --check` and `python scripts/check_agent_install.py` passed with an extracted package and isolated service. A non-private archive directory forced the final write to fail after client activation. The picker restored Codex, Claude Code and Pi, removed the job and left the project list unsaved. Retrying from a fresh picker succeeded. Reviewed repair then restarted the collector, restored authenticated delivery and correctly cleared the old last-result time. The native lifecycle suite also checks rollback when removing the final observer and is queued for integration.
+
+## 8.4a · Show the four-source first launch in the README and packaged guide
+
+Captured and visually checked a synthetic 74 × 21 picker PTY with two logs, Codex timing, Pi-only command inspection and history off. `cargo package --offline --locked --allow-dirty --no-verify` passed. Inspected the 460-file tarball and verified both README images and the bundled Pi observer. The guide distinguishes this checkout from the older installer. Next, verify the full walkthrough and scope claims.

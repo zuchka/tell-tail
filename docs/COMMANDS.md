@@ -53,7 +53,7 @@ without running individual setup commands. The `--choose` option in
 
 | Command | Purpose |
 | --- | --- |
-| `tell-tail .` | [Choose project logs and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. |
+| `tell-tail .` | [Choose project logs, agents and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. |
 | `tell-tail . --choose` | Open the picker immediately, even with a saved list. |
 | `tell-tail app.log` | Follow new records. Add `--from start` to include existing ones. |
 | `my-app 2>&1 \| tell-tail` | Measure stdout and stderr. Tell-Tail consumes the stream and emits reports. |

@@ -1,6 +1,13 @@
 These images use synthetic inputs. They show the source build. The public
 release keeps its own examples in the website repository.
 
+For agent-picker.png, use a 74 × 21 PTY and a disposable home with
+empty Claude Code and Pi settings and no other client files. Start the
+project picker in example with logs/api.log and logs/worker.log. Select
+both files, Codex timing and Pi command inspection. Capture the terminal
+cells before confirming. Verify four selected sources and history off.
+Cancel without installing anything.
+
 The 48 × 14 and 80 × 24 images came from real PTY sessions. For one file,
 feed api.log with the checkout timeouts from tests/fixtures/monitor/four.json.
 For the four-source case, use the two files and synthetic collector in
