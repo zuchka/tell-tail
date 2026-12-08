@@ -141,6 +141,9 @@ def main():
                            or '/browser-tests/' in name or '__pycache__' in name for name in names)
             assert package_name + '/LICENSE' in names
             assert package_name + '/Cargo.lock' in names
+            # The README shares one capture with the hosted guide bundle.
+            guides = [name for name in names if name.startswith(package_name + '/docs/guides/')]
+            assert guides == [package_name + '/docs/guides/screens/terminal.png'], guides
             assert package_name + '/src/web/mod.rs' in names
             assert package_name + '/tests/fixtures/output/empty-web-v1.json' in names
             for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs', 'logo.svg', 'favicon.svg', 'mcp.html', 'mcp.css', 'mcp.mjs']:
