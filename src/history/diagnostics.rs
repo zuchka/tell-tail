@@ -9,7 +9,7 @@ pub struct Health {
     pub last_gap_start_ms: Option<i64>,
     pub last_gap_end_ms: Option<i64>,
 }
-pub fn inspect(dir: &Path) -> Result<Health> {
+fn read_only(dir: &Path) -> Result<Connection> {
     let path = dir.join("history.sqlite3");
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Error::Disabled),
@@ -43,6 +43,11 @@ pub fn inspect(dir: &Path) -> Result<Health> {
     if !matches!(version, 1..=3) {
         return Err(Error::Storage);
     }
+    Ok(conn)
+}
+
+pub fn inspect(dir: &Path) -> Result<Health> {
+    let conn = read_only(dir)?;
     Ok(conn.query_row(
         "SELECT enabled,(SELECT max(saved) FROM versions),gaps,gap_start,gap_end FROM state WHERE singleton=1",
         [], |r| Ok(Health { enabled:r.get(0)?, last_saved_ms:r.get(1)?, gaps:r.get(2)?,
@@ -50,9 +55,81 @@ pub fn inspect(dir: &Path) -> Result<Health> {
     )?)
 }
 
+/// Read the user's retention choice without creating a store, scanning records
+/// or expiring evidence just because the project picker opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retention {
+    pub enabled: bool,
+    pub days: u32,
+    pub mib: u32,
+}
+
+impl Retention {
+    pub fn read(dir: &Path) -> Result<Self> {
+        let conn = match read_only(dir) {
+            Err(Error::Disabled) => {
+                return Ok(Self {
+                    enabled: false,
+                    days: 7,
+                    mib: 100,
+                });
+            }
+            other => other?,
+        };
+        Ok(conn.query_row(
+            "SELECT enabled,days,mib FROM state WHERE singleton=1",
+            [],
+            |r| {
+                Ok(Self {
+                    enabled: r.get(0)?,
+                    days: r.get(1)?,
+                    mib: r.get(2)?,
+                })
+            },
+        )?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toggling_capture_is_explicit_and_preserves_custom_retention() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("history");
+        let off = Retention::read(&dir).unwrap();
+        assert_eq!(
+            off,
+            Retention {
+                enabled: false,
+                days: 7,
+                mib: 100
+            }
+        );
+        off.set_enabled(&dir, false).unwrap();
+        assert!(!dir.exists());
+        off.set_enabled(&dir, true).unwrap();
+        assert!(Retention::read(&dir).unwrap().enabled);
+        super::super::Db::open(&dir, false)
+            .unwrap()
+            .enable(3, 25)
+            .unwrap();
+        let custom = Retention::read(&dir).unwrap();
+        assert!(matches!(off.set_enabled(&dir, true), Err(Error::Busy)));
+        custom.set_enabled(&dir, false).unwrap();
+        let paused = Retention::read(&dir).unwrap();
+        assert!(!paused.enabled);
+        paused.set_enabled(&dir, true).unwrap();
+        assert_eq!(
+            Retention::read(&dir).unwrap(),
+            Retention {
+                enabled: true,
+                days: 3,
+                mib: 25
+            }
+        );
+    }
+
     #[test]
     fn inspecting_an_old_archive_preserves_schema_and_expired_evidence() {
         let tmp = tempfile::tempdir().unwrap();
@@ -66,6 +143,7 @@ mod tests {
         drop(db);
         let path = dir.join("history.sqlite3");
         let before = fs::read(&path).unwrap();
+        assert_eq!(Retention::read(&dir).unwrap().days, 1);
         let h = inspect(&dir).unwrap();
         assert!(h.enabled);
         assert_eq!(
