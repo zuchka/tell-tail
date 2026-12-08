@@ -268,6 +268,12 @@ nav { flex-wrap: wrap }
 #find-strip .current::before { content: ""; position: absolute; inset: -6px 0 auto; height: 3px; background: var(--good); border-radius: 2px }
 #find-strip + .axis { margin-bottom: 16px; font-family: inherit; gap: 4px }
 #find-detail .good { margin-bottom: 10px }
+.find-nearby { margin: 16px 0 }
+.find-nearby h2 { font-size: 14px; color: var(--tt-text); margin-bottom: 4px }
+.find-nearby p { font-size: 12px; margin-bottom: 8px }
+.find-nearby button { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 9px 0; border: 0; border-top: 1px solid var(--tt-border); border-radius: 0; font-weight: 400; overflow-wrap: anywhere }
+.find-nearby time { color: var(--tt-muted); font-size: 12px }
+.find-nearby button span:last-child { color: var(--good) }
 #find-message { padding: 54px 16px; text-align: center }
 #find-message button { margin-top: 12px }
 @media (max-width: 760px) {

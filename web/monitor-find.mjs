@@ -37,10 +37,10 @@ function matchStrip(marks, pin, end, row) {
   if (witness) provenance.before(el('p', 'good', `Same run · failure #${witness.failure} followed by Ready #${witness.ready}`));
 }
 
-function evidence(row, item) {
+function evidence(item) {
   const fields = el('dl', 'inspect-fields');
   const field = (key, value) => fields.append(el('dt', '', key), el('dd', '', value));
-  field(row.result_receipt ? 'Result received' : 'Received', exact(row.watch_ms));
+  field(item.result_receipt ? 'Result received' : 'Received', exact(item.watch_ms));
   field('Source time', exact(item.occurred_ms));
   field('Source', sourceNames[item.source] || item.source);
   field('Scope', [scopes[item.scope] || 'Unknown', item.scope_ref].filter(Boolean).join(' · '));
@@ -60,8 +60,8 @@ function evidence(row, item) {
   for (const ref of item.evidence) {
     origin.append(el('p', '', `${ref.source} · generation ${ref.generation} · byte ${ref.offset}`));
   }
-  $('detail').replaceChildren(el('p', tone(row), `${names[row.category]} · #${row.id} · ${label(row)}`),
-    el('h1', '', title(row)), el('p', '', item.note), fields, origin);
+  $('detail').replaceChildren(el('p', tone(item), `${names[item.category]} · #${item.id} · ${label(item)}`),
+    el('h1', '', title(item)), el('p', '', item.note), fields, origin);
   if (item.advice) $('detail').append(el('p', '', item.advice));
 }
 
@@ -75,7 +75,8 @@ export function mountFind(frame, signal, exit) {
   // Six rows fit the rail. Server pages also have a byte limit, so keep
   // their actual boundaries and only the cursors needed to retrace them.
   const positions = [];
-  let page, next, listTop, windowTop;
+  const trail = [];
+  let page, next, listTop, windowTop, detailParams;
   const category = $('category'), range = $('range'), query = $('query'), diagnostics = $('diagnostics');
   const filters = [query, category, range, diagnostics];
   const minute = () => range.value === 'minute';
@@ -92,10 +93,16 @@ export function mountFind(frame, signal, exit) {
     const single = narrow.matches && opened;
     rail.hidden = single;
     detail.hidden = narrow.matches && !opened;
-    $('back').textContent = single ? '‹ Results' : '‹ Back';
+    $('back').textContent = trail.length ? '‹ Previous' : single ? '‹ Results' : '‹ Back';
   }
   function back() {
+    if (trail.length) {
+      const prior = trail.pop();
+      return inspect(prior, prior.followed);
+    }
     if (!narrow.matches || !opened) return exit();
+    active?.abort();
+    pending = null;
     opened = false;
     layout();
     selected?.focus({preventScroll:true});
@@ -103,6 +110,7 @@ export function mountFind(frame, signal, exit) {
     window.scrollTo(0, windowTop);
   }
   function message(text, action, run) {
+    trail.length = 0;
     results.hidden = true;
     opened = false;
     layout();
@@ -167,23 +175,53 @@ export function mountFind(frame, signal, exit) {
     $('back').textContent = '‹ Back';
   });
   function select(button, row, open) {
+    trail.length = 0;
     listTop = list.scrollTop;
     windowTop = scrollY;
-    selected?.setAttribute('aria-pressed', 'false');
-    selected = button;
-    selected.setAttribute('aria-pressed', 'true');
     opened = open;
+    inspect(row);
+  }
+  function inspect(row, restore) {
+    selected?.setAttribute('aria-pressed', 'false');
+    selected = [...list.children].find(button => button.dataset.id === row.id);
+    selected?.setAttribute('aria-pressed', 'true');
     layout();
-    if (open && narrow.matches) $('back').focus();
+    if (opened && narrow.matches || trail.length) $('back').focus();
     detail.textContent = 'Reading event…';
-    read('item/' + row.id + '?' + pin, item => {
+    read('item/' + row.id + '?' + detailParams, item => {
       if (item.id !== row.id || item.revision !== row.revision) return expire();
-      evidence(row, item);
-      if (minute() && page.strip?.length === 30) matchStrip(page.strip, frame.activity, end, row);
-      if (!minute() && (row.watch_ms < end - 60000 || row.watch_ms >= end)) {
+      evidence(item);
+      if (minute() && page.strip?.length === 30) matchStrip(page.strip, frame.activity, end, item);
+      if (!minute() && (item.watch_ms < end - 60000 || item.watch_ms >= end)) {
         const outside = el('p', '', 'Outside the frozen minute · Watch ends at ' + clock(end));
         outside.id = 'find-outside';
         detail.querySelector('dl').after(outside);
+      }
+      if (item.nearby.length) {
+        const section = el('section', 'find-nearby');
+        const headings = {tools:'tool calls', mcp:'MCP events', desktop:'desktop events', connections:'connection events'};
+        section.append(el('h2', '', 'Nearby ' + headings[item.category]),
+          el('p', '', 'Within 5s by receipt · Timing alone cannot establish a link.'));
+        let returnTo;
+        for (const peer of item.nearby) {
+          const link = el('button');
+          link.disabled = trail.length >= 16;
+          link.append(el('time', '', clock(peer.watch_ms)), el('span', '', title(peer)), el('span', '', '→'));
+          link.onclick = () => {
+            // Store positions only. Re-read evidence at the pin on every return.
+            trail.push({id:item.id, revision:item.revision, followed:peer.id, y:scrollY});
+            opened = true;
+            inspect(peer);
+          };
+          section.append(link);
+          if (peer.id === restore) returnTo = link;
+        }
+        if (trail.length >= 16) section.append(el('p', '', 'Choose Previous to retrace these events.'));
+        detail.querySelector('details').before(section);
+        if (restore) {
+          returnTo?.focus({preventScroll:true});
+          window.scrollTo(0, row.y);
+        }
       }
     });
   }
@@ -245,6 +283,7 @@ export function mountFind(frame, signal, exit) {
     else if (!narrow.matches) select(list.firstElementChild, rows[0], false);
   }
   function move(forward) {
+    trail.length = 0;
     const before = positions.at(-1);
     if (forward) positions.push(next);
     else positions.pop();
@@ -256,6 +295,7 @@ export function mountFind(frame, signal, exit) {
   older.addEventListener('click', () => move(true), {signal});
   newer.addEventListener('click', () => move(false), {signal});
   function load(delay = 0, keepPage = false) {
+    trail.length = 0;
     active?.abort();
     pending = null;
     clearTimeout(timer);
@@ -273,7 +313,6 @@ export function mountFind(frame, signal, exit) {
     $('coverage').hidden = true;
     const params = new URLSearchParams(pin);
     const {cursor} = positions.at(-1);
-    if (cursor) params.set('cursor', cursor);
     params.set('watch_at', frame.at_ms);
     if (minute()) {
       params.set('since', end - 60000);
@@ -287,6 +326,8 @@ export function mountFind(frame, signal, exit) {
       return;
     }
     if (term) params.set('q', term);
+    detailParams = params.toString();
+    if (cursor) params.set('cursor', cursor);
     timer = setTimeout(() => read('items?' + params, data => render(data, keepPage)), delay);
   }
   list.addEventListener('keydown', event => {
@@ -300,7 +341,9 @@ export function mountFind(frame, signal, exit) {
   }, {signal});
   narrow.addEventListener('change', () => {
     layout();
-    if (!narrow.matches && !selected && !results.hidden) list.firstElementChild?.click();
+    if (!narrow.matches && !results.hidden && !detail.querySelector('dl')) {
+      (selected || list.firstElementChild)?.click();
+    }
   }, {signal});
   for (const field of [category, range, diagnostics]) field.addEventListener('change', () => load(), {signal});
   query.addEventListener('input', () => load(160), {signal});

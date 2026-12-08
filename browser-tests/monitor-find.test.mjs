@@ -63,6 +63,13 @@ test('360 px · search a passive collector and return to the frozen minute durin
   const before = await detail.innerText();
   await append(records.split('\n')[0] + '\n', 4);
   assert.equal(await detail.innerText(), before);
+  const retry = detail.locator('.find-nearby button').filter({hasText:'reconnect scheduled'});
+  await retry.click();
+  await detail.getByRole('heading', {name:'ChatGPT reconnect scheduled'}).waitFor();
+  await page.locator('#find-back').getByText(/Previous/).click();
+  await retry.waitFor();
+  assert.ok(await retry.evaluate(el => el === document.activeElement));
+  assert.equal(await detail.innerText(), before);
   await page.keyboard.press('Escape');
   assert.ok(await closed.evaluate(el => el === document.activeElement));
   assert.equal(await page.locator('.find-hit').count(), 3);
@@ -177,6 +184,10 @@ test('rail pages cross API cursors without gaps, and filtering starts from the e
   await hits.last().click();
   const counts = await page.locator('#find-strip').getAttribute('aria-label');
   assert.equal([...counts.matchAll(/(\d+) matches/g)].reduce((sum, m) => sum + Number(m[1]), 0), 116);
+  await page.locator('.find-nearby button').first().click();
+  await page.locator('#find-detail h1').getByText(/opened/).waitFor();
+  await page.locator('#find-back').click();
+  await page.locator('#find-detail h1').getByText(/closed/).waitFor();
   await page.locator('#find-back').click();
   const last = await page.locator('#find-position').innerText();
   await page.locator('#find-newer').click();
