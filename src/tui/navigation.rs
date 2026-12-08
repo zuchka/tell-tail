@@ -102,7 +102,7 @@ impl Navigation {
         }
     }
 
-    pub fn key(&mut self, code: KeyCode, current: PublishedSnapshot, area: Rect) {
+    pub fn key(&mut self, code: KeyCode, current: &PublishedSnapshot, area: Rect) {
         let selected = monitor::fits(area).then_some(self.review.offset);
         match self
             .review
@@ -110,7 +110,7 @@ impl Navigation {
             .key(code, self.frozen.is_some(), selected)
         {
             Action::Handled => (),
-            Action::Pin => self.frozen = Some(current),
+            Action::Pin => self.frozen = Some(current.clone()),
             Action::Resume => self.frozen = None,
             Action::Detail => {
                 if monitor::fits(area)
@@ -125,7 +125,7 @@ impl Navigation {
             }
             Action::Watch => {
                 if monitor::fits(area) {
-                    let displayed = self.frozen.as_ref().unwrap_or(&current);
+                    let displayed = self.frozen.as_ref().unwrap_or(current);
                     self.review.scroll(code, &displayed.snapshot);
                 }
             }
@@ -288,7 +288,7 @@ mod tests {
         let mut nav = Navigation::default();
         let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
         let first = publish(&mut engine, 1, b"ERROR first\nERROR second\n");
-        nav.key(KeyCode::Down, first, SMALL);
+        nav.key(KeyCode::Down, &first, SMALL);
         let next = publish(&mut engine, 2, b"ERROR third\n");
         nav.refresh(&next);
         assert!(nav.frozen.is_none());
@@ -299,21 +299,21 @@ mod tests {
         assert!(nav.review.expired);
         nav.refresh(&next);
         assert!(!nav.review.expired);
-        nav.key(KeyCode::Char(' '), next, SMALL);
+        nav.key(KeyCode::Char(' '), &next, SMALL);
         let mut later = publish(&mut engine, 3, &b"ERROR later\n".repeat(21));
         later.snapshot.state = State::Waiting;
         nav.refresh(&later);
         assert_eq!(nav.review.live_state, Some(State::Waiting));
         assert_eq!(nav.displayed(&later).totals.records, 3);
-        nav.key(KeyCode::Char(' '), later.clone(), SMALL);
+        nav.key(KeyCode::Char(' '), &later, SMALL);
         nav.refresh(&later);
         assert!(nav.review.expired);
-        nav.key(KeyCode::Home, later.clone(), SMALL);
+        nav.key(KeyCode::Home, &later, SMALL);
         assert!(!nav.review.expired);
         assert_eq!(nav.review.offset, 0);
-        nav.key(KeyCode::PageDown, later.clone(), SMALL);
+        nav.key(KeyCode::PageDown, &later, SMALL);
         assert_eq!(nav.review.offset, 5);
-        nav.key(KeyCode::Char('f'), later.clone(), SMALL);
+        nav.key(KeyCode::Char('f'), &later, SMALL);
         assert!(nav.review.entries(&later.snapshot).is_empty());
         assert!(nav.frozen.is_none());
     }
@@ -335,18 +335,18 @@ mod tests {
         ] {
             let area = Rect::new(0, 0, w, h);
             let mut nav = Navigation::default();
-            nav.key(KeyCode::Down, current.clone(), area);
+            nav.key(KeyCode::Down, &current, area);
             assert!(nav.frozen.is_none());
             assert_eq!(nav.review.offset, 1);
-            nav.key(KeyCode::Enter, current.clone(), area);
+            nav.key(KeyCode::Enter, &current, area);
             nav.refresh(&later);
             assert_eq!(nav.review.controls.inspect.unwrap().index, 1);
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            nav.key(KeyCode::Esc, &later, SMALL);
             assert_eq!(
                 nav.displayed(&later).recent_errors[nav.review.offset].record,
                 1
             );
-            nav.key(KeyCode::Char(' '), later.clone(), area);
+            nav.key(KeyCode::Char(' '), &later, area);
             nav.refresh(&later);
             assert!(nav.frozen.is_none());
             assert_eq!(nav.review.offset, 2);
@@ -360,28 +360,28 @@ mod tests {
         let later = publish(&mut engine, 2, b"ERROR fourth\n");
         for manual_freeze in [false, true] {
             let mut nav = Navigation::default();
-            nav.key(KeyCode::Down, first.clone(), SMALL);
+            nav.key(KeyCode::Down, &first, SMALL);
             if manual_freeze {
-                nav.key(KeyCode::Char(' '), first.clone(), SMALL);
+                nav.key(KeyCode::Char(' '), &first, SMALL);
             }
             let at_enter = if manual_freeze { &later } else { &first };
-            nav.key(KeyCode::Enter, at_enter.clone(), SMALL);
+            nav.key(KeyCode::Enter, at_enter, SMALL);
             nav.refresh(&later);
             assert_eq!(nav.frozen.as_ref().unwrap().generation, 1);
             assert_eq!(nav.review.controls.inspect.unwrap().index, 1);
-            nav.key(KeyCode::Left, later.clone(), SMALL);
+            nav.key(KeyCode::Left, &later, SMALL);
             assert_eq!(nav.review.controls.inspect.unwrap().index, 2);
-            nav.key(KeyCode::End, later.clone(), SMALL);
+            nav.key(KeyCode::End, &later, SMALL);
             assert!(nav.review.controls.inspect.unwrap().scroll > 0);
-            nav.key(KeyCode::Char('?'), later.clone(), SMALL);
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            nav.key(KeyCode::Char('?'), &later, SMALL);
+            nav.key(KeyCode::Esc, &later, SMALL);
             assert!(!nav.review.controls.help);
             assert!(nav.review.controls.inspect.is_some());
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            nav.key(KeyCode::Esc, &later, SMALL);
             assert!(nav.review.controls.inspect.is_none());
             assert_eq!(nav.review.offset, 1);
             assert_eq!(nav.displayed(&later).totals.records, 3);
-            nav.key(KeyCode::Char(' '), later.clone(), SMALL);
+            nav.key(KeyCode::Char(' '), &later, SMALL);
             nav.refresh(&later);
             assert_eq!(nav.review.offset, 2);
             assert_eq!(nav.displayed(&later).totals.records, 4);

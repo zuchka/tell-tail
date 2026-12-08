@@ -81,7 +81,10 @@ impl Viewer {
     }
 
     pub fn editing_allowed(&self) -> bool {
-        self.pin.is_none() && !self.controls.help && self.controls.inspect.is_none()
+        !self.read_only
+            && self.pin.is_none()
+            && !self.controls.help
+            && self.controls.inspect.is_none()
     }
 
     fn notes<'a>(&self, r: &'a Row) -> Vec<&'a Note> {

@@ -112,24 +112,8 @@ pub fn run_files(
     let mut nav = Navigation::default();
     loop {
         let current = reader.latest();
-        nav.refresh(&current);
-        let multi = session.primary(&current);
-        let area = terminal
-            .draw(|frame| {
-                if let Some(live) = &multi {
-                    session.draw(frame, live);
-                } else {
-                    draw_review(
-                        frame,
-                        nav.displayed(&current),
-                        nav.frozen.is_some(),
-                        nav.review.controls.help,
-                        &nav.review,
-                    );
-                }
-                session.overlay(frame);
-            })?
-            .area;
+        let view = session.primary(&mut nav, &current);
+        let area = terminal.draw(|frame| session.draw(frame, &view))?.area;
         if current.snapshot.state.is_final() {
             return Ok(current.snapshot);
         }
@@ -138,11 +122,7 @@ pub fn run_files(
             continue;
         }
         if let Some(code) = session.poll(&stop)? {
-            let can_add = multi.is_some()
-                || (monitor::fits(area) && nav.frozen.is_none() && !nav.review.controls.help);
-            if !session.handle(code, multi.as_ref(), can_add) {
-                nav.key(code, current, area);
-            }
+            session.handle(code, view, area);
         }
     }
 }
@@ -158,14 +138,10 @@ pub(crate) fn run_sources(
     let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
     let terminal = restore.terminal.as_mut().expect("active terminal");
     while signals.requested.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        let mut live = source()?;
-        session.prepend_files(&mut live);
-        terminal.draw(|frame| {
-            session.draw(frame, &live);
-            session.overlay(frame);
-        })?;
+        let view = session.sources(source()?);
+        let area = terminal.draw(|frame| session.draw(frame, &view))?.area;
         if let Some(key) = session.poll(&signals.requested)? {
-            session.handle(key, Some(&live), !read_only);
+            session.handle(key, view, area);
         }
     }
     let sig = signals.requested.load(std::sync::atomic::Ordering::Relaxed);
