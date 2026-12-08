@@ -45,7 +45,7 @@ On a narrow panel, the same file fills the width. Open the image for a closer lo
 
 ## Add several files
 
-Use **a** in live terminal Watch or **Sources** in the browser. Additional files in this run are forgotten at exit.
+To save the files together, run `tell-tail .` in their project directory and choose them in the picker. Use **s** in live project Watch to edit that choice. For temporary additions, press **a** directly in live Watch or use **Sources** in a standalone browser session.
 
-[Add a worker →](sources.md) [Read the numbers →](metrics.md)
+[Watch a project →](sources.md) [Read the numbers →](metrics.md)
 { .next }

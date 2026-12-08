@@ -1,6 +1,20 @@
 # Install Tell-Tail
 
-The live monitor requires Tell-Tail 0.7.0 or later. The installer supports Apple Silicon Macs running macOS 14+ and x86_64 or ARM64 Linux.
+The installer supports Apple Silicon Macs running macOS 14+ and x86_64 or ARM64 Linux. The 0.6.0 release predates the project picker. Check for `--choose` in `tell-tail --help` to see whether your installed copy accepts directories.
+
+## Get the project picker { #project-build }
+
+To install the exact revision of these guides alongside a release, use Git and Rust 1.89 or later.
+
+```sh
+cargo install --locked --git https://github.com/zuchka/tell-tail.git \
+  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
+export PATH="$HOME/.local/share/tell-tail-preview/bin:$PATH"
+```
+
+In the same terminal, change to a project directory and run `tell-tail .`. Choose your logs and agents, then press **Enter** to remember them. [Follow the walkthrough](sources.md).
+
+Already have [this checkout](https://github.com/zuchka/tell-tail/tree/{{ref}})? Run `cargo build --locked` in its root and try `./target/debug/tell-tail /path/to/project` without installing it. The default build includes the browser and macOS capture support.
 
 ## Install and try it
 
@@ -21,19 +35,9 @@ The PATH change applies to this shell. Add it to your shell startup file to keep
 
 Use `brew install ding-labs/tap/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade ding-labs/tap/tell-tail`.
 
-To try the exact revision of these guides alongside a release, use Git and Rust 1.89 or later.
-
-```sh
-cargo install --locked --git https://github.com/zuchka/tell-tail.git \
-  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
-~/.local/share/tell-tail-preview/bin/tell-tail --demo
-```
-
-From a checkout of [this revision](https://github.com/zuchka/tell-tail/tree/{{ref}}), run `cargo build --locked` and replace `tell-tail` in the examples with `./target/debug/tell-tail`. The default build includes the browser.
-
 ## Connect your own tools
 
-A file or pipe works offline. To add an agent, start with [supported desktop logs](watch.md) or a [synthetic server](servers.md). Tool results require an explicit capture setup.
+A file or pipe works offline. On a Mac, use the same [project picker](sources.md) to set up [tool results](watch.md#tracing), [command inspection](commands.md) and [history](history.md). No separate exporter package or chat plugin is needed.
 
 [Read the monitor →](logs.md) [Troubleshoot installation →](troubleshooting.md)
 { .next }
