@@ -100,12 +100,15 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 }
 @media (max-width: 460px) {
   .past .brand { font-size: 0; gap: 0 }
+  body[data-kind=activity]:not(.past) #freeze { padding-inline: 6px; white-space: nowrap }
   #history-filters select { field-sizing: content; min-height: 38px }
   #history-panel .identity { flex-wrap: wrap }
   #history-title { white-space: normal }
 }
-@media (max-width: 345px) {
+@media (max-width: 359px) {
   body[data-kind=activity] .brand { font-size: 0; gap: 0 }
+}
+@media (max-width: 345px) {
   #minute-label { display: none }
   #state { margin-left: auto }
 }

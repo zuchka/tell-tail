@@ -61,7 +61,7 @@ test('the time selector isolates saved and unmatched records and restores a froz
       await one.click();
       await panel.locator('.members tbody').waitFor();
       await panel.getByText('Return to counts').click();
-      await panel.getByLabel('Saved time range').selectOption('hour');
+      await panel.getByLabel('Saved interval').selectOption('hour');
       await panel.getByText(/including records with no source time/).waitFor();
       assert.ok(await panel.getByRole('button',{name:'Missing source time, 1'}).isVisible());
     }
@@ -141,7 +141,7 @@ test('saved group pages and time filters hold the same commit until Refresh',asy
   assert.equal(await panel.locator('.archive-rail').count(),0);
   await panel.getByText('Preview incident export').click();
   await panel.getByText('Save selected incident').waitFor();
-  await panel.getByLabel('Saved time range').selectOption('hour');
+  await panel.getByLabel('Saved interval').selectOption('hour');
   await panel.getByText(/No retained observations/).waitFor();
   assert.equal(await panel.getByText('Save selected incident').count(),0);
   const hour=await query();
@@ -151,7 +151,7 @@ test('saved group pages and time filters hold the same commit until Refresh',asy
   for (const key of ['epoch','as_of','floor']) assert.equal(receipt.get(key),first.get(key));
   assert.equal(receipt.get('until'),hour.get('until'));
   assert.equal(receipt.get('clock'),'receipt');
-  await panel.getByLabel('Saved time range').selectOption('all');
+  await panel.getByLabel('Saved interval').selectOption('all');
   await count.getByText('28',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'Refresh'}).click();
   await count.getByText('29',{exact:true}).waitFor();

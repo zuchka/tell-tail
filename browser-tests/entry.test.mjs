@@ -166,6 +166,10 @@ test('the time selector and timeline replace More even without a selected source
     assert.equal(await page.getByRole('button',{name:'More',exact:true}).count(),0);
     const time = page.getByLabel('Time window',{exact:true});
     assert.equal(await time.inputValue(),'minute');
+    if (!path) {
+      const resume=page.getByRole('button',{name:'Go live'});
+      assert.equal((await resume.boundingBox()).height,(await time.boundingBox()).height);
+    }
     assert.deepEqual(await time.locator('option').allTextContents(),['Last 60s','Saved history','Unmatched imports']);
     const links = page.locator('nav a:visible');
     assert.deepEqual(await links.allTextContents(),['Activity timeline']);
