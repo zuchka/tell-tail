@@ -203,10 +203,23 @@ test('the timeline reaches tools, problems, reliability and MCP diagnostics with
   await watch.getByRole('button',{name:'Find activity'}).click();
   await watch.getByText('No retained activity yet.').waitFor();
   await watch.getByText('Tool telemetry · disabled').waitFor();
+  // A popup can paint the navigation before the module installs its handlers.
+  const ready = Promise.withResolvers();
+  await watch.context().route('**/activity.mjs', async route => {
+    await ready.promise;
+    await route.continue();
+  });
   const popup = watch.waitForEvent('popup');
   await watch.getByRole('link',{name:/Full timeline/}).click();
   const page = await popup;
   await page.setViewportSize({width:360,height:800});
+  const problems = page.locator('[data-view=problems]');
+  try {
+    await problems.waitFor();
+    assert.ok(await problems.isDisabled());
+  } finally {
+    ready.resolve();
+  }
   assert.equal(await watch.locator('#state').innerText(), 'Frozen');
   for (const view of ['problems', 'tools']) {
     await page.locator('[data-view='+view+']').click();

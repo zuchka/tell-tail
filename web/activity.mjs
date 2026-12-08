@@ -76,7 +76,11 @@ function syncControls(){
   $('mcp-link').hidden=$('reliability-link').hidden=state.view!=='tools';
   const f=filter();$('scope-filter').hidden=!f.scope;$('scope-filter').textContent=f.scope ? `×  ${f.scopeLabel}` : '';
   $('view-title').textContent=labels[state.view];
-  document.querySelectorAll('[data-view]').forEach(n=>{if(n.dataset.view===state.view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+  for(const button of document.querySelectorAll('[data-view]')){
+    button.disabled=false;
+    if(button.dataset.view===state.view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
   $('query-controls').hidden=state.view==='sources';$('sources-view').hidden=state.view!=='sources';$('rows').hidden=state.view==='sources';$('list-heading').hidden=state.view==='sources';$('pagination').hidden=state.view==='sources';
   for(const id of ['client','source','plugin','server','outcome','historical'])$(id).value=f[id];
   $('search').value=f.q;$('diagnostics').checked=f.diagnostics;
