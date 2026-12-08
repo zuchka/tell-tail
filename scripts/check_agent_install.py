@@ -106,6 +106,25 @@ supports_websockets = false
         and codex.read_text() == base
         and claude.read_bytes() == original
     )
+    # Fail the last reviewed preference after client activation. A public
+    # history directory must be rejected and all observers restored.
+    history = home / "history"
+    history.mkdir()
+    history.chmod(0o755)
+    with pane() as t:
+        t.expect("0 selected", "demo.log")
+        t.expect(
+            "Review changes",
+            "Remember activity",
+            key=stage[:-1] + home_key + down * 2 + b" \r",
+        )
+        t.expect("History update failed", key=b"y", timeout=35)
+        t.quit()
+    assert not ext.exists() and claude.read_bytes() == original
+    assert "[otel" not in codex.read_text()
+    assert not list((home / "Library/LaunchAgents").glob("*.plist"))
+    assert not list((app / "projects").glob("*.json"))
+    history.chmod(0o700)
     with pane() as t:
         t.expect("0 selected", "demo.log")
         t.expect("Review changes", "y Apply changes", key=stage)
@@ -219,6 +238,12 @@ supports_websockets = false
         )
         t.expect("4 selected", "[x] Pi · live", key=b"s")
         t.expect("Delivery OK", "last result", key=home_key + down * 5 + b"v")
+        t.expect("Repair and restart", key=b"r\r")
+        t.expect("LIVE", "Pi", "demo.log", key=b"y", timeout=25)
+        t.expect("4 selected", "[x] Pi · live", key=b"s")
+        t.expect(
+            "Delivery OK", "waiting for first result", key=home_key + down * 5 + b"v"
+        )
         t.expect(
             "Review changes", key=home_key + b" " + down * 3 + b" " + down * 2 + b" \r"
         )

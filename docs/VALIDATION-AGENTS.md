@@ -180,3 +180,7 @@ macOS 27 arm64, default build. `cargo test --locked --lib service::preferences` 
 ## 4.1 · Exercise interactive Codex with the same isolated exporter checks
 
 During installed validation, `python scripts/check_agent_clients.py codex-tui codex` passed all four runs on 0.171.0-alpha.13.2 with a local mock model. Each produced one real timed call, matching command and exit code only when requested. The first ad hoc TUI probe started a temporary daemon that raced cleanup. The repeatable test uses the inline UI with `--no-daemon` and disables network Git transports. Shared native IDs are covered by store tests. Simultaneous Desktop and CLI delivery still needs a disposable Desktop profile.
+
+## 8.3e · Restore reviewed observers when the final history change fails
+
+`cargo fmt --check` and `python scripts/check_agent_install.py` passed with an extracted package and isolated service. A non-private archive directory forced the final write to fail after client activation. The picker restored Codex, Claude Code and Pi, removed the job and left the project list unsaved. Retrying from a fresh picker succeeded. Reviewed repair then restarted the collector, restored authenticated delivery and correctly cleared the old last-result time. The native lifecycle suite also checks rollback when removing the final observer and is queued for integration.

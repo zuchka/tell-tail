@@ -7,9 +7,10 @@ pub(super) fn only(paths: &Paths) -> bool {
     paths.root.join("receiver-only").is_file()
 }
 
-pub fn apply(changes: &[Change]) -> io::Result<()> {
+/// Keep the client edits reversible until the last reviewed preference commits.
+pub fn apply(changes: &[Change], finish: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     if changes.is_empty() {
-        return Ok(());
+        return finish();
     }
     if !cfg!(target_os = "macos") {
         return Err(io::Error::other("Login service unavailable"));
@@ -24,13 +25,18 @@ pub fn apply(changes: &[Change]) -> io::Result<()> {
         .mode(0o600)
         .open(&lock)
         .map_err(|_| io::Error::other("Another setup is in progress"))?;
-    let result = apply_at(&paths, changes, &std::env::current_exe()?);
+    let result = apply_at(&paths, changes, &std::env::current_exe()?, finish);
     drop(guard);
     let _ = fs::remove_file(lock);
     result
 }
 
-pub(super) fn apply_at(paths: &Paths, changes: &[Change], binary: &Path) -> io::Result<()> {
+pub(super) fn apply_at(
+    paths: &Paths,
+    changes: &[Change],
+    binary: &Path,
+    finish: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     for c in changes {
         c.check()?
     }
@@ -115,10 +121,12 @@ pub(super) fn apply_at(paths: &Paths, changes: &[Change], binary: &Path) -> io::
             stopped = true;
         }
         if !needed {
-            if read(&paths.plist)? != plist(&paths.root, &install, &paths.label) {
+            let mut removal = Change::read(paths.plist.clone())?;
+            if removal.before != Some(plist(&paths.root, &install, &paths.label)) {
                 return Err(owned());
             }
-            fs::remove_file(&paths.plist)?;
+            removal.after = None;
+            return clients::transaction(&[removal], finish);
         } else {
             if !was_loaded || stopped {
                 started = true;
@@ -130,7 +138,7 @@ pub(super) fn apply_at(paths: &Paths, changes: &[Change], binary: &Path) -> io::
                 return Err(io::Error::other("Local receiver did not verify"));
             }
         }
-        Ok(())
+        finish()
     });
     if result.is_err() {
         if started {

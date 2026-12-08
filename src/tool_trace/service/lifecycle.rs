@@ -454,10 +454,20 @@ mod tests {
         .unwrap();
         let changes = plan.plan(Some("fixture".into()), false).unwrap();
         private_dir(&paths.root.join("trace.agents")).unwrap();
-        shared::apply_at(&paths, &changes, &binary).unwrap();
+        let fail = || Err(io::Error::other("history update failed"));
+        assert!(shared::apply_at(&paths, &changes, &binary, fail).is_err());
+        assert!(!observer.exists() && !clients::active(&paths.root));
+        assert!(healthy(&paths.install().unwrap()));
+        shared::apply_at(&paths, &changes, &binary, || Ok(())).unwrap();
         disable(&paths).unwrap();
         assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
         assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        // Undo a failed history change even after stopping the final observer.
+        let remove =
+            clients::removal(&paths.root, crate::tool_trace::agent::Agent::Pi, intake).unwrap();
+        assert!(shared::apply_at(&paths, &remove, &binary, fail).is_err());
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
         assert_eq!(read(&observer).unwrap(), "fixture");
         // A service with no Codex exporter still owns a live receiver.
         upgrade(&paths, &binary, None).unwrap();

@@ -429,6 +429,25 @@ impl Options {
     }
 
     pub(super) fn apply(&self, show_tools: bool) -> io::Result<()> {
+        let retention = self.retention.filter(|_| self.changed(History));
+        if let Some(expected) = retention
+            && history::directory()
+                .and_then(|dir| Retention::read(&dir))
+                .ok()
+                != Some(expected)
+        {
+            return Err(io::Error::other("History changed · reopen settings"));
+        }
+        let finish = || -> io::Result<()> {
+            if let Some(r) = retention {
+                history::directory()
+                    .and_then(|dir| r.set_enabled(&dir, self.on(History)))
+                    .map_err(|_| {
+                        io::Error::other("History update failed · check saved settings")
+                    })?;
+            }
+            Ok(())
+        };
         #[cfg(feature = "web")]
         let mut changes = vec![];
         #[cfg(feature = "web")]
@@ -453,7 +472,7 @@ impl Options {
             )?;
         }
         #[cfg(feature = "web")]
-        if let Err(e) = service::shared::apply(&changes) {
+        if let Err(e) = service::shared::apply(&changes, finish) {
             if let Some(c) = self.capture
                 && (self.changed(Monitor(Codex)) || self.changed(Inspect(Codex)))
                 && Capture::read()?.apply(c.enabled, c.inspect, false).is_err()
@@ -463,13 +482,9 @@ impl Options {
             return Err(e);
         }
         #[cfg(not(feature = "web"))]
-        let _ = show_tools;
-        if self.changed(History)
-            && let Some(retention) = self.retention
         {
-            history::directory()
-                .and_then(|dir| retention.set_enabled(&dir, self.on(History)))
-                .map_err(|_| io::Error::other("History update failed · check saved settings"))?;
+            let _ = show_tools;
+            finish()?;
         }
         Ok(())
     }
