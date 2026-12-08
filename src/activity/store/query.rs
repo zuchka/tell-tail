@@ -154,6 +154,8 @@ pub struct Facets {
 #[derive(Serialize)]
 pub struct Page {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub strip: Option<[super::watch::Mark; 30]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retained: Option<usize>,
     pub schema_version: u32,
     pub collector_epoch: String,
@@ -223,15 +225,22 @@ impl Store {
             None
         };
         let all = self.view(as_of)?;
+        // Find has no provider or server pickers. Leave room for its strip
+        // inside the existing response limit and omit unrelated facet names.
+        let facet_items = if filter.watch.is_none() {
+            all.as_slice()
+        } else {
+            &[]
+        };
         let facets = Facets {
-            plugins: all
+            plugins: facet_items
                 .iter()
                 .filter_map(|i| i.plugin.clone())
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .take(128)
                 .collect(),
-            servers: all
+            servers: facet_items
                 .iter()
                 .filter_map(|i| i.server.clone())
                 .collect::<BTreeSet<_>>()
@@ -281,6 +290,10 @@ impl Store {
             last = Some(i.ordinal);
         }
         Ok(Page {
+            strip: filter
+                .watch
+                .zip(filter.since_ms)
+                .map(|(clock, start)| super::watch::strip(&all, &matches, clock, start)),
             retained: filter.watch.map(|_| all.len()),
             schema_version: SCHEMA_VERSION,
             collector_epoch: self.epoch.clone(),
