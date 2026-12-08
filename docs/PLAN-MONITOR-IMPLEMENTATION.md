@@ -10,14 +10,14 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-**Phases 1–4 are implemented in this checkout.** Watch a single file or pipe
+**The code for Phases 1–5 is implemented in this checkout.** Watch a single file or pipe
 at [48 × 14](MONITORING.md#one-file-or-pipe-at-48--14) and
 [80 × 24](MONITORING.md#one-file-or-pipe-at-80--24). Add several sources and
 try the [compact](MONITORING.md#several-sources-at-48--14) and
 [standard](MONITORING.md#several-sources-at-80--24) layouts.
-In a browser, choose **Logs → Open live monitor** for
+Browser launches open Watch directly with
 [full-width or split focus](WEB-DASHBOARD.md#live-monitor).
-**Next up is [Phase 5, entry points and rollout](#5-migrate-entry-points-then-retire-the-switch).**
+**The [Phase 5 checks](#phase-5-verification-december-7-2026) passed locally. The six-developer usability study is still open.**
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -458,7 +458,8 @@ standalone, AI and MCP web servers. The [browser projection](../src/web/monitor/
 reads the same publications and classifications as the terminal. The
 [shared minute](../tests/fixtures/monitor/browser.json) is checked by Rust
 and the [browser validator](../browser-tests/monitor-frame.test.mjs).
-The original root pages, links, SSE and v1 metrics remain available.
+Phase 4 left the original root pages in place. Phase 5 changed the defaults
+and retained the diagnostic links, SSE and v1 metrics.
 
 - A paced Chromium run against a local collector followed two real files
   with synthetic Codex and MCP receipts. The API showed 7,240 records in
@@ -508,6 +509,65 @@ everywhere. Start with one file, inspect an error, add sources, find the quiet
 worker, separate the failed process from host completion, and verify the
 matching recovery. Run the [usability check](PLAN-ONE-MONITOR.md#layout-test).
 Record actual results and revise confusing labels before broadening scope.
+
+### Phase 5 verification, December 7, 2026
+
+Source builds open Watch at `/` for files, pipes, system logs, demos and
+live AI and MCP collectors. The [entry-point guide](WORKSPACES.md) maps
+the retained diagnostic URLs. Explicit trace replays open their recorded
+timeline. No installed collector, plugin or published build was changed.
+
+- [Collector tests](../browser-tests/entry.test.mjs) covered passive desktop
+  counts without raw bodies, authenticated MCP tool results, saved links
+  and pinned activity records. [Source navigation](../browser-tests/monitor-sources.test.mjs)
+  returned to the selected file and explained a missing source. The old
+  workspace switch is gone. The original diagnostic readers remain reachable.
+- The [panel test](../browser-tests/panel/activity.test.mjs) ran against the
+  desktop-panel binary, a local fixture collector and sandboxed Chromium at
+  360 px. Both host transports kept chats isolated, pinned a call over a
+  refresh, caught up on Go live and discarded a delayed desktop response.
+  The feed exposes up to 30 calls with first receipt times. It cannot supply
+  the separate result receipt timeline available to the full collector.
+- [Saved evidence](../browser-tests/history.test.mjs) preserved the selected
+  group, project and snapshot through Inspect and Back. [Offline tests](../browser-tests/incident.test.mjs)
+  reopened an export after shutting down the collector and removing the
+  replay. The viewer contacted only its own loopback origin and rejected
+  links to another bundle. These views show frozen group totals and linked
+  records. The summary API supplies no minute buckets.
+- Rust passed 326 tests with defaults, 261 without default features and 267
+  with snapshot notifications alone. The opt-in native service lifecycle
+  test remained ignored. Formatting, Clippy with warnings denied, output
+  and backpressure checks passed. All 91 browser tests passed with
+  `RUN_HEADED_TESTS=1`. The panel test ran separately. Real PTY checks covered
+  48 × 14 and 80 × 24, file and stdin, alerts, mixed inputs, two attachments,
+  resize, disconnection, terminal restoration and a stalled output device.
+
+#### Local browser comparison
+
+Compared Phase 4 (`ad60f09`) with the Phase 5 browser code (`f9cd64e`) in
+unoptimized builds on the same Mac. Each run used one visible Chromium tab,
+four idle seconds, 30,000 synthetic error lines over three seconds to cycle
+the preview buffer, then six individually timed errors. The timing includes
+the wait until browser text was visible on an animation frame. The first
+and third rows each cover two runs. The middle row is a single comparison.
+
+| Page | Median / max visible delay | Collector CPU idle / under input, % of one core | Peak sampled RSS | Idle network per tab |
+| --- | --- | --- | --- | --- |
+| Phase 4 `/monitor` | 281 / 372 ms | 2.0–2.5 / 7.0–7.6 | 11.7 MiB | 2.5 reads/s |
+| Phase 4 `/` charts | 126 / 135 ms | 1.7 / 4.7 | 10.8 MiB | One SSE stream |
+| Phase 5 `/` Watch | 268 / 372 ms | 0.8–2.5 / 3.3–7.0 | 11.7 MiB | 2.5 reads/s |
+
+All runs counted 30,007 records including the initial probe, had at most
+one active API request per tab and shut down in 257–258 ms on SIGTERM.
+Watch retains its 400 ms polling interval. In this sample an error appeared
+about 140 ms later than on the old default SSE chart page, still available
+at `/logs`. The short samples show considerable CPU variation and do not
+establish a sustained throughput or memory bound.
+
+**Open validation.** The [six-developer layout test](PLAN-ONE-MONITOR.md#layout-test)
+has not been run. The ten-second description, 30-second identification and
+five-of-six targets remain unmeasured. Automated tests cannot establish
+whether someone will choose to leave the monitor open.
 
 ## Verification and delivery
 
