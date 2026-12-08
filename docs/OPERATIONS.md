@@ -226,3 +226,8 @@ would affect that process across projects and could compete with existing
 destinations. This checkout enables neither fallback. Unknown versions,
 missing authentication and remote endpoints stay offline. No additional
 user setup command is required.
+
+A shared receiver can keep running with Codex disabled. An upgrade or
+rollback must still serve the remaining observers. Tell-Tail checks their
+scope protocol before accepting the replacement and restores the prior
+collector on failure. No Codex exporter is added during that transition.

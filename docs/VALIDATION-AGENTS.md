@@ -160,3 +160,7 @@ The fixture generator changed only tool note details. `cargo test --locked --lib
 ## 8.2 · Expose only proven local parent numbers at the inspected revision
 
 `cargo test --locked --lib providers_isolate_native_ids` and five `node --test browser-tests/agents.test.mjs browser-tests/tool-trace.test.mjs` checks passed, including privacy, pinned parent, mobile inspection, explicit input requests, wrapper links and offline replay. A missing or expired parent stays absent. The preceding dashboard suite exercised Find, archive and incident readers. Next, verify shared lifecycle transitions.
+
+## 8.3a · Preserve non-Codex observers through shared receiver upgrades and rollback
+
+`TELL_TAIL_TEST_BINARY` with `cargo test --locked --lib native_lifecycle_preserves_credentials_recovers_and_uninstalls -- --ignored` passed on the macOS GUI domain in 27.84 s. The temporary label covered Codex-only upgrade, failed activation recovery, receiver-only upgrade and rollback, preserved credentials, re-enabling Codex and uninstall. No live label used. Next, test installed picker activation.

@@ -78,8 +78,14 @@ fn replace(
     let owned_path = paths.root.join("otel.toml");
     let owned = read(&owned_path)?;
     // Validate ownership even for a disabled installation; never reconfigure a different exporter.
-    setup_config::disable(original_config.as_deref().unwrap_or(""), &owned)?;
-    let configured = setup_config::is_enabled(original_config.as_deref().unwrap_or(""), &owned);
+    let receiver_only = shared::only(paths);
+    if !receiver_only {
+        setup_config::disable(original_config.as_deref().unwrap_or(""), &owned)?;
+    }
+    let exporter = !receiver_only
+        && setup_config::is_enabled(original_config.as_deref().unwrap_or(""), &owned);
+    let observers = clients::active(&paths.root);
+    let configured = exporter || (receiver_only && observers);
     let loaded = launchctl(&["print", &paths.job()])?;
     if loaded && !configured {
         return Err(io::Error::other(
@@ -103,7 +109,7 @@ fn replace(
     } else {
         owned.clone()
     };
-    let replacement_config = if configured && links_changed {
+    let replacement_config = if exporter && links_changed {
         Some(setup_config::enable(
             original_config.as_deref().unwrap_or_default(),
             Some(&owned),
@@ -146,6 +152,11 @@ fn replace(
                 original_plist.as_deref(),
             )?;
             start(paths, &install)?;
+            if observers && snapshot(install.web_port).is_none_or(|s| s["agent_scope"] != 2) {
+                return Err(io::Error::other(
+                    "Replacement cannot serve configured agents",
+                ));
+            }
         }
         // Only an explicit setting change may update our exporter after activation.
         if read_optional(&install.config)? != original_config {
@@ -445,6 +456,12 @@ mod tests {
         private_dir(&paths.root.join("trace.agents")).unwrap();
         shared::apply_at(&paths, &changes, &binary).unwrap();
         disable(&paths).unwrap();
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
+        assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        // A service with no Codex exporter still owns a live receiver.
+        upgrade(&paths, &binary, None).unwrap();
+        rollback(&paths).unwrap();
         assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
         assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
         assert_eq!(read(&observer).unwrap(), "fixture");
