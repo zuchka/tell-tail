@@ -255,3 +255,13 @@ These establish integration correctness, not a new transport ranking, ingestion
 overhead bound, or long-duration resource result. Historical benchmark schema 1
 measurements remain unchanged; the experiment now wraps web frames in benchmark
 schema 2 and reports both versions.
+
+### Trace provenance
+
+Development trace call records add `origin` with an agent, optional surface
+and capture method. Legacy normalized observations default to the Codex
+exporter convention. Correlation labels are opaque and local to the collector.
+The first receipt and the terminal receipt can be different. Source-reported
+duration takes precedence over a difference of ordered source timestamps.
+Missing timing stays unknown and a reported zero remains zero. These
+additions leave the log snapshot wire format unchanged.

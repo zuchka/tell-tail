@@ -259,6 +259,8 @@ fn record(
         _ => None,
     };
     let o = Observation {
+        origin: Default::default(),
+        parent_call_id: None,
         workspace: None,
         inspection: inspect.then(|| {
             let mut context = super::inspection::Inspection::capture(

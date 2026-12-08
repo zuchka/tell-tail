@@ -285,6 +285,9 @@ impl Fact {
                 gap_ms,
             } => project::call(
                 &Call {
+                    origin: Default::default(),
+                    invocation: None,
+                    parent: None,
                     workspace: self.workspace.clone(),
                     id,
                     revision,

@@ -1,4 +1,5 @@
 //! Bounded current calls, revision snapshots, and source-scoped delivery dedup.
+use super::agent::{Agent, Origin};
 use super::{correlate::Tracked, identity::Identity, model::*};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -142,8 +143,9 @@ impl Default for Store {
     }
 }
 impl Store {
-    fn source_label(&self, source: &str, epoch: &str) -> String {
-        self.identity.label("source", (source, epoch))
+    fn source_label(&self, origin: Origin, source: &str, epoch: &str) -> String {
+        self.identity
+            .label("source", (origin.agent, origin.surface, source, epoch))
     }
     fn execution_label(&self, source: &str, execution: &str) -> String {
         self.identity.label("execution", (source, execution))
@@ -153,13 +155,20 @@ impl Store {
     pub(crate) fn panel_calls(&self, chat: Option<&str>) -> Vec<PanelCall> {
         // The live receiver passes this store's epoch to the Codex adapter at startup.
         let execution = chat.map(|id| {
-            self.execution_label(&self.source_label(super::otlp::SOURCE, &self.epoch), id)
+            self.execution_label(
+                &self.source_label(Origin::default(), super::otlp::SOURCE, &self.epoch),
+                id,
+            )
         });
         self.calls
             .values()
             .rev()
             .map(|tracked| &tracked.call)
-            .filter(|c| !c.historical && execution.as_ref().is_none_or(|key| &c.execution == key))
+            .filter(|c| {
+                c.origin.agent == Agent::Codex
+                    && !c.historical
+                    && execution.as_ref().is_none_or(|key| &c.execution == key)
+            })
             .filter(|c| !is_panel_refresh(&c.tool))
             .take(30)
             .map(PanelCall::from)
@@ -230,7 +239,7 @@ impl Store {
         if self.sequence == u64::MAX || self.next_id == u64::MAX {
             return Err("Trace sequence exhausted");
         }
-        let source = self.source_label(&o.source, &o.source_epoch);
+        let source = self.source_label(o.origin, &o.source, &o.source_epoch);
         if self.sources.len() >= MAX_SOURCES && !self.sources.contains(&source) {
             return Err("Trace source limit reached");
         }
@@ -243,6 +252,7 @@ impl Store {
             "observation",
             (
                 &o.call_id,
+                &o.parent_call_id,
                 &o.tool,
                 &o.server,
                 &o.plugin,
@@ -264,6 +274,10 @@ impl Store {
             .call_id
             .as_ref()
             .map(|id| self.identity.label("call", (&execution, id)));
+        let parent = o
+            .parent_call_id
+            .as_ref()
+            .map(|id| self.identity.label("call", (&execution, id)));
         let existing = identity
             .as_ref()
             .and_then(|id| self.by_identity.get(id))
@@ -276,6 +290,7 @@ impl Store {
                 id,
                 Tracked::new(id, source.clone(), execution, &o, received_ms, historical),
             );
+            self.calls.get_mut(&id).unwrap().call.invocation = identity.clone();
             if let Some(key) = identity {
                 self.by_identity.insert(key, id);
             }
@@ -296,6 +311,20 @@ impl Store {
             .as_ref()
             .and_then(|(sink, replay)| Some((sink, sink.keys()?, *replay)));
         let before = tracked.call.clone();
+        if let Some(parent) = parent {
+            if tracked
+                .call
+                .parent
+                .as_ref()
+                .is_some_and(|old| *old != parent)
+                || tracked.call.invocation.as_ref() == Some(&parent)
+            {
+                tracked.call.status = Status::Conflict;
+                tracked.call.parent = None;
+            } else if tracked.call.status != Status::Conflict {
+                tracked.call.parent = Some(parent);
+            }
+        }
         if tracked.call.workspace.is_none()
             && let Some(w) = &o.workspace
         {
@@ -318,7 +347,7 @@ impl Store {
         }
 
         self.counts.accepted_observations += 1;
-        if !tracked.observe(&o, received_ms) && tracked.call.workspace == before.workspace {
+        if !tracked.observe(&o, received_ms) && tracked.call == before {
             self.counts.duplicate_observations += 1;
             self.enforce_limits();
             return Ok(None);
@@ -539,6 +568,8 @@ mod tests {
     use super::*;
     fn observation(id: &str, phase: Phase) -> Observation {
         Observation {
+            origin: Default::default(),
+            parent_call_id: None,
             workspace: None,
             inspection: None,
             schema_version: 1,
@@ -588,6 +619,34 @@ mod tests {
         assert!(store.panel_calls(Some("unknown-chat")).is_empty());
         assert_eq!(store.panel_calls(None).len(), 30);
         assert_eq!(store.panel_calls(None)[0].tool, "unknown");
+    }
+    #[test]
+    fn providers_isolate_native_ids_and_keep_parent_links_private() {
+        let mut s = Store::default();
+        let mut o = observation("PRIVATE_PARENT", Phase::Completed);
+        o.event_id = Some("PRIVATE_EVENT".into());
+        let codex = s.accept(o.clone(), 1, false).unwrap().unwrap();
+        o.origin.agent = Agent::Pi;
+        let pi = s.accept(o.clone(), 2, false).unwrap().unwrap();
+        assert_ne!(codex.execution, pi.execution);
+        assert!(s.accept(o.clone(), 3, false).unwrap().is_none());
+        o.event_id = None;
+        o.parent_call_id = o.call_id.take();
+        for (id, phase, status) in [
+            ("a", Phase::Denied, Status::Denied),
+            ("b", Phase::Cancelled, Status::Cancelled),
+            ("c", Phase::Failed, Status::Failed),
+        ] {
+            o.call_id = Some(id.into());
+            o.phase = phase;
+            let child = s.accept(o.clone(), 4, false).unwrap().unwrap();
+            assert_eq!(child.parent, pi.invocation);
+            assert_eq!(child.status, status);
+            assert_eq!(child.execution_success, None);
+            assert!(!serde_json::to_string(&child).unwrap().contains("PRIVATE"));
+        }
+        #[cfg(feature = "web")]
+        assert_eq!(s.panel_calls(None).len(), 1);
     }
     #[test]
     fn scope_isolation_duplicate_delivery_and_missing_ids() {

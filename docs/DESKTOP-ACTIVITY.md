@@ -581,3 +581,12 @@ Run the Rust feature matrix and browser tests described in
 [dashboard validation](TESTING-DASHBOARDS.md). The finite
 `scripts/activity_benchmark.py` exercises mixed input, bootstrap and burst load.
 The two existing 24-hour soaks remain optional and non-blocking.
+
+### Agent evidence in the development build
+
+An agent identifies the client that ran a tool. The plugin field identifies
+the tool namespace. A shared exporter may leave the surface unknown. Sessions,
+invocations and explicit parent links are scoped to an agent and source
+epoch. Native IDs stay private. A missing invocation cannot prove a distinct
+call, and a missing parent cannot prove nesting. A denial has no execution
+outcome. A completed host call can still report a tool or process failure.

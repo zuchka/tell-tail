@@ -19,3 +19,7 @@ was on another revision. No publication workflow was run for this work.
   authenticated Codex result, disabled inspection and history, cancel,
   collector loss, offline resume and continued file intake passed.
 - `cargo test --locked --lib -- tool_trace::otlp project::settings monitor::scope` passed 12 tests. Next, separate provider identity before adding new readers.
+
+## 1.2 · Namespace call and parent identities by agent and surface
+
+`cargo test --locked --lib -- tool_trace::store tool_trace::correlate tool_trace::model` passed 15 fixture tests. Duplicate, missing, late, denied, cancelled, conflicting and shared native IDs covered. Next, carry provenance through projection and archive.

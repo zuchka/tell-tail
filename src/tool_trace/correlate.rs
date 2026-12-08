@@ -25,6 +25,9 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                origin: observation.origin,
+                invocation: None,
+                parent: None,
                 workspace: None,
                 history_key: None,
                 inspection: observation.inspection.clone(),
@@ -140,6 +143,8 @@ mod tests {
     use super::*;
     fn observation(phase: Phase, time: Option<i64>) -> Observation {
         Observation {
+            origin: Default::default(),
+            parent_call_id: None,
             workspace: None,
             inspection: None,
             schema_version: 1,

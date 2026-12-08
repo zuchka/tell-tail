@@ -168,7 +168,7 @@ the work into smaller commits if any checklist item spans unrelated concerns.
   project with files, `Desktop(Host)` and `CodexTools`. Exercise existing
   Codex results, passive MCP, inspection off, history off and a collector
   outage. Record baseline tests in a new `docs/VALIDATION-AGENTS.md`.
-- [ ] **1.2 — Carry provider identity through a tool call.** Start with
+- [x] **1.2 — Carry provider identity through a tool call.** Start with
   [Observation](../src/tool_trace/model.rs), correlation and storage. Separate
   provider, client surface when proven, capture method, source epoch, session,
   invocation and parent. Preserve old serialized inputs. Raw IDs stay internal.
