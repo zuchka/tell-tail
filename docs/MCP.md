@@ -1,9 +1,12 @@
 # Passive MCP diagnostics
 
 [Install Tell-Tail](COMMANDS.md#install-and-try-it) and run `tell-tail mcp --open`.
-In a source build, select a server in Watch to inspect its observations.
-Choose **MCP diagnostics** for the timeline. On an AI collector, the same
-link is under **More**. Open **Sources** for desktop counts and trace setup.
+In a source build, select a failed server event in Watch. Inspect shows
+the reason when known and checks for a later Ready from the same run.
+Open **Source details → MCP diagnostics** for the timeline. If a server
+is missing, use **MCP diagnostics** from Watch or **More → Activity
+timeline → Tools & MCP → MCP diagnostics** on an AI collector.
+Open **Sources** for desktop counts and trace setup.
 To practice without reading desktop logs, run `tell-tail mcp --demo --open`.
 
 Automatic client discovery is supported on macOS. On Linux use an explicit
@@ -30,7 +33,7 @@ lookups tested on the installed desktop version.
 
 ## What developers can investigate
 
-The first view shows reported failures, their server and execution scope, a live
+The diagnostic reader shows reported failures, their server and execution scope, a live
 timeline, source freshness, and recognition limits. Matching affirmative evidence
 can mark a group recovered; another execution's success cannot clear it. Repeated
 failures increment observation counts, not an invented count of outages.

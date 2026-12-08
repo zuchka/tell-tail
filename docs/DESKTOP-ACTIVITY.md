@@ -15,8 +15,9 @@ limits, native migration evidence and live capture results.
 
 In source builds, **Watch** opens with available tool results and server
 observations. A passive collector can show desktop log counts while it waits for
-those inputs. Choose **Sources → Coverage and trace setup** to check collection
-or **More → Activity timeline** for individual events. **Sources → Add log file** adds a
+those inputs. [Inspect a tool or server](WEB-DASHBOARD.md#inspect-a-tool-or-server)
+to compare outcomes and nearby events. Choose **Sources → Coverage and trace
+setup** to check collection. **Sources → Add log file** adds a
 file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
 switch.
 
@@ -64,6 +65,9 @@ Headless text and JSON work without the `web` feature; the dashboard and receive
 require it. Demo and trace replay read no client logs and cannot enable an intake.
 
 ## Find and inspect activity
+
+For a search that spans the collector, open **More → Activity timeline**.
+This reader includes desktop and connection events beyond Watch’s previews.
 
 - **Activity** starts with compact rows and a four-lane time navigator. Recorded
   source time positions observations on the chart; the feed uses stable ingestion

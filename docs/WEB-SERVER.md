@@ -67,6 +67,14 @@ indices to the shared projection. Counters, generations and observation
 IDs travel as decimal strings. A single row is limited to 64 KiB. A combined
 view uses the terminal projection limits above. Neither v1 API changes.
 
+Tool and server previews can carry an optional `investigation` object.
+Tool fields describe the reporting plugin when known, host and qualified
+verdicts, receipt timestamps, duration and coverage. MCP fields describe
+the client, event, reason and recovery evidence. A matched recovery keeps
+the failure and Ready IDs and source times even if a preview drops out.
+Execution references are opaque and local to the reader. The browser
+compares this frozen data without fetching call inputs or outputs.
+
 Each visible tab requests one complete view at a time, normally 400 ms
 after its previous response. A hidden tab cancels its request. Failures
 retain the displayed view and back off up to eight seconds. Additional

@@ -4,9 +4,11 @@ Available in Tell-Tail 0.5.0 with the default `web` feature. The collector recei
 passive `tell-tail mcp --open` command still requires no client configuration.
 
 A source build opens [Watch](WORKSPACES.md) on the managed collector.
-Choose **More → Tool calls** to filter results or **Sources → Coverage and
-trace setup** to check the exporter. **More** also offers the activity
-timeline, server diagnostics and saved evidence. **Sources → Add log file**
+Select a call in **Watch** to inspect its reported outcome, duration and
+process exit. Compare [nearby events](WEB-DASHBOARD.md#inspect-a-tool-or-server)
+or expand **Source details → All tool calls** for the live search.
+Choose **Sources → Coverage and trace setup** to check the exporter.
+**Sources → Add log file**
 adds [application files](LOG-SOURCES.md) to Watch. Their error previews stay
 separate from tool telemetry.
 

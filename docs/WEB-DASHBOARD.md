@@ -57,15 +57,49 @@ results and MCP bars count events. A completed tool call can show a failing
 process exit. A plus sign identifies matched recovery evidence. An `o` marks
 a different run. Select the mark to inspect the observations behind it.
 
+### Inspect a tool or server
+
+Select a tool result to see what the host reported, whether execution
+succeeded, whether the tool reported an error and any known nonzero process
+exit. Unknown means the evidence is missing. A reported duration and the
+time between receipts can differ. Select a server failure to see its reason
+and check for a later Ready from the same client, server and run. Inspect
+shows the matching record IDs and explains which other runs it excluded.
+
+**Nearby events** compares previews from the frozen snapshot. It opens on
+tool and server rows. Expand it on a file when the monitor also has tool or
+server evidence.
+
+- Select a strip mark for **Selected 2s**, or a preview for **Within 5s**
+  on either side of its receipt. **All retained previews** includes evidence
+  outside the minute when available.
+- Start with **This source**. **Same execution** requires a known execution
+  on that source. **All sources** compares receipt times across inputs.
+  Events arriving together can have unrelated causes.
+- **Failures only** keeps errors and reported failures. The selected event
+  stays pinned above the list. Expand any of the latest 20 matches in place.
+  The counts cover available previews. Check the coverage warning before
+  interpreting an empty list.
+
+On an AI collector, **Full record at this snapshot** opens the selected
+revision. **Source details** offers a live search of all tool calls or MCP
+diagnostics. **Failures only** also reveals **Grouped problems**. These
+links open in new tabs so the original selection stays frozen.
+
+### Open the full readers
+
 In **Measurements and parsing**, **Live charts and exact totals** opens
 [log diagnostics](#log-diagnostics) in a new tab for the selected file.
 The charts can advance independently. Close the tab to see the same frozen
 error. **Open live monitor** in the chart tab opens Watch on that file.
 
 On a collector, open **Sources** for desktop log counts and trace setup.
-On an AI collector, **More** groups investigations and saved evidence.
-Esc closes it first, keeping Inspect open. On an MCP-only collector,
-**MCP diagnostics** opens the timeline directly. The [Codex panel](PLUGIN-TRACING.md)
+On an AI collector, **More** offers **Activity timeline**, **Reliability
+and export**, **Saved history** and **Unmatched imports**. Esc closes it
+first, keeping Inspect open. Even without a selected source, the timeline
+has **Problems** and **Tools & MCP → MCP diagnostics**. On an MCP-only
+collector, **MCP diagnostics** opens the timeline directly from Watch.
+The [Codex panel](PLUGIN-TRACING.md)
 stays in the current chat until you switch to **All desktop activity**.
 
 ## Log diagnostics

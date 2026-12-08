@@ -31,8 +31,8 @@ settings. [File controls, limits and privacy](LOG-SOURCES.md)
 | `tell-tail app.log --open` | The same minute in the browser | Select a mark or preview and expand **Measurements and parsing**. |
 | `tell-tail --demo --output web --open` | A labeled synthetic log stream | Inspect an error and watch the quiet interval. |
 | `tell-tail desktop --open` | macOS unified logs or the Linux system journal | Choose **Inspect → Measurements and parsing** for stream metrics. |
-| `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | Check coverage and trace setup in **Sources**. **More** opens investigations, history and export. |
-| `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | Choose **MCP diagnostics** for the timeline. **Sources** has desktop counts and trace setup. |
+| `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | Inspect a failure and compare [nearby events](WEB-DASHBOARD.md#inspect-a-tool-or-server). Check coverage and trace setup in **Sources**. |
+| `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | Inspect a failed start for a matching Ready. **MCP diagnostics** opens the longer timeline. |
 | Codex side panel | Retained calls for the adjacent chat | **Inspect** stays in that scope. **All desktop activity** explicitly widens it. |
 | `tell-tail incident open FILE` | A read-only snapshot of a single exported investigation | Follow a measurement to its evidence. The original collector can stay off. |
 
