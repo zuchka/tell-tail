@@ -24,14 +24,15 @@ To open a browser manually, omit `--open` and visit the printed address.
 1. **Watch the count rise.** Each mark covers two seconds. Blank space to
    the left means the monitor has yet to observe a full minute. The rate
    above the strip uses the last completed second.
-2. **Inspect a timeout.** Around 16 seconds, errors appear. In the terminal,
-   use ↑/↓ and press Enter. In the browser, select a preview. Read the
-   message while more records arrive. The view stays still.
+2. **Inspect a timeout.** Around 16 seconds, look for an `ERROR` row.
+   In a small pane the message can be cut short. Press Enter on the
+   selected row or click the preview in the browser. Inspect shows
+   `upstream request timed out (demo)` while more records arrive.
 3. **Catch up.** Press Esc or choose **Back**. Watch is still frozen at
    the selected moment. Press Space or choose **Go live**. New activity
    appears, including records collected while you were reading.
 4. **Watch the gap.** From 24 to 30 seconds the generator sends nothing.
-   The last record gets older. These observed seconds have zero output.
+   The rate drops to `0 records/s` and the last record gets older.
    A disconnected reader would leave you without current measurements.
 5. **See the stream resume.** Around 30 seconds the age drops and the
    earlier errors remain on the strip. At 40 seconds the cycle repeats.

@@ -19,7 +19,7 @@ timeouts appear around 16 seconds. Output pauses at 24 seconds and resumes at 30
 
 | Try it | Terminal | Browser (`tell-tail app.log --open`) |
 | --- | --- | --- |
-| Inspect a timeout | ↑/↓ then Enter | Select the preview |
+| Read the timeout | Enter on `ERROR` | Select the preview |
 | Return while still frozen | Esc | **Back** |
 | See what arrived | Space | **Go live** |
 | Stop this run | q | Ctrl+C in the launching terminal |
