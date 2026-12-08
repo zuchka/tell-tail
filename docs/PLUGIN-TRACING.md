@@ -182,12 +182,12 @@ For scripted shutdown, use the installed executable.
 "$HOME/Library/Application Support/Tell-Tail/tell-tail" tracing disable
 ```
 
-Then restart Codex to unload the exporter it still holds in memory. Disable
-removes only unchanged, owned exporter settings and the LaunchAgent. It retains
-private backup/key/installation files for re-enabling. If the exporter was edited,
-it refuses to remove it; reconcile those edits before retrying. Never restore the
-whole backup over later user changes. An interrupted setup may leave `setup.lock`;
-check that setup is no longer running before removing that lock and retrying.
+Then restart Codex to unload the exporter it still holds in memory. Disable removes unchanged Codex exporter settings. Other active observers
+keep the LaunchAgent running. Private setup files remain for re-enabling.
+Tell-Tail preserves edited settings. Never restore the whole backup over
+later changes. Reopen the picker to retry interrupted setup. The current
+build can reclaim its own lock after a crash. A concurrent setup or an
+unrecognized lock from an older version blocks automatic changes.
 
 ## Upgrade, roll back, or uninstall the collector
 

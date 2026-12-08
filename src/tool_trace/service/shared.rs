@@ -18,17 +18,9 @@ pub fn apply(changes: &[Change], finish: impl FnOnce() -> io::Result<()>) -> io:
     let paths = Paths::discover()?;
     private_dir(&paths.root)?;
     private_dir(&paths.root.join("trace.agents"))?;
-    let lock = paths.root.join("setup.lock");
-    let guard = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&lock)
-        .map_err(|_| io::Error::other("Another setup is in progress"))?;
-    let result = apply_at(&paths, changes, &std::env::current_exe()?, finish);
-    drop(guard);
-    let _ = fs::remove_file(lock);
-    result
+    with_setup_lock(&paths.root, || {
+        apply_at(&paths, changes, &std::env::current_exe()?, finish)
+    })
 }
 
 pub(super) fn apply_at(

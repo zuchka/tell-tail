@@ -214,3 +214,7 @@ A disposable, networkless ARM64 guest booted Linux 6.10.14-linuxkit with a read-
 ## 8.3f · Recognize shared receiver results in diagnostics with Codex disabled
 
 Both `cargo test --locked --lib -- doctor::collector service::health` tests and all four `cargo test --locked --test doctor_live` cases passed. A receiver-only job can be healthy with Codex disabled or separately managed. Recognized agent receipt clocks count for the general tool-result check, with batch and unknown-source checks kept separate. The picker still checks one client at a time. Both diagnostics and five archive integration checks passed after the writer readiness change.
+
+## 3.3b · Recover an interrupted picker lock while preserving other managers
+
+`cargo test --locked --lib setup_reclaims` passed on macOS. Both the lifecycle CLI and shared observer changes take the same kernel directory lock and atomically publish a versioned marker for older managers. A crashed current build can retry from the picker. The test also proves a concurrent editor is excluded and an older unrecognized lock stays untouched. Running the isolated package and native checks again before sign-off.

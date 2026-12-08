@@ -4,10 +4,10 @@ use crate::loopback::response_json;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -517,6 +517,35 @@ fn disable(paths: &Paths) -> io::Result<()> {
     Ok(())
 }
 
+// Keep older managers out with their create-new marker. The directory
+// lock is released by the kernel even on a crash. Only our versioned
+// marker is safe to reclaim after acquiring that lock.
+const LOCK_MARKER: &str = "tell-tail setup v2\n";
+fn with_setup_lock(root: &Path, apply: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let busy = || io::Error::other("Another setup is in progress · retry later");
+    let directory = fs::File::open(root)?;
+    rustix::fs::flock(
+        &directory,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .map_err(|_| busy())?;
+    let path = root.join("setup.lock");
+    match read_optional(&path)?.as_deref() {
+        Some(LOCK_MARKER) => (),
+        Some(_) => return Err(busy()),
+        None => {
+            let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+            tmp.write_all(LOCK_MARKER.as_bytes())?;
+            tmp.persist_noclobber(&path).map_err(|e| e.error)?;
+        }
+    }
+    let result = apply();
+    if read(&path).is_ok_and(|value| value == LOCK_MARKER) {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 pub fn run(args: Args) -> io::Result<()> {
     if !cfg!(target_os = "macos") {
         return Err(io::Error::other(
@@ -558,10 +587,7 @@ pub fn run(args: Args) -> io::Result<()> {
     let uninstalling = matches!(args.command, Action::Uninstall);
     let executable = std::env::current_exe()?;
     private_dir(&paths.root)?;
-    let lock_path = paths.root.join("setup.lock");
-    let _lock = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&lock_path)
-        .map_err(|_| io::Error::other("Setup is already running or was interrupted; inspect/remove setup.lock before retrying"))?;
-    let result = match args.command {
+    let result = with_setup_lock(&paths.root, || match args.command {
         Action::Enable {
             trace_port,
             web_port,
@@ -582,9 +608,7 @@ pub fn run(args: Args) -> io::Result<()> {
         #[cfg(feature = "desktop-panel")]
         Action::Panel => unreachable!(),
         Action::Status => unreachable!(),
-    };
-    drop(_lock);
-    let _ = fs::remove_file(lock_path);
+    });
     if uninstalling && result.is_ok() {
         // Remove only an empty managed directory; preserve any unrecognized user files.
         let _ = fs::remove_dir(&paths.root);
@@ -595,6 +619,23 @@ pub fn run(args: Args) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_reclaims_only_its_own_interrupted_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("setup.lock");
+        fs::write(&path, LOCK_MARKER).unwrap();
+        with_setup_lock(root, || {
+            assert!(with_setup_lock(root, || Ok(())).is_err());
+            assert_eq!(read(&path).unwrap(), LOCK_MARKER);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!path.exists());
+        fs::write(&path, "").unwrap();
+        assert!(with_setup_lock(root, || Ok(())).is_err());
+        assert_eq!(read(&path).unwrap(), "");
+    }
     #[test]
     fn atomic_writes_are_private_and_refuse_concurrent_edits() {
         let dir = tempfile::tempdir().unwrap();
