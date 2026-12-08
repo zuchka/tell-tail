@@ -231,5 +231,52 @@
         "version": "1.0.229"
       }
     ]
+  },
+  "desktop_plugin_archives": {
+    "tell-tail-macos-arm64.zip": {
+      "sha256": "2d1c1302d45b289bcdb98b2700575aa6216ab9fb0d41fb0275a9df2919e1c672",
+      "size": 6053213,
+      "binary_sha256": "675a795255afa2a7a3aebd5f13d3731adc9aa8c896891672e42dea8bc5adfc18"
+    },
+    "tell-tail-plugin-0.7.0-macos-arm64.zip": {
+      "sha256": "981cb3a7b2153e0e52db2fd34b5156824942159417321762b493379ac1ab8ad1",
+      "size": 6032874,
+      "binary_sha256": "675a795255afa2a7a3aebd5f13d3731adc9aa8c896891672e42dea8bc5adfc18"
+    }
+  },
+  "local_macos_maximum_tui": {
+    "records": 6000,
+    "bytes": 1007974560,
+    "seconds": 60.15266749984585,
+    "mode": "tui",
+    "peak_sampled_rss_mib": 28.671875,
+    "shutdown_observed_seconds": 0.14632483292371035,
+    "terminal_actions": 6,
+    "resource_samples": 60,
+    "rss_10minute_medians_mib": [],
+    "max_observation_gap_seconds": 0.18454804201610386,
+    "sample_interval_seconds": 1,
+    "max_snapshot_age_seconds": null,
+    "report_sha256": "60c31e0404bf92b83d19abfa79ba8ce34a6051d0d3e255cba8fe45484ae17426"
+  },
+  "macos_candidate_tests": {
+    "host": "macOS 27.0 arm64",
+    "archive_binary_sha256": "9a3c733b50a9e2cfb98a3ea940280af83adf29cd8465e8f8a64ab9341b897555",
+    "archive_browser_headless_passed": 145,
+    "archive_browser_headed_passed": 2,
+    "packaged_codex_panel_tests_passed": 1,
+    "archive_smoke": [
+      "version",
+      "four_record_fixture",
+      "embedded_web_dashboard",
+      "mcp_dashboard",
+      "opener_failure"
+    ],
+    "project_terminal_scenarios_passed": 12,
+    "isolated_tests_passed": [
+      "managed collector lifecycle",
+      "OpenCode authenticated service"
+    ],
+    "agent_checks": "installed-checks.md"
   }
 }
