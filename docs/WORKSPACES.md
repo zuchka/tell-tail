@@ -12,8 +12,8 @@ to `worker.log`. You can also start both together.
 tell-tail app.log --add-source worker.log
 ```
 
-In the browser, run `tell-tail app.log --open` and choose **Manage sources →
-Add log file**. Enter the worker’s absolute path and save. Each file now has
+In the browser, run `tell-tail app.log --open` and choose **Sources → Add log file**.
+Paste the worker’s absolute path and press Enter. Each file now has
 its own row. Write a complete line to the worker and check that its count
 changes. Select the worker to see its recent activity. Other inputs keep
 their place.
@@ -28,11 +28,11 @@ settings. [File controls, limits and privacy](LOG-SOURCES.md)
 | Start here | What you see | Where to look next |
 | --- | --- | --- |
 | `tell-tail app.log` or `my-app 2>&1 \| tell-tail` | One file or pipe fills the terminal | Enter inspects the selected error. Press `a` in live Watch to add a file. |
-| `tell-tail app.log --open` | The same minute in the browser | Select a mark or preview. **Log diagnostics** opens parsing and charts. |
+| `tell-tail app.log --open` | The same minute in the browser | Select a mark or preview and expand **Measurements and parsing**. |
 | `tell-tail --demo --output web --open` | A labeled synthetic log stream | Inspect an error and watch the quiet interval. |
-| `tell-tail desktop --open` | macOS unified logs or the Linux system journal | **Log diagnostics** shows the metrics for this stream. |
-| `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | **More** leads to coverage, trace setup, activity, problems, saved history and export. |
-| `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | **More** leads to server diagnostics, desktop counts and trace setup. |
+| `tell-tail desktop --open` | macOS unified logs or the Linux system journal | Choose **Inspect → Measurements and parsing** for stream metrics. |
+| `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | Check coverage and trace setup in **Sources**. **More** opens investigations, history and export. |
+| `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | Choose **MCP diagnostics** for the timeline. **Sources** has desktop counts and trace setup. |
 | Codex side panel | Retained calls for the adjacent chat | **Inspect** stays in that scope. **All desktop activity** explicitly widens it. |
 | `tell-tail incident open FILE` | A read-only snapshot of a single exported investigation | Follow a measurement to its evidence. The original collector can stay off. |
 
@@ -64,7 +64,7 @@ while intake continues. Back or Esc returns to the same frozen view. Choose
   produces an unavailable state. The link never creates a follower.
 - `/activity` opens the timeline on an AI collector. On a file or pipe
   server it explains how to start a separate agent session. Find those
-  instructions in **Manage sources → How to add agent activity**.
+  instructions in **Sources → How to add agent activity**.
 - `/mcp` opens server diagnostics on collectors. An MCP-only collector
   keeps its focused reader at `/activity` too. Existing investigation
   filters and pinned evidence links still work on the serving collector.
@@ -74,13 +74,14 @@ while intake continues. Back or Esc returns to the same frozen view. Choose
 
 ## Input boundaries
 
-**Manage sources** adds a selected [local file](LOG-SOURCES.md). Standalone
+**Sources** shows current inputs, even while Inspect is frozen. Add a
+[local file](LOG-SOURCES.md) by path. Standalone
 file and pipe sessions forget additions on exit. Managed installations save
 the configuration locally. The dialog states which applies. Navigating
 between pages keeps collection running and never enables tracing, scans
 other ports or joins independent monitors.
 
-**More → Desktop log counts** uses the existing desktop followers. These
+**Sources → Desktop log counts** uses the existing desktop followers. These
 counts include complete record contents, including imported history at
 receipt time, and exclude oversized or unfinished records. Mirrored physical
 records count separately here. MCP investigations can deduplicate them.

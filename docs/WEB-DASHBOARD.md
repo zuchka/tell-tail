@@ -1,8 +1,8 @@
 # Browser monitor and log diagnostics
 
 Follow a file in [Watch](#live-monitor). Select an error to inspect it, then
-choose **Back** and **Go live**. Open [Log diagnostics](#log-diagnostics)
-for exact counts and parsing details.
+expand **Measurements and parsing**. Choose **Back** and **Go live** to
+catch up.
 
 ```sh
 tell-tail app.log --open
@@ -39,12 +39,14 @@ For one file, ↑/↓ moves among the three visible previews.
   a mark for its exact interval. Use Tab to reach the strip, ←/→ to move and
   Enter to inspect. An exclamation point means at least one failure. If the
   relevant preview has expired the monitor says so. Use **Prev** and **Next**
-  to review retained evidence. **Source details** includes the selected
-  input's coverage and diagnostics.
+  to review retained evidence. For a file or pipe, **Measurements and parsing**
+  shows recognition over the configured window, session counts, parse failures
+  and backlog at the frozen moment. Other inputs have **Source details**.
 - **Back** or Esc restores Watch at the same frozen position. **Go live** or
   Space resumes. **Freeze** pauses display updates while collection and
   alerts continue. Connection and source changes remain visible.
-- **Manage sources** accepts explicit absolute file paths. Standalone
+- **Sources** shows current reader states even when Watch is frozen.
+  Choose **Add log file** and enter an absolute local path. Standalone
   additions last until this process exits. You can pause, resume, edit and
   remove these followers. The launch command owns the original input.
   A managed collector discloses when its registry saves changes across
@@ -55,11 +57,16 @@ results and MCP bars count events. A completed tool call can show a failing
 process exit. A plus sign identifies matched recovery evidence. An `o` marks
 a different run. Select the mark to inspect the observations behind it.
 
-Select **Log diagnostics** for charts and parsing details. **Open live monitor**
-returns to the selected application file. On an AI or MCP collector, **More**
-offers the supported investigations, desktop counts and setup. An AI collector
-also offers saved history and export. The [Codex panel](PLUGIN-TRACING.md)
-has a narrower, chat-scoped feed.
+In **Measurements and parsing**, **Live charts and exact totals** opens
+[log diagnostics](#log-diagnostics) in a new tab for the selected file.
+The charts can advance independently. Close the tab to see the same frozen
+error. **Open live monitor** in the chart tab opens Watch on that file.
+
+On a collector, open **Sources** for desktop log counts and trace setup.
+On an AI collector, **More** groups investigations and saved evidence.
+Esc closes it first, keeping Inspect open. On an MCP-only collector,
+**MCP diagnostics** opens the timeline directly. The [Codex panel](PLUGIN-TRACING.md)
+stays in the current chat until you switch to **All desktop activity**.
 
 ## Log diagnostics
 

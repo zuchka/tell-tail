@@ -6,16 +6,19 @@ shows whether the collector will save the selected paths across restarts.
 
 ## Add and inspect a file
 
-1. In a source build, choose **Manage sources** in Watch. On a 0.6.0
+1. In a source build, choose **Sources** in Watch. On a 0.6.0
    installation, use **Logs → Manage sources** or **AI Activity → Sources → Application logs**.
-2. Choose **Add log file**, give it a name, and paste its absolute local path.
+2. Choose **Add log file** and paste its absolute local path. The source build
+   uses the filename unless you supply a name. On 0.6.0 enter a name too.
    On macOS, Finder's Option → Copy as Pathname supplies this path. This is a
    local file follower, not a browser upload or remote file picker.
 3. Choose **New entries only** (the default) or **Beginning of file**. Missing
    files remain in a waiting state until they appear. Only regular files are
    supported; directories, devices, sockets and named pipes are rejected.
 4. Set a format or expand **Parsing and limits** when needed, then save.
-5. Select the file in Watch. **Log diagnostics** opens charts and exact counts.
+5. Select the file in Watch. Choose **Inspect → Measurements and parsing**.
+   **Live charts and exact totals** opens a new tab. Close it to return to
+   the frozen selection.
 
 Each file uses the original engine: byte/record accounting, rotation and truncation
 handling, throughput and severity history, parsing coverage, exact values,
@@ -25,7 +28,7 @@ and nested JSON severity paths are available. Invalid combinations leave the for
 and existing source unchanged. Terminal, stdin, Prometheus and webhook capabilities
 remain available through their existing CLI commands; this is not a new alert editor.
 
-Find desktop counts under **More → Desktop log counts**. Its metadata-only metrics
+Find desktop counts under **Sources → Desktop log counts**. Its metadata-only metrics
 and counting semantics are unchanged. Application log bodies do not enter the AI
 Activity store, filters, timeline, or tool-call tracing pipeline. Selecting a file updates the focus in place. The diagnostics URL carries the
 file ID so **Open live monitor** can return to that file.
@@ -33,10 +36,14 @@ file ID so **Open live monitor** can return to that file.
 ## Control monitoring
 
 - **Freeze** in Watch and **Freeze display** in diagnostics preserve the visible metrics while collection continues.
-- **Pause** in source management stops that file's follower. Its final snapshot
-  stays available in the current collector session; a collector restart clears it.
-- **Resume** or **Edit → Save** starts a new metrics session. Editing only the name
-  also starts a new session; the form discloses this before saving.
+- **Sources** shows the current intake state across tabs. The launch input
+  belongs to the command that started Tell-Tail. Stop that process to close it.
+- **Pause source** stops an added file's follower for every tab. In Inspect,
+  **Check for retained totals** opens its last snapshot if available.
+- **Resume source** starts a new metrics session. Editing a running file
+  also starts a new session, even for a name change. Editing a paused file
+  clears its retained totals and keeps it paused. Restarting the collector
+  also clears the totals.
 - The chosen read position applies on every start, resume, or collector restart.
   **New entries only** skips existing data at that time; **Beginning of file**
   rereads the file. There are no persisted offsets or exactly-once ingestion claims.
@@ -72,6 +79,8 @@ Delete the registry explicitly after stopping/uninstalling the collector to forg
 those settings. User log files are always left untouched.
 
 At most **16** application sources can be configured, including paused sources.
+At the limit, **Sources** explains how to free a slot. If Tell-Tail cannot
+load file settings, it hides the affected actions and retries automatically.
 Each has the original bounded parser, 60 completed seconds of chart history, and
 at most 20 recent error/fatal previews capped at 512 bytes each. The record limit
 defaults to 1 MiB per source (maximum 16 MiB); the rolling window defaults to 60
