@@ -17,6 +17,7 @@ pub struct Candidate {
     pub agent: Agent,
     pub executable: bool,
     pub desktop: bool,
+    pub legacy_terminal: bool,
     pub settings_present: bool,
     pub sessions: bool,
 }
@@ -155,8 +156,8 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
                 .join("opencode.json"),
             ),
         };
-        let executable = bins.iter().any(|dir| {
-            names.iter().any(|name| {
+        let installed = |name: &str| {
+            bins.iter().any(|dir| {
                 let path = dir.join(name);
                 let Ok(real) = path.canonicalize() else {
                     return false;
@@ -168,12 +169,21 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
                             && m.permissions().mode() & 0o002 == 0
                     })
             })
-        });
+        };
+        let executable = names.iter().any(|name| installed(name));
+        let legacy_terminal = agent == Agent::CursorTerminal
+            && installed("cursor-agent")
+            && !installed("grok")
+            && !installed("grok-build");
         let desktop = !app.is_empty()
             && (agent != Agent::ClaudeCode || code_runtime(home))
             && [apps.to_owned(), home.join("Applications")]
                 .iter()
-                .any(|dir| dir.join(app).join("Contents/MacOS").is_dir());
+                .any(|dir| {
+                    dir.join(app).join("Contents/MacOS").is_dir()
+                        || (agent == Agent::CursorEditor
+                            && dir.join("Grok Build.app/Contents/MacOS").is_dir())
+                });
         let metadata = |p: &Path| fs::symlink_metadata(p).ok();
         let settings_present = !settings.starts_with(root)
             && metadata(&settings)
@@ -184,6 +194,7 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
             result.candidates.push(Candidate {
                 agent,
                 executable,
+                legacy_terminal,
                 desktop,
                 settings_present,
                 sessions,
@@ -218,6 +229,36 @@ mod tests {
         fs::write(&runtime, []).unwrap();
         fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(find(), 1);
+    }
+    #[test]
+    fn terminal_compatibility_files_do_not_duplicate_editor_discovery() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let bin = home.join("bin");
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        fs::write(home.join(".cursor/hooks.json"), "{}").unwrap();
+        fs::create_dir(&bin).unwrap();
+        for name in ["cursor-agent", "grok"] {
+            let path = bin.join(name);
+            fs::write(&path, "do not run").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+            let inventory = scan(&home.join("repo"), home, [bin.clone()].into_iter(), home);
+            assert_eq!(
+                inventory
+                    .candidates
+                    .iter()
+                    .filter(|c| c.agent == Agent::CursorEditor)
+                    .count(),
+                1
+            );
+            let terminal = inventory
+                .candidates
+                .iter()
+                .filter(|c| c.agent == Agent::CursorTerminal)
+                .collect::<Vec<_>>();
+            assert_eq!(terminal.len(), 1);
+            assert_eq!(terminal[0].legacy_terminal, name == "cursor-agent");
+        }
     }
     #[test]
     fn inventory_never_runs_candidates_or_follows_checkout_commands() {

@@ -351,7 +351,7 @@ switch is unrelated. Update the README and validation record when verified.
 
 ## Step 6 · Add Cursor editor and terminal hooks
 
-- [ ] **6.1 — Identify supported clients.** Check installed editor and terminal
+- [x] **6.1 — Identify supported clients.** Check installed editor and terminal
   versions independently, including current Grok Build naming and legacy
   Cursor config compatibility. Verify hook schemas and trust behavior. Use
   disposable fixtures for both. Avoid installing the same observer twice

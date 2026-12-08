@@ -268,3 +268,18 @@ A local Claude Desktop **Code** runtime and the CLI share one Claude Code
 row. Code tab delivery remains unverified. A remote SSH or cloud session
 can resolve loopback on another host. Tell-Tail provides no relay.
 Chat and Cowork are outside this integration.
+
+### Cursor and Grok Build candidates
+
+This checkout distinguishes the editor or Agents Window from the Grok
+Build terminal UI. Both adapters are **fixture only**. Neither client was
+installed on the validation Mac. A legacy Cursor terminal by itself does
+not establish support for a Grok configuration. The terminal also reads
+compatible Cursor and Claude hook files. Tell-Tail checks the event
+surface to avoid forwarding an editor event a second time.
+
+The [editor hook reference](https://cursor.com/docs/agent/hooks) describes
+camelCase events in a versioned user file. The
+[terminal reference](https://docs.grok.com/build/features/hooks) describes
+PascalCase events in user hook files and trust for project hooks. No project
+hook, trust grant, enterprise export or public endpoint is required here.

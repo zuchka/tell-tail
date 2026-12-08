@@ -112,3 +112,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 5.3 · Reconcile new saved Pi results with the same live invocation
 
 Seven focused tests passed with `cargo test --locked --lib -- bridge::tests project::pi service::pi tool_trace::receiver`. Concurrent sibling order, explicit parents, session switches, gaps and opt-out are fixture tested. `cargo package --locked --offline --no-verify --allow-dirty` included the observer. `python scripts/check_agent_clients.py pi` with that extracted package and a rebuilt receiver passed both Pi 1.5.2 modes. Nested calls, reload during execution and interrupted shutdown still need interactive Pi verification. Next, separate Cursor and terminal hook formats.
+
+## 6.1 · Distinguish Grok Build terminal metadata from legacy Cursor discovery
+
+`cargo test --locked --lib project::agents` passed three tests including disposable editor and terminal layouts. Current vendor references are linked in WORKSPACES. No Cursor, Grok Build, cursor-agent or grok installation was found. Trust and actual hook delivery remain unverified. Next, add passive post events only because editor permission hooks can fail closed.
