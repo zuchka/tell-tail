@@ -232,3 +232,13 @@ Browser appearance preferences use `tell-tail-preferences` on the local
 origin. The file selection travels in the URL. Neither setting controls
 the collector's persistent registry. The [0.6.0 validation record](VALIDATION-WORKSPACES.md)
 describes the previous navigation.
+
+### Agent discovery in the development build
+
+The picker checks familiar application bundles, executable file metadata
+and settings locations. It limits the search to 48 binary directories and
+waits up to 350 ms. A stale settings file or Pi session directory can outlive
+the executable. Neither proves activity. Discovery runs no agent commands,
+reads no transcripts and makes no network requests. A direct file or pipe
+skips this inventory. The [validation record](VALIDATION-AGENTS.md) tracks
+which capture paths have been tested with a real client.

@@ -198,5 +198,6 @@ mod tests {
     }
 }
 
+pub mod agents;
 pub mod scope;
 pub mod settings;

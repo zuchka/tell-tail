@@ -198,7 +198,7 @@ host completion versus tool failure, and unknown versus zero.
 
 ## Step 2 · Make discovery, selection and resume provider-aware
 
-- [ ] **2.1 — Discover capabilities without reading user content.** Extend
+- [x] **2.1 — Discover capabilities without reading user content.** Extend
   [project discovery](../src/project/mod.rs) with a bounded, read-only agent
   inventory. Use supported installation locations, trusted executable paths,
   configuration ownership indicators, service availability and session

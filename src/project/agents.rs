@@ -1,0 +1,222 @@
+//! A bounded metadata inventory. Never execute a discovered program or read
+//! a project configuration, transcript or network endpoint here.
+use crate::tool_trace::agent::Agent;
+use std::{
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Candidate {
+    pub agent: Agent,
+    pub executable: bool,
+    pub desktop: bool,
+    pub settings_present: bool,
+    pub sessions: bool,
+}
+
+#[derive(Default)]
+pub struct Inventory {
+    pub candidates: Vec<Candidate>,
+    pub partial: bool,
+}
+
+pub fn location(key: &str, default: PathBuf) -> PathBuf {
+    env::var_os(key)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or(default)
+}
+
+pub fn pi_home(home: &Path) -> PathBuf {
+    location("PI_CODING_AGENT_DIR", home.join(".pi/agent"))
+}
+pub fn pi_sessions(home: &Path) -> PathBuf {
+    location(
+        "PI_CODING_AGENT_SESSION_DIR",
+        pi_home(home).join("sessions"),
+    )
+}
+pub fn claude_home(home: &Path) -> PathBuf {
+    location("CLAUDE_CONFIG_DIR", home.join(".claude"))
+}
+
+pub fn discover(root: &Path) -> Inventory {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let incomplete = || Inventory {
+        partial: true,
+        ..Default::default()
+    };
+    let Some(home) = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return incomplete();
+    };
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return incomplete();
+    }
+    let root = root.to_owned();
+    let (tx, rx) = mpsc::sync_channel(1);
+    if std::thread::Builder::new()
+        .name("agent-inventory".into())
+        .spawn(move || {
+            let path = env::var_os("PATH").unwrap_or_default();
+            let result = scan(
+                &root,
+                &home,
+                env::split_paths(&path),
+                Path::new("/Applications"),
+            );
+            BUSY.store(false, Ordering::Release);
+            let _ = tx.send(result);
+        })
+        .is_err()
+    {
+        BUSY.store(false, Ordering::Release);
+        return incomplete();
+    }
+    rx.recv_timeout(Duration::from_millis(350))
+        .unwrap_or_else(|_| incomplete())
+}
+
+fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &Path) -> Inventory {
+    let mut result = Inventory::default();
+    let mut bins = vec![];
+    for dir in paths
+        .chain([home.join(".local/bin"), home.join(".opencode/bin")])
+        .take(48)
+    {
+        if !dir.is_absolute() || dir.starts_with(root) {
+            continue;
+        }
+        let Ok(bin) = dir.canonicalize() else {
+            continue;
+        };
+        if !bin.starts_with(root)
+            && !bins.contains(&bin)
+            && bin
+                .metadata()
+                .is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o002 == 0)
+        {
+            bins.push(bin)
+        }
+    }
+    for agent in Agent::ALL {
+        let (names, app, settings): (&[&str], &str, PathBuf) = match agent {
+            Agent::Codex => (
+                &["codex"],
+                "ChatGPT.app",
+                location("CODEX_HOME", home.join(".codex")).join("config.toml"),
+            ),
+            Agent::ClaudeCode => (
+                &["claude"],
+                "Claude.app",
+                claude_home(home).join("settings.json"),
+            ),
+            Agent::Pi => (&["pi"], "", pi_home(home).join("settings.json")),
+            Agent::CursorEditor => (&["cursor"], "Cursor.app", home.join(".cursor/hooks.json")),
+            Agent::CursorTerminal => (
+                &["cursor-agent", "grok", "grok-build"],
+                "",
+                home.join(".grok/hooks"),
+            ),
+            Agent::OpenCode => (
+                &["opencode"],
+                "OpenCode.app",
+                location(
+                    "OPENCODE_CONFIG_DIR",
+                    location("XDG_CONFIG_HOME", home.join(".config")).join("opencode"),
+                )
+                .join("opencode.json"),
+            ),
+        };
+        let executable = bins.iter().any(|dir| {
+            names.iter().any(|name| {
+                let path = dir.join(name);
+                let Ok(real) = path.canonicalize() else {
+                    return false;
+                };
+                !real.starts_with(root)
+                    && real.metadata().is_ok_and(|m| {
+                        m.is_file()
+                            && m.permissions().mode() & 0o111 != 0
+                            && m.permissions().mode() & 0o002 == 0
+                    })
+            })
+        });
+        let desktop = !app.is_empty()
+            && [apps.to_owned(), home.join("Applications")]
+                .iter()
+                .any(|dir| dir.join(app).join("Contents/MacOS").is_dir());
+        let metadata = |p: &Path| fs::symlink_metadata(p).ok();
+        let settings_present = !settings.starts_with(root)
+            && metadata(&settings)
+                .is_some_and(|m| m.is_file() || (agent == Agent::CursorTerminal && m.is_dir()));
+        let sessions =
+            agent == Agent::Pi && metadata(&pi_sessions(home)).is_some_and(|m| m.is_dir());
+        if executable || desktop || sessions || settings_present {
+            result.candidates.push(Candidate {
+                agent,
+                executable,
+                desktop,
+                settings_present,
+                sessions,
+            });
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    #[test]
+    fn inventory_never_runs_candidates_or_follows_checkout_commands() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let root = home.join("project");
+        let bin = home.join("bin");
+        for dir in [&root, &bin] {
+            fs::create_dir(dir).unwrap()
+        }
+        for file in [root.join("claude"), bin.join("pi")] {
+            fs::write(&file, "#!/bin/sh\nexit 1").unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        symlink(root.join("claude"), bin.join("claude")).unwrap();
+        symlink("missing", bin.join("grok")).unwrap();
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        fs::write(home.join(".cursor/hooks.json"), b"SECRET").unwrap();
+        let result = scan(
+            &root,
+            &home,
+            [root.clone(), bin.clone(), bin].into_iter(),
+            &home,
+        );
+        let find = |a| result.candidates.iter().find(|c| c.agent == a);
+        assert!(find(Agent::ClaudeCode).is_none_or(|c| !c.executable));
+        assert!(find(Agent::CursorTerminal).is_none_or(|c| !c.executable));
+        assert!(find(Agent::Pi).unwrap().executable);
+        assert!(!find(Agent::CursorEditor).unwrap().executable);
+        assert_eq!(
+            result
+                .candidates
+                .iter()
+                .filter(|c| c.agent == Agent::Pi)
+                .count(),
+            1
+        );
+        assert_eq!(
+            fs::read(home.join(".cursor/hooks.json")).unwrap(),
+            b"SECRET"
+        );
+    }
+}

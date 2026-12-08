@@ -31,3 +31,7 @@ was on another revision. No publication workflow was run for this work.
 ## 1.4 · Require verified project evidence before admitting local calls
 
 `cargo test --locked --lib -- project::scope tool_trace::store` passed 10 fixture tests. Covered aliases, ambiguous roots, worktrees, rename and replacement, remote and missing context, and identical calls outside the selection. The shared attachment filter follows in 2.4.
+
+## 2.1 · Discover client and session metadata without invoking project tools
+
+`cargo test --locked --lib project::` passed seven tests. Fixture paths included broken links, duplicate locations, a checkout binary and stale settings. Service availability and ownership are separate picker checks. Timeout returns partial inventory. Next, version saved choices.
