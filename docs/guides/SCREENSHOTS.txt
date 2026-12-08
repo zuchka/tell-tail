@@ -19,6 +19,8 @@ the small terminal. CAPTURE=watch regenerates eight monitor views, including
 the tool failure at 360 px and the matching MCP recovery at 1120 px. It
 also captures file-controls.png with two synthetic paths under /project
 and the file rows from the shared minute. No local project is read.
+CAPTURE=find records the synthetic demo-deploy failure in the wide results
+rail and a connection close from a throwaway desktop log at 360 px.
 CAPTURE=review opens the synthetic agent demo, follows a reported failure
 in its execution and previews the complete incident at 360 px.
 CAPTURE=history imports two fixtures into an isolated archive and stops

@@ -3,7 +3,7 @@
 // Exercise the actual embedded dashboards, with throwaway sources and no desktop configuration.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, monitor, monitorDesktop, monitorMcp, openIncident, root } from './helpers.mjs';
@@ -57,8 +57,11 @@ async function watch() {
     const server = size === 1 ? await monitor() : await monitorDesktop(['--demo']);
     await capture(server, null, async (p, shot, url) => {
       let seq = 0, rows = frame.rows.slice(0, size);
+      // Four-source fixture from monitor::fixture::batch, including its
+      // independent activity revision. The file-only example has no store.
+      const activity = size === 4 ? {as_of:'12', since_ms:frame.at_ms - 60000, partial:false, tool_status:'receiving'} : undefined;
       await p.route('**/api/monitor/browser', r => r.fulfill({
-        json: { ...frame, rows, sequence: String(++seq) },
+        json: { ...frame, activity, rows, sequence: String(++seq) },
       }));
       await p.goto(url);
       await p.locator('#name').getByText('api.log').waitFor();
@@ -113,6 +116,47 @@ async function watch() {
   }
 }
 
+async function find() {
+  async function captureFind(p, shot, name) {
+    await p.locator('#find-detail dl').waitFor();
+    await p.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+    const bottom = await p.locator('nav').evaluate(nav => Math.ceil(nav.getBoundingClientRect().bottom));
+    assert.ok(bottom <= p.viewportSize().height);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(name, null, bottom);
+  }
+  await capture(await monitorDesktop(['--demo']), '', async (p, shot) => {
+    await p.locator('#summary').getByText(/4 results/).waitFor();
+    await p.locator('#find-open').click();
+    await p.locator('.find-hit').filter({hasText:'demo-deploy'}).click();
+    await p.locator('#find-detail').getByText('194 ms · source reported').waitFor();
+    await captureFind(p, shot, 'failed-call');
+  }, 1024, 1200);
+
+  const dir = join(home, 'find'), file = join(dir, 'desktop.log');
+  await mkdir(dir);
+  await writeFile(file, '');
+  await capture(await monitorDesktop(['--source','codex-desktop','--log-dir',dir]), '', async (p, shot) => {
+    await p.locator('#find-open').waitFor();
+    const lines = (await fixture('desktop-activity.log')).split('\n').slice(0,3);
+    await appendFile(file, lines.map((line, i) =>
+      line.replace(/^\S+/, new Date(Date.now() - 1200 + i * 500).toISOString())).join('\n') + '\n');
+    // Wait for Watch itself to publish the completed receipt interval.
+    await p.waitForResponse(async response => {
+      if (!response.url().endsWith('/api/monitor/browser')) return false;
+      const frame = await response.json();
+      const {items, as_of} = await (await fetch(new URL('/api/activity/items', response.url()))).json();
+      return items.length === 3 && frame.activity.as_of === as_of
+        && Math.floor(frame.at_ms / 1000) * 1000 > items[0].received_ms;
+    });
+    await p.locator('#find-open').click();
+    await p.locator('#find-category').selectOption('connections');
+    await p.locator('.find-hit').filter({hasText:'transport closed'}).click();
+    await p.locator('.find-nearby').waitFor();
+    await captureFind(p, shot, 'search');
+  }, 360, 1100);
+}
+
 async function activity() {
   await capture(await monitorDesktop(['--demo']), 'activity', async (p, shot) => {
     const failed = p.locator('.event-row').filter({ hasText: 'demo-deploy' }).first();
@@ -121,10 +165,8 @@ async function activity() {
     await p.locator('#pause').click();
     await p.locator('#search').fill('demo-deploy');
     await p.waitForFunction(() => document.querySelectorAll('.event-row').length === 1);
-    await shot('search', 'main', 343);
     await failed.click();
     await p.locator('#detail-title').filter({ hasText: 'demo-deploy' }).waitFor();
-    await shot('failed-call', '#inspector', 625);
     await p.keyboard.press('Escape');
     await p.locator('[data-view="sources"]').click();
     await p.getByText(/Local call inspection is off/).first().waitFor();
@@ -320,7 +362,7 @@ async function stream() {
 }
 
 try {
-  const tasks = { watch, review, activity, inspection, investigations, history, mcp, stream };
+  const tasks = { watch, find, review, activity, inspection, investigations, history, mcp, stream };
   const selected = process.env.CAPTURE?.split(',') || Object.keys(tasks);
   const results = await Promise.allSettled(selected.map(name => tasks[name]()));
   for (const result of results) if (result.status === 'rejected') { console.error(result.reason); process.exitCode = 1; }
