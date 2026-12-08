@@ -197,13 +197,23 @@ It resizes from 48 × 14 to 120 × 40 and back, including both sides of the
 80 × 24 threshold. The [one-file tests](../src/tui/monitor/tests.rs) compare
 the structured minute against all 14 [compact rows](DESIGN.md#one-file-or-pipe)
 and all 24 [standard rows](../tests/fixtures/monitor/one-80x24.txt).
-The [four-source cell test](../src/tui/monitor/multi/tests.rs) compares all
-14 rows with [the approved reference](DESIGN.md#several-sources). The multi-source
-PTY check adds, pauses, renames and removes files, exercises stdin and checks
-the synthetic AI and MCP sessions. The attachment check uses an isolated
-temporary home, two followed files, synthetic desktop events and loopback
-tool receipts. It attaches twice, checks session identity and deduplication,
-and exercises frozen review, restart and disconnection.
+
+The [four-source tests](../src/tui/monitor/multi/tests.rs) compare the
+[compact grid](DESIGN.md#several-sources) and all 24 [standard rows](../tests/fixtures/monitor/four-80x24.txt).
+The reference says “local chat”. The collector covers tool results across
+chats, so the test explicitly substitutes “tool results” in that column.
+It also checks both highlighted lines, the dock background, Unicode labels,
+large counters, measured intervals, process exits and recovery witnesses.
+
+The [multi-source PTY check](../scripts/check_multi_terminal.py) adds, pauses,
+renames and removes files, exercises stdin and checks synthetic AI and MCP
+sessions. It follows focus as the pane goes from one to five sources and
+back to one. The [attachment check](../scripts/check_attached_terminal.py)
+uses an isolated temporary home, two followed files, synthetic desktop events
+and loopback tool receipts. It attaches twice, checks session identity and
+deduplication, and exercises both sizes during frozen review, restart and
+disconnection. Finish builds before running these checks so subprocesses
+use the same binary throughout shutdown.
 
 The freshness check measures producer-write-to-visible-terminal acknowledgment under controlled
 low load. It is distinct from the **activity age** shown in a snapshot, and from

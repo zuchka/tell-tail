@@ -10,12 +10,13 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-**Phases 1, 2 and 3a are implemented in this checkout.** Try one file or
-pipe at [48 × 14](MONITORING.md#one-file-or-pipe-at-48--14) and
-[80 × 24](MONITORING.md#one-file-or-pipe-at-80--24), or
-[several sources at 48 × 14](MONITORING.md#several-sources-at-48--14).
-**Next up is [Phase 3b, four sources at 80 × 24](#3b-four-sources-in-the-same-pane).**
-The remaining terminal checks, browser and rollout follow.
+**Phases 1–3 are implemented in this checkout.** Watch a single file or pipe
+at [48 × 14](MONITORING.md#one-file-or-pipe-at-48--14) and
+[80 × 24](MONITORING.md#one-file-or-pipe-at-80--24). Add several sources and
+try the [compact](MONITORING.md#several-sources-at-48--14) and
+[standard](MONITORING.md#several-sources-at-80--24) layouts.
+**Next up is [Phase 4, the browser](#4-translate-the-proven-behavior-to-the-browser).**
+Start with one real file before adding split focus.
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -277,8 +278,8 @@ Before Phase 3a, [single-file routing](../src/tui.rs) switched to the old
 dashboard at 60 × 18. Scrolling began to freeze the display and Enter no
 longer opened Inspect. [Navigation](../src/tui/navigation.rs) now keeps the
 same controls across sizes. [File prompts](../src/tui/session.rs) use the
-available single-file pane. Adding a second source still switches to the
-[compact list](../src/tui/monitor/multi.rs) until Phase 3b.
+available pane. Adding a second source opens the [source list](../src/tui/monitor/multi.rs)
+with the same controls for pinning, reviewing and resuming.
 
 ### 3a. One file or stdin
 
@@ -326,7 +327,16 @@ commit. Make the routing switch independently reversible.
 
 ### 3b. Four sources in the same pane
 
-Use this row budget at exactly 80 × 24. Row numbers start at one.
+**Implemented and verified.** The [list](../src/tui/monitor/multi/standard.rs)
+and [dock](../src/tui/monitor/multi/dock.rs) use the same bounded publications
+as the compact view. The [pinned inspection](../src/tui/monitor/multi/inspect.rs)
+marks the selected interval and keeps the full retained details below it.
+The header uses a shared parent directory when one is known. The Codex row
+says “Agent · tool results” because the collector can cover several chats.
+Quiet files show interval ends and counts. A lone attached file uses the
+same chart as a directly opened file.
+
+At exactly 80 × 24 the following row numbers start at one.
 
 | Rows | One file | Several sources |
 | --- | --- | --- |
@@ -357,9 +367,22 @@ Use this row budget at exactly 80 × 24. Row numbers start at one.
 
 ### 3c. Switch defaults and verify the transition
 
-Phase 3a switched the single-input default, added checks and removed the
-old renderer in separate commits. Complete the mixed-source checks below after 3b and
-recheck the transition back to one file.
+Phase 3a switched the single-input default and retired the old renderer.
+Phase 3b enabled the wider source list and covered the transition back to
+one file. The [regression checks](TESTING-DASHBOARDS.md#freshness-performance-and-evidence)
+exercise both layouts. A paced terminal run with two followed files and
+synthetic collector input reproduced all four strips, 7,240 API records,
+62 worker records, eight tool results and a matching recovery after 18s.
+All 24 Watch rows matched after accounting for the clock and collector scope
+label. GNU Screen preserved a frozen inspection while a recovery arrived
+and left the collector running on detach.
+
+One interrupt check missed the alternate-screen exit sequence during
+concurrent build activity. The cause was not confirmed. Both terminal suites,
+ten consecutive isolated interrupts and the stalled-output check passed on
+repeat. Keep the restoration assertions in place.
+
+Use this checklist when changing the terminal again.
 
 - Compare all 24 rows against each approved reference using a fixed clock.
   Check selected backgrounds, the newest mark, dock, footer, long Unicode
