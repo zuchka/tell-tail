@@ -18,7 +18,7 @@ pub enum Output {
 pub struct Args {
     #[arg(skip)]
     pub desktop: bool,
-    /// Open the local dashboard (implies --output web).
+    /// Open the local monitor in a browser (implies --output web).
     #[arg(long)]
     pub open: bool,
     #[arg(long, value_enum)]

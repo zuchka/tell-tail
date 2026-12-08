@@ -63,12 +63,20 @@ pub enum From {
     End,
 }
 
-/// Measure log throughput and severity with bounded memory.
+/// Watch local logs, spot quiet sources and inspect failures with bounded memory.
 #[derive(Clone, Debug, Parser)]
 #[command(
     version,
     about,
-    after_help = "AI Activity
+    after_help = "Start with one file or pipe
+  tell-tail app.log                     Watch new lines in the terminal
+  my-app 2>&1 | tell-tail               Watch a stream from stdin
+  tell-tail app.log --output web --open Open Watch in a browser (web build)
+
+In the terminal, press Enter to inspect an error, Esc to return and Space to resume.
+Press a in live Watch to add a second file. In the browser, choose Manage sources.
+
+Agent activity
   tell-tail ai --open          Watch supported Codex and Claude Desktop logs
   tell-tail ai --demo --open   Try synthetic activity and tool results
   tell-tail ai --help          Show AI Activity options
@@ -80,7 +88,7 @@ Reliability investigations
 
 System logs
   tell-tail desktop            Follow macOS unified logs or the Linux system journal
-  tell-tail desktop --open     Open system logs in the Logs dashboard
+  tell-tail desktop --open     Watch system logs in the browser
 
 MCP diagnostics
   tell-tail mcp --open         Watch desktop MCP logs
@@ -95,7 +103,7 @@ pub struct Args {
     /// Add a session-only file to the terminal. Repeat for multiple files.
     #[arg(long, value_name="PATH", conflicts_with_all=["once","demo","apple_unified"])]
     pub add_source: Vec<PathBuf>,
-    /// View a running local AI or MCP dashboard by port, read-only.
+    /// Attach to a running local AI or MCP collector by port, read-only.
     #[arg(long,value_name="PORT",value_parser=clap::value_parser!(u16).range(1..), conflicts_with_all=["file","add_source","demo","once","from","apple_unified","alert_webhook","metrics_file"])]
     pub attach: Option<u16>,
     /// Run mixed-format synthetic logs; profile/field/path/envelope flags select matching examples.
@@ -141,7 +149,7 @@ pub struct MonitorOptions {
     #[cfg(feature = "web")]
     #[arg(long)]
     pub web_port: Option<u16>,
-    /// Open the local dashboard in the default browser (web output).
+    /// Open Watch in the default browser (web output).
     #[cfg(feature = "web")]
     #[arg(long)]
     pub open: bool,

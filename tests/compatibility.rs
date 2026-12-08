@@ -69,6 +69,9 @@ fn help_and_argument_errors_have_stable_exit_contracts() {
     ] {
         assert!(help.contains(flag), "{flag}");
     }
+    assert!(help.contains("tell-tail app.log"));
+    assert!(help.contains("Enter to inspect"));
+    assert!(help.contains("Space to resume"));
     assert!(!help.contains("--__tell-tail-output-worker"));
     assert!(!help.contains("--__tell-tail-webhook-worker"));
     for args in [
