@@ -232,6 +232,11 @@ nav { flex-wrap: wrap }
   #manage-monitor { margin: 0 }
 }
 #record-link { display: block; width: fit-content; padding: 6px 0 }
+.agent-guide { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere }
+.agent-guide summary { color: var(--tt-accent); padding-block: 10px; font-weight: 550 }
+.agent-guide p { color: var(--tt-muted); max-width: 65ch }
+.agent-guide p + p { margin-top: 12px }
+.agent-guide code { display: block; padding: 9px 12px; margin-block: 8px; background: var(--subtle); border-radius: 6px; user-select: all }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }

@@ -68,5 +68,29 @@ for (const [input, width] of [['file',1280], ['stdin',360]]) {
     await page.locator('#notes button').filter({hasText:'first receipt'}).waitFor();
     assert.equal(page.url(), server.url + 'monitor');
     assert.deepEqual([...new Set(reads)], ['/activity', '/monitor', '/api/monitor/browser']);
+
+    await page.locator('#notes button').filter({hasText:'first receipt'}).click();
+    const receipt = await page.locator('#when').innerText();
+    reads.length = 0;
+    const sources = page.getByRole('button', {name:'Sources', exact:true});
+    await sources.click();
+    const guide = page.getByRole('dialog').locator('details').filter({hasText:'How to add agent activity'});
+    await guide.locator('summary').press('Enter');
+    await checkGuide(guide);
+    assert.equal(await guide.locator('button, a, form').count(), 0);
+    const advanced = page.waitForResponse(async r => r.url() === server.url + 'api/monitor/browser'
+      && (await r.json()).rows[0].notes.some(n => n.title.includes('second receipt')));
+    await write('ERROR second receipt\n');
+    await advanced;
+    await page.keyboard.press('Escape');
+    assert.ok(await sources.evaluate(el => el === document.activeElement));
+    assert.equal(await page.locator('#when').innerText(), receipt);
+    assert.equal(await page.locator('#preview').innerText(), 'ERROR first receipt');
+    assert.equal(await page.locator('#state').innerText(), 'Frozen');
+    await page.locator('#freeze').click();
+    await page.locator('#notes').getByText(/second receipt/).waitFor();
+    assert.equal(page.url(), server.url + 'monitor');
+    assert.deepEqual([...new Set(reads)].sort(), ['/api/log-sources','/api/monitor/browser']);
+    assert.equal(page.context().pages().length, 1);
   });
 }

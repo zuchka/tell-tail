@@ -237,14 +237,9 @@ function setup(){
  document.body.append(dialog);list=dialog.querySelector('.log-source-list');form=dialog.querySelector('form');status=dialog.querySelector('.log-source-status');persistence=dialog.querySelector('.log-source-persistence');
  home=dialog.querySelector('.log-source-home');
  inputs=dialog.querySelector('.log-source-inputs');
- if (monitorButton) dialog.querySelector('.eyebrow').remove();
- if (collector) home.append(document.getElementById('collector-sources').content);
- if(monitorButton&&document.body.dataset.collector==='standalone'){
-  const guide=el('a','log-source-view','How to add agent activity');
-  guide.href='/activity';
-  const note = el('p', 'log-source-disclosure', 'Agent activity needs a separate collector. ');
-  note.append(guide);
-  home.append(note);
+ if (monitorButton) {
+   dialog.querySelector('.eyebrow').remove();
+   home.append(document.getElementById(collector ? 'collector-sources' : 'standalone-sources').content);
  }
  dialog.querySelector('[data-close]').onclick=close;dialog.querySelector('[data-add]').onclick=()=>edit();dialog.querySelector('[data-cancel]').onclick=back;dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>{dialog.querySelector('.log-source-confirm')?.remove();returnFocus?.focus();});
  form.addEventListener('submit', e => {

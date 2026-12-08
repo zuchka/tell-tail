@@ -65,10 +65,7 @@ test('stdin opens Watch and keeps collecting while diagnostics are open',async t
  assert.match(await charts.locator('#recent-errors').textContent(),/Cache unavailable/);
  await charts.close();
  assert.match(await page.locator('#preview').textContent(),/Cache unavailable/);
- await page.locator('#manage-monitor').click();
- await page.getByRole('link',{name:'How to add agent activity'}).click();
- assert.match(await page.locator('main').textContent(),/This session is monitoring a log stream/);
- assert.deepEqual(await page.locator('main pre code').allTextContents(),['tell-tail ai --open','tell-tail ai --demo --open']);
+ await page.goto(server.url+'activity');
  server.child.stdin.write('WARN retry\n');
  await page.getByRole('link',{name:'Log diagnostics',exact:true}).click();
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='3');
