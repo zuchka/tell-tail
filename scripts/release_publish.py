@@ -82,6 +82,8 @@ def release_body(record, version, commit):
     if not record['gates']['dashboard_hour']['passed']:
         notes = ('The maintainer skipped the one-hour terminal dashboard tests for this release. '
                  'Shorter terminal checks passed on macOS and Linux.\n\n')
+    if not record['gates']['fuzzing']['passed']:
+        notes += 'The maintainer skipped extended fuzzing. All three CI fuzz smoke tests passed.\n\n'
     day = record.get('background_checks', {}).get('linux_day', {})
     if day.get('status') == 'not_run':
         notes += ('The optional 24-hour Linux soak scenarios were not completed for this release. '

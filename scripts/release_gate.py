@@ -10,9 +10,9 @@ GATES = frozenset(('correctness', 'fuzzing', 'dashboard_hour',
 VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
 
 
-# The maintainer skipped only the one-hour dashboard runs for this source.
+# The maintainer skipped the one-hour dashboard and extended fuzz runs for this source.
 # Keep the result unpassed and require the same evidence checks as other gates.
-SKIPPED_DASHBOARD = ('0.7.0', '025084159f2cd17ee7b75c8e2b41120669e6a3ed')
+SHORT_VALIDATION_SOURCE = ('0.7.0', '025084159f2cd17ee7b75c8e2b41120669e6a3ed')
 
 
 def validate(record, version, commit):
@@ -31,7 +31,8 @@ def validate(record, version, commit):
     for name in GATES:
         gate = gates[name]
         evidence = gate.get('evidence')
-        skipped = (name == 'dashboard_hour' and (version, commit) == SKIPPED_DASHBOARD
+        skipped = (name in ('dashboard_hour', 'fuzzing')
+                   and (version, commit) == SHORT_VALIDATION_SOURCE
                    and gate.get('passed') is False and gate.get('status') == 'skipped_by_maintainer')
         if ((gate.get('passed') is not True and not skipped) or not isinstance(evidence, list)
                 or not evidence or not all(isinstance(item, str) and item.strip() for item in evidence)):
@@ -50,8 +51,9 @@ def main():
             validate(record, args.version, args.commit)
     except (ValueError, OSError, TypeError, AttributeError) as error:
         parser.exit(1, f'Release blocked: {error}\n')
-    if not record['gates']['dashboard_hour']['passed']:
-        print('One-hour dashboard tests skipped by the maintainer for this candidate.')
+    for name in ('dashboard_hour', 'fuzzing'):
+        if not record['gates'][name]['passed']:
+            print(f'{name} skipped by the maintainer for this candidate.')
     print(f'Validation covers {args.version} at {args.commit}')
 
 
