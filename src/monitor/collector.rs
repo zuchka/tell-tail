@@ -14,6 +14,7 @@ use std::io;
 pub struct Collector {
     activity: Option<activity::runtime::Shared>,
     mcp: crate::mcp::runtime::Shared,
+    traces: crate::tool_trace::live::Shared,
     epoch: String,
     demo: bool,
     since: i64,
@@ -25,6 +26,7 @@ impl Collector {
         Self {
             activity: running.activity.clone(),
             mcp: running.shared.clone(),
+            traces: running.traces.clone(),
             epoch: Identity::default().label("monitor", 0),
             demo,
             since: now_ms(),
@@ -73,31 +75,30 @@ impl Collector {
                 })
                 .map(|i| {
                     let mut item = i.clone();
-                    // Retain only the already-authorized process verdict.
-                    item.inspection =
-                        i.inspection
-                            .as_ref()
-                            .and_then(|ctx| ctx.exit_code)
-                            .map(|code| {
-                                crate::tool_trace::inspection::Inspection {
-                                    exit_code: Some(code),
-                                    ..Default::default()
-                                }
-                                .into()
-                            });
+                    retain_verdict(&mut item);
                     item
                 })
                 .collect();
         } else {
+            // The MCP-only command has no Activity bridge. Use its already
+            // authorized trace store and never hold both collector locks.
+            let trace = self
+                .traces
+                .lock()
+                .map_err(|_| io::Error::other("Trace collector unavailable"))?;
+            let snapshot = trace.store.snapshot();
+            let live = trace.enabled && !trace.replay;
+            let watermark = if live { snapshot.watermark } else { 0 };
+            drop(trace);
             let events = {
                 let s = self
                     .mcp
                     .lock()
                     .map_err(|_| io::Error::other("MCP collector unavailable"))?;
-                if let Some(cached) = self.cached(s.sequence, at) {
+                if let Some(cached) = self.cached(s.sequence.saturating_add(watermark), at) {
                     return Ok(cached);
                 }
-                batch.sequence = s.sequence;
+                batch.sequence = s.sequence.saturating_add(watermark);
                 batch.partial = s.counts.evicted_events > 0 || s.discovery_limited;
                 s.events
                     .iter()
@@ -113,6 +114,29 @@ impl Collector {
                     item
                 })
                 .collect();
+            if live {
+                let trace = self
+                    .traces
+                    .lock()
+                    .map_err(|_| io::Error::other("Trace collector unavailable"))?;
+                let current = trace.store.snapshot();
+                batch.sequence = batch
+                    .sequence
+                    .saturating_sub(watermark)
+                    .saturating_add(current.watermark);
+                batch.partial |= current.counts.evicted_calls > 0 || trace.rejected_records > 0;
+                let calls = trace.store.updates_after(0);
+                drop(trace);
+                batch
+                    .items
+                    .extend(calls.iter().filter(|c| !c.historical).map(|call| {
+                        let mut item = activity::project::call(call, false);
+                        item.id = call.id;
+                        item.revision = call.revision;
+                        retain_verdict(&mut item);
+                        item
+                    }));
+            }
         }
         let mut frame = batch.project(at);
         if let Some((_, old)) = &self.cached {
@@ -126,4 +150,19 @@ impl Collector {
         self.cached = Some((batch.sequence, frame.clone()));
         Ok(frame)
     }
+}
+
+fn retain_verdict(item: &mut activity::model::Item) {
+    // Retain only the already-authorized process verdict.
+    item.inspection = item
+        .inspection
+        .as_ref()
+        .and_then(|ctx| ctx.exit_code)
+        .map(|code| {
+            crate::tool_trace::inspection::Inspection {
+                exit_code: Some(code),
+                ..Default::default()
+            }
+            .into()
+        });
 }

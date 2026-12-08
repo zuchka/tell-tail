@@ -34,3 +34,24 @@ test('a passive collector exposes counts while waiting for tool activity, withou
   await page.locator('#diagnostics').click();
   await page.locator('#total-records').getByText('2',{exact:true}).waitFor();
 });
+
+test('the MCP-only monitor includes live exported calls without inspection inputs', async t => {
+  const {readFile} = await import('node:fs/promises');
+  const {record,batch} = await import('./otlp-fixture.mjs');
+  const dir = await mkdtemp(join(tmpdir(),'tt-mcp-monitor-'));
+  t.after(() => rm(dir, {recursive:true,force:true}));
+  const config = join(dir,'otel.toml'), key = join(dir,'key');
+  const {server,page} = await launch(t,monitorMcp,[
+    '--source','codex-desktop','--log-dir',dir,'--trace-port','0',
+    '--trace-token-file',key,'--trace-config-out',config,
+  ]);
+  await page.goto(server.url+'monitor');
+  const endpoint = (await readFile(config,'utf8')).match(/endpoint = "([^"]+)"/)[1];
+  const sent = await fetch(endpoint,{method:'POST',body:batch([record('PRIVATE_CALL','false')]),
+    headers:{'Content-Type':'application/x-protobuf','X-Tell-Tail-Probe-Key':(await readFile(key,'utf8')).trim()}});
+  assert.equal(sent.ok,true);
+  await page.locator('#name').getByText('Codex').waitFor();
+  await page.locator('#finding').getByText('1 failed').waitFor();
+  await page.locator('#inspect').click();
+  assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE/);
+});
