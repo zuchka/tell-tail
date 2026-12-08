@@ -43,6 +43,8 @@
           <strong id="observed"></strong>
           <div id="measurements"></div>
           <a id="charts" target="_blank" rel="noopener" hidden>Live charts and exact totals (new tab)</a>
+          <a id="tool-search" target="_blank" rel="noopener" hidden>All tool calls (live, new tab)</a>
+          <a id="server-search" href="/mcp?view=timeline" target="_blank" rel="noopener" hidden>MCP diagnostics (live, new tab)</a>
         </details>
       </div>
       <div id="watch">
@@ -78,6 +80,7 @@
         </div>
         <p id="nearby-count" role="status"></p>
         <div id="nearby-events"></div>
+        <a id="problems" href="/activity?view=problems" target="_blank" rel="noopener" hidden>Grouped problems (live, new tab)</a>
       </details>
     </section>
     <p id="empty">Waiting for the first observation…</p>
@@ -115,19 +118,10 @@
     </section>
   </template>
   <section id="investigations" aria-label="Investigations and evidence" hidden>
-    <div>
-      <h2>Investigate</h2>
-      <a href="/activity">Activity timeline</a>
-      <a href="/activity?view=tools">Tool calls</a>
-      <a href="/activity?view=problems">Problems</a>
-      <a href="/mcp?view=timeline">MCP diagnostics</a>
-    </div>
-    <div>
-      <h2>History and export</h2>
-      <a href="/activity/reliability">Reliability and export</a>
-      <a href="/activity/reliability?dataset=saved&amp;range=all">Saved history</a>
-      <a href="/activity/reliability?dataset=unmatched&amp;range=all">Unmatched imports</a>
-    </div>
+    <a href="/activity">Activity timeline</a>
+    <a href="/activity/reliability">Reliability and export</a>
+    <a href="/activity/reliability?dataset=saved&amp;range=all">Saved history</a>
+    <a href="/activity/reliability?dataset=unmatched&amp;range=all">Unmatched imports</a>
   </section>
 </body>
 </html>

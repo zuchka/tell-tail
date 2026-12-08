@@ -115,6 +115,7 @@ export function renderNearby(frame, row, note, mark) {
   source.options[2].disabled = frame.rows.length < 2;
   if (source.selectedOptions[0].disabled) source.value = 'current';
   function update() {
+    document.getElementById('problems').hidden = !failures.checked || document.body.dataset.kind !== 'activity';
     const result = nearbyEvents(frame, row, note, mark, {
       range:range.value, source:source.value, failures:failures.checked,
     });

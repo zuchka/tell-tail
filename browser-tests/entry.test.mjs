@@ -57,7 +57,40 @@ test('the MCP-only monitor includes live exported calls without inspection input
   await page.locator('#facts').getByText('Reported failure').waitFor();
   await page.locator('#facts').getByText('123 ms · source reported').waitFor();
   assert.equal(await page.locator('#record-link').isVisible(),false);
+  await page.locator('#context summary').click();
+  assert.equal(await page.locator('#tool-search').getAttribute('href'), '/mcp?view=traces');
+  await page.getByLabel('Failures only').check();
+  assert.equal(await page.locator('#problems').isVisible(), false);
   assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE/);
+});
+
+test('live searches open beside the frozen tool or server investigation', async t => {
+  const {server,page} = await launch(t,monitorDesktop,['--demo']);
+  await page.goto(server.url);
+  async function search(link, destination) {
+    const receipt = await page.locator('#when').innerText();
+    const popup = page.waitForEvent('popup');
+    await page.locator(link).click();
+    const live = await popup;
+    await live.locator(destination).waitFor({timeout:8000});
+    await live.close();
+    assert.equal(await page.locator('#state').innerText(),'Frozen');
+    assert.equal(await page.locator('#when').innerText(),receipt);
+  }
+  await page.locator('#inspect').click();
+  await page.locator('#context summary').click();
+  assert.equal(await page.locator('#server-search').isVisible(),false);
+  await search('#tool-search', '[data-view=tools][aria-current=page]');
+  assert.equal(await page.locator('#problems').isVisible(),false);
+  await page.getByLabel('Failures only').check();
+  await search('#problems', '[data-view=problems][aria-current=page]');
+  await page.locator('#back').click();
+  await page.locator('.source').filter({hasText:'demo-calendar'}).click();
+  await page.locator('#inspect').click();
+  await page.locator('#context summary').click();
+  assert.equal(await page.locator('#tool-search').isVisible(),false);
+  assert.equal(await page.locator('#problems').isVisible(),false);
+  await search('#server-search', '#timeline-tab[aria-selected=true]');
 });
 
 test('collector evidence links retain the selected revision and expose only supported investigations', async t => {
@@ -120,7 +153,7 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#traces-tab[aria-selected=true]').waitFor();
 });
 
-test('More gives each investigation one stable route, even without a selected source', async t => {
+test('More keeps four collector-wide routes, even without a selected source', async t => {
   const {server,page} = await launch(t,monitorDesktop,['--demo']);
   const more = page.getByRole('button',{name:'More',exact:true});
   for (const path of ['', 'monitor?source=999']) {
@@ -133,8 +166,8 @@ test('More gives each investigation one stable route, even without a selected so
     assert.equal(await more.getAttribute('aria-expanded'),'true');
     const routes = await page.locator('nav a:visible, #investigations a:visible').evaluateAll(links =>
       links.map(a => a.getAttribute('href')));
-    assert.deepEqual(routes, ['/activity','/activity?view=tools','/activity?view=problems','/mcp?view=timeline',
-      '/activity/reliability','/activity/reliability?dataset=saved&range=all','/activity/reliability?dataset=unmatched&range=all']);
+    assert.deepEqual(routes, ['/activity','/activity/reliability',
+      '/activity/reliability?dataset=saved&range=all','/activity/reliability?dataset=unmatched&range=all']);
     assert.equal(await page.evaluate(() => document.activeElement.textContent),'Activity timeline');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.keyboard.press('Escape');

@@ -9,6 +9,7 @@ const activity = document.body.dataset.kind === 'activity';
 const mcp = document.body.dataset.kind === 'mcp';
 $('explore').hidden = !activity;
 $('diagnostics').hidden = !mcp;
+if (activity || mcp) $('tool-search').href = activity ? '/activity?view=tools' : '/mcp?view=traces';
 for (const link of document.querySelectorAll('[data-ai]')) link.hidden = !activity;
 for (const link of document.querySelectorAll('[data-mcp]')) link.hidden = !mcp;
 function toggleMore() {
@@ -231,7 +232,10 @@ function detail(row) {
   for (const id of ['watch', 'inspect']) $(id).hidden = open;
   $('recent').hidden = open && !!(row.measure.Calls || row.measure.Server);
   $('nearby').hidden = !open || !shown.rows.some(r => r.measure.Calls || r.measure.Server);
+  $('diagnostics').hidden = !mcp || (open && !!row.measure.Server);
   if (!open) return;
+  $('tool-search').hidden = !(activity || mcp) || !row.measure.Calls;
+  $('server-search').hidden = !(activity || mcp) || !row.measure.Server;
   const { notes, index, mark } = inspection;
   const note = notes[index];
   $('prev').disabled = !index;

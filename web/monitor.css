@@ -101,7 +101,7 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 .inspect-fields .bad, .inspect-fields .good { font-weight: 600 }
 #context summary { cursor: pointer; color: var(--tt-accent); padding-block: 8px; font-weight: 550 }
 #measurements { line-height: 1.65 }
-#charts { display: inline-block; margin-top: 8px }
+#context a, #problems { display: inline-block; margin-top: 8px }
 #nearby { margin-top: 8px; font-size: 13px }
 #nearby summary { cursor: pointer; padding-block: 7px; overflow-wrap: anywhere }
 #nearby > summary { font-size: 15px; font-weight: 600 }
@@ -173,15 +173,13 @@ nav { flex-wrap: wrap }
 }
 #explore { color: var(--tt-accent); cursor: pointer }
 #explore[aria-expanded=true] { background: var(--tt-selected) }
-#investigations { border-top: 1px solid var(--tt-border); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 18px 20px; gap: 20px }
-#investigations h2 { margin-bottom: 8px }
+#investigations { border-top: 1px solid var(--tt-border); display: grid; grid-template-columns: repeat(4,auto); justify-content: end; padding: 8px 20px; gap: 20px }
 #investigations a, #record-link { display: block; width: fit-content; padding: 6px 0 }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
-@media (max-width: 480px) {
-  #investigations { padding: 12px; gap: 12px }
-  #investigations h2 { font-size: 14px }
+@media (max-width: 640px) {
+  #investigations { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 8px 12px; gap: 0 12px }
   #investigations a { padding-block: 10px }
 }
