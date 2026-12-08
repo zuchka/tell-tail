@@ -377,7 +377,7 @@ and outside the local setup. No public endpoint is necessary for local hooks.
 
 ## Step 7 · Add OpenCode using its local service
 
-- [ ] **7.1 — Connect without reconfiguring a working installation.** Use
+- [x] **7.1 — Connect without reconfiguring a working installation.** Use
   supported service discovery and authentication. Identify the server version
   and project location. Subscribe to the public event stream for supported
   versions. Verify current `/api/event` semantics and version differences.

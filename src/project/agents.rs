@@ -44,6 +44,9 @@ pub fn pi_sessions(home: &Path) -> PathBuf {
         pi_home(home).join("sessions"),
     )
 }
+pub fn opencode_service(home: &Path) -> PathBuf {
+    location("XDG_STATE_HOME", home.join(".local/state")).join("opencode/service.json")
+}
 pub fn claude_home(home: &Path) -> PathBuf {
     location("CLAUDE_CONFIG_DIR", home.join(".claude"))
 }
@@ -147,7 +150,7 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
                 home.join(".grok/hooks"),
             ),
             Agent::OpenCode => (
-                &["opencode"],
+                &["opencode", "opencode2"],
                 "OpenCode.app",
                 location(
                     "OPENCODE_CONFIG_DIR",
@@ -185,9 +188,11 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
                             && dir.join("Grok Build.app/Contents/MacOS").is_dir())
                 });
         let metadata = |p: &Path| fs::symlink_metadata(p).ok();
-        let settings_present = !settings.starts_with(root)
-            && metadata(&settings)
-                .is_some_and(|m| m.is_file() || (agent == Agent::CursorTerminal && m.is_dir()));
+        let settings_present = (agent == Agent::OpenCode
+            && metadata(&opencode_service(home)).is_some_and(|m| m.is_file()))
+            || !settings.starts_with(root)
+                && metadata(&settings)
+                    .is_some_and(|m| m.is_file() || (agent == Agent::CursorTerminal && m.is_dir()));
         let sessions =
             agent == Agent::Pi && metadata(&pi_sessions(home)).is_some_and(|m| m.is_dir());
         if executable || desktop || sessions || settings_present {

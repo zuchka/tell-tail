@@ -1579,6 +1579,7 @@ name = "tell-tail"
 version = "0.7.0"
 dependencies = [
  "axum",
+ "base64",
  "bytes",
  "clap",
  "crossterm",

@@ -208,3 +208,13 @@ session using another home may have a different destination.
 Claude Code changes apply to fresh local processes. If an inherited OTLP
 destination or managed setting controls delivery, keep that policy and
 skip the row. Neither a project file nor a remote relay is needed.
+
+### OpenCode service discovery in this checkout
+
+The project reader uses the private XDG state registration and HTTP Basic
+authentication for an existing IPv4 loopback OpenCode v2 service. It checks
+the process ID and version against the [public info endpoint](https://opencode.ai/docs/build/api)
+and resolves the selected directory through the location API. It disables
+proxies and redirects. The registration password stays in memory. The
+reader never changes the private service configuration, stops the server
+or opens its database. OpenCode 1.19.6 lacks this discovery contract.

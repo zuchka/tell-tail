@@ -124,3 +124,7 @@ Seven focused tests passed with `cargo test --locked --lib -- bridge::tests proj
 ## 6.3 · Observe passive Grok Build terminal results with a separate user hook
 
 `cargo test --locked --lib service::hooks` passed three tests. `python scripts/check_agent_hooks.py` passed with the copied binary and real receiver, including shared IDs, terminal denial, blocked input timeout, offline delivery, a Grok compatibility invocation and empty responses. No native clients available. Subagent events without tool identity are ignored and no transcript paths are opened. Actual trust prompts, ID fields and command capture require verification in each client. Next, probe OpenCode.
+
+## 7.1 · Authenticate and subscribe to an existing loopback OpenCode v2 service
+
+Verified on macOS arm64 with the official isolated OpenCode 2.4.6 binary. `cargo check --offline` resolved the already locked base64 crate. `cargo test --locked --lib project::opencode -- --ignored` passed against a disposable service and proved registration, info, location and server.connected on /api/event. The older 1.19.6 CLI lacks this service interface. No existing service or client config touched. Next, project scoped messages after event notifications.
