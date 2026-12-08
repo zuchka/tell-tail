@@ -10,10 +10,22 @@ Rust toolchain, or remote account is needed on the user's machine. If the
 executable is missing or incompatible, report an incomplete/wrong-platform
 package rather than downloading and executing an unverified replacement.
 
+For a project monitor, use the packaged executable with the project
+directory as its argument in an interactive terminal. With the checkout
+build on PATH, the user runs `tell-tail .`. It discovers logs and local
+agents, reviews any machine changes and remembers the selected sources.
+Use **s** to rescan, **v** to check a configured observer and **r** to
+review collector repair. Keep visibility, capture, inspection and history
+separate. Leave the review and client trust choices to the user. Do not
+add a tracing command, shell edit or plugin installation to this flow.
+The lifecycle commands below are for explicit Codex maintenance requests.
+
 When someone asks for the tool activity panel beside a chat, use the plugin's
 `open_tool_activity` tool. Users can also open **Tell-Tail** from the local
 chat's side-panel tab picker. Each new panel shows results from the adjacent chat.
-Turn on **All desktop activity** to include other local chats. When Codex omits
+Only turn on **All desktop activity** when the user asks for other local
+chats. A chat view requires a proven Codex execution. A project selection,
+matching name or nearby timestamp cannot establish that relationship. When Codex omits
 the chat ID, the panel explains why the chat feed is unavailable. Older collectors
 require a tracing upgrade for the chat view. If
 this host has not yet loaded the plugin, offer the existing local dashboard in
@@ -26,7 +38,7 @@ executable with `ai --open` in a background session and keep the session
 available while the user views the dashboard. This follows supported local logs
 immediately. No persistent setup or app restart is needed for this session.
 
-For one-time setup, explain that Tell-Tail enables a persistent, authenticated loopback
+For standalone Codex tracing setup, explain that Tell-Tail enables a persistent, authenticated loopback
 exporter and a per-user login service. When the user requests setup or enabling
 tracing, run the packaged executable with `tracing enable`. It refuses to
 replace an existing or edited exporter; preserve those settings if it refuses.
@@ -85,9 +97,11 @@ claiming the collector is healthy. A disabled installation stays disabled. Colle
 restart clears in-memory history; it does not require an app restart with unchanged
 credentials. Run `tracing status` afterward and verify actual call capture.
 
-When the user requests disabling tracing, run `tracing disable` to retain private
-setup files for re-enabling. When they request removal, run `tracing uninstall`
-before removing this plugin. Restart Codex afterward to unload its in-memory
+When the user requests disabling Codex tracing, run `tracing disable` to
+retain private setup files. Other configured observers keep their service.
+Use the project picker to remove an individual observer. Reserve
+`tracing uninstall` for explicit removal of the shared collector and
+all its owned integrations. Restart Codex afterward to unload its in-memory
 exporter. Plugin removal alone does not stop the separately installed login
 service. Disable keeps a private credential and backup under
 `~/Library/Application Support/Tell-Tail` for re-enabling. Uninstall removes those

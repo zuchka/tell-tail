@@ -427,7 +427,7 @@ smoke result or label exactly what is still fixture-only.
   without requiring development tools. Exercise supported Linux readers and
   feature-reduced builds. Record actual platform support per capability.
   Do not silently assume macOS service management exists on Linux.
-- [ ] **8.4 — Finish the documentation audit.** Test every supported client
+- [x] **8.4 — Finish the documentation audit.** Test every supported client
   from a clean home using only `tell-tail .` for setup. Refresh GitHub README,
   [docs landing page](README.md), [hosted introduction](guides/index.md),
   [install](guides/install.md), [Watch](guides/watch.md), sources, commands,

@@ -27,7 +27,7 @@ is opt-in. To preserve one investigation, [export a frozen incident](DESKTOP-ACT
 | A missing file or **Partial** scan | Press **s** to rescan. Use **a** in the picker for a relative path, including a file that hasn't been created yet. Check the [scan limits](WORKSPACES.md#what-is-discovered). |
 | My choices disappeared | **w** watches once. Edits made directly in Watch last for that session. Use **s**, edit and press **Enter** to save for this directory. Another worktree has a separate list. |
 | **Waiting** or zero records | Confirm the path and have the application write a complete new line. Project Watch starts at the end of an existing file. |
-| No desktop rows | Automatic client discovery uses supported macOS logs. A client must have written a recognized log. Linux and builds without managed capture support don't offer the three Mac settings. |
+| No desktop rows | Automatic client discovery uses supported macOS logs. A client must have written a recognized log. Linux and builds without managed capture support don't offer Mac login service management. |
 | **?** under **Now** | Tell-Tail couldn't verify the setting. Check whether another exporter owns the configuration or whether the private history store is accessible. Opening the picker leaves those settings alone. |
 | History is on but empty | A desktop collector needs to receive new activity. History stores tool and MCP summaries. Project file contents and earlier calls aren't imported by the switch. |
 
@@ -41,8 +41,11 @@ MCP startup events alone can't verify tool delivery.
 
 If the row says **Offline** or the collector disconnects, project files keep
 running. Once the collector is available, press **s** and **Enter** to
-reconnect. If the picker offers a collector update, review it first. A
-restart clears the collector's recent in-memory activity.
+reconnect. For an owned collector that is stopped or needs updating,
+press **r** in the picker, review with **Enter** and confirm with **y**.
+A restart clears recent in-memory activity. Press **v** on the configured
+client to check its delivery path and then run a real tool. **Now** can
+show **On** while a client is still waiting for reload.
 
 Run `tell-tail doctor` with Tell-Tail 0.6.0 or later to see which signals the
 collector has received. A healthy listener can still be waiting for its first

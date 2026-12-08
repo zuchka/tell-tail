@@ -218,3 +218,7 @@ Both `cargo test --locked --lib -- doctor::collector service::health` tests and 
 ## 3.3b · Recover an interrupted picker lock while preserving other managers
 
 `cargo test --locked --lib setup_reclaims` passed on macOS. Both the lifecycle CLI and shared observer changes take the same kernel directory lock and atomically publish a versioned marker for older managers. A crashed current build can retry from the picker. The test also proves a concurrent editor is excluded and an older unrecognized lock stays untouched. Running the isolated package and native checks again before sign-off.
+
+## 8.4 · Document agent coverage and keep project setup inside the picker
+
+Updated the tracing and operations references and bundled Codex guidance. The project path uses only `tell-tail .` and distinguishes chat scope from a wider project view. All 391 local link and anchor checks resolved. `CAPTURE=watch node browser-tests/capture-docs.mjs` reproduced nine checked-in browser captures byte for byte. The final isolated package run and extended native lifecycle check passed with the new lock. Client versions and the remaining unavailable UI checks are explicit in the tracing table.

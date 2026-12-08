@@ -1,9 +1,11 @@
 # Tool-call tracing
 
-Run `tell-tail .` in a project on macOS and choose **Monitor tool calls and
-timing**. If Watch opens with a saved list, press **s**. Check **Show Codex
-tools here**, press **Enter**, review the changes and press **y**. Restart
-Codex when prompted. Run a tool and confirm that its name and outcome arrive.
+Run `tell-tail .` where you work. If a saved list opens, press **s**.
+Select the agents and logs you want. Press **Enter**, review changes
+to machine settings and confirm with **y**. Reload each client named in
+the review. On macOS, **v** checks the selected observer's credential
+and reports the age of its last real result separately. For the actual
+coverage of each client, see [development checks](#development-client-checks).
 
 ## What the picker configures
 
@@ -12,9 +14,15 @@ Codex when prompted. Run a tool and confirm that its name and outcome arrive.
 | **Codex Desktop MCP** or **Claude Desktop MCP** | Existing desktop logs | Server startup, connection and failure events where the client records them. No exporter is needed. |
 | **Monitor tool calls and timing** | Codex's built-in OpenTelemetry exporter sends OTLP HTTP/protobuf results to the local receiver at `/v1/logs`. | Tool names, reported outcomes and available timings across chats. |
 | **Inspect commands and nested calls** | A second signal at `/v1/traces` supplies call relationships. The collector also uses the local chat index and matching session files. | Available command inputs, chat names, nested calls and turn details in the [local inspector](#local-call-inspection). |
+| **Claude Code · All projects** | On macOS, the user settings send authenticated tool logs. | Outcomes and durations from local processes. Optional inspection looks up the matching input. |
+| **Pi · This project** | The session reader checks the working directory. The optional Mac extension also observes unsaved sessions. | Saved results and live tool updates. Earlier records stay historical. |
+| **OpenCode · This project** | Read-only attachment to a registered local v2 service. | Tool state for matching sessions, with optional command previews in terminal Inspect. |
+| **Cursor** or **Grok Build** | Experimental Mac user hooks for passive result events. | Fixture coverage only. [Hook limits](WORKSPACES.md#cursor-and-grok-build-candidates) |
 | **Remember activity for 7 days** | Tell-Tail writes selected fields to a private SQLite archive. | [Saved tool and MCP summaries](DESKTOP-ACTIVITY.md#saved-reliability-history) across collector restarts. No additional exporter. |
 
-The two Codex signals share one authenticated loopback receiver. The picker
+The two Codex signals share one authenticated loopback receiver with
+the configured Mac observers. Pi and Claude Code can use it with Codex
+disabled. Each has a separate authorization for command inspection. The picker
 starts the per-user login service and handles changes to the managed exporter.
 You need neither a separate OpenTelemetry Collector nor the chat panel to use
 the terminal. A project can hide calls with **Show Codex tools here** while
@@ -212,8 +220,9 @@ Rollback swaps the current and previous executables while preserving configurati
 
 `tracing disable` remains the reversible option that retains private setup files.
 For complete collector removal, run `tracing uninstall` before removing the plugin
-in Desktop. It removes only owned exporter settings, the LaunchAgent, collector
-executables, credentials, metadata and the private setup backup. User-added files
+in Desktop. It removes the owned exporter, observer edits, LaunchAgent,
+collector executables, credentials, metadata and private setup backup.
+To remove just one observer, clear its timing setting in the picker instead. User-added files
 in the directory are preserved. Changed exporter settings block removal rather
 than being overwritten. Interrupted final cleanup can be retried. Restart Codex
 after uninstall to unload its in-memory exporter; removing the plugin alone does
@@ -398,9 +407,14 @@ Only a real accepted completion advances the agent's last-result time.
 | --- | --- | --- |
 | Codex CLI 0.171.0-alpha.13.2 on macOS 27 arm64 | Interactive CLI and `codex exec` against a mock model, real shell call, binary OTLP, timing, inspection off and on, exit 0, alternate home | Concurrent Desktop sessions |
 | Claude Code CLI 2.1.220 on macOS 27 arm64 | Parallel Read success and missing file failure, HTTP/protobuf, IDs, durations, optional paths and a denied Write with no execution verdict | Nested agents and Desktop Code UI |
-| Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service |
+| Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service alongside the CLI |
+| Claude Desktop 1.24012.9, local Code runtime 2.1.209 | Bundled executable running in a disposable CLI home, authenticated chunked protobuf | Actual Code tab delivery, policy and remote hosts are unverified. Chat and Cowork are excluded. |
+| Pi 1.5.2 on macOS 27 arm64 | Live extension, saved and unsaved sessions, good and failing tools, timing, inspection, reinstall and saved/live deduplication | Explicit parent links and interruption are fixture only |
+| Cursor editor and Grok Build terminal on macOS | Fixture only. Separate hook formats, passive responses and offline delivery tested with the installed helper | Neither client was available. Verify versions, trust, tool IDs and subagent evidence independently. Legacy Cursor terminal is unverified. |
+| OpenCode 2.4.6 on macOS 27 arm64 | Authenticated service, read success and error, shell command opt-in, reconnect and opt-out | Earlier 1.19.6 lacks this service. Forks and retries are fixture tested. |
+| Linux 6.10.14 arm64 | Log plus synthetic saved Pi session in a real terminal, saved resume and scoped reader tests | OpenCode client delivery on Linux and x86_64 runtime unverified. No managed Mac capture. |
 
-Both clients can use the same Codex exporter. A result without surface
+Codex CLI and Desktop can use the same exporter. A result without surface
 evidence appears once under Codex, across all chats. A separate Desktop
 exporter is unnecessary. The [contributor probe](../scripts/check_agent_clients.py)
 uses temporary configuration and no model account.
