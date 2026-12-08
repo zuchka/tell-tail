@@ -12,7 +12,7 @@ test('a native hidden tab releases its stream and resumes with the current snaps
   const context = desktop.browser.contexts()[0];
   const page = await context.newPage();
   await page.bringToFront();
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   server.child.stdin.write('INFO first\n');
   await page.waitForFunction(() => document.getElementById('total-records').textContent === '1');
   await page.locator('#freeze').click();

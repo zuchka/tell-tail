@@ -11,7 +11,9 @@ use tokio::time::{sleep, timeout};
 async fn dashboard_assets_are_embedded_fixed_routes_with_local_security_headers() {
     let h = Harness::new("stdin".into());
     for (path, mime, marker) in [
-        ("/", "text/html", "id=\"record-rate\""),
+        ("/", "text/html", "/monitor.mjs"),
+        ("/monitor", "text/html", "/monitor.mjs"),
+        ("/logs", "text/html", "/dashboard.mjs"),
         ("/dashboard.css", "text/css", ".metrics-grid"),
         ("/dashboard.mjs", "text/javascript", "./frame.mjs"),
         ("/frame.mjs", "text/javascript", "parseFrame"),

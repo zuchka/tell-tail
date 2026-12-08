@@ -26,7 +26,7 @@ async function setup(t, mock = false) {
       close() { this.closed = true; }
     };
   });
-  await page.goto(server.url);
+  await page.goto(server.url + 'logs');
   if (mock) await page.waitForFunction(() => window.streams.length > 0);
   return { server, page };
 }
@@ -188,7 +188,7 @@ test('four streams have a clear capacity state, no automatic retries and manual 
   const fifth = await page.context().newPage();
   let eventRequests = 0;
   fifth.on('request', r => { if (r.url().endsWith('/api/events')) eventRequests++; });
-  await fifth.goto(server.url);
+  await fifth.goto(server.url + 'logs');
   await fifth.waitForFunction(() => document.getElementById('connection').textContent.startsWith('Stream capacity'));
   assert.equal(await fifth.locator('#total-records').textContent(), '0');
   await fifth.waitForTimeout(1500);

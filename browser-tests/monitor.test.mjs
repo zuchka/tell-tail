@@ -31,8 +31,7 @@ test('Watch follows one real file through quiet seconds, freeze, and hostile pre
   await writeFile(file, '');
   const { page, server } = await setup(t, [file]);
   await page.goto(server.url);
-  await page.getByRole('link', {name: 'Open live monitor'}).click();
-  await page.waitForURL(server.url + 'monitor');
+  assert.equal(page.url(), server.url);
   await wait(page, '#name', 'api.log');
   await wait(page, '#heading', 'No errors');
   await page.locator('#freeze').click();

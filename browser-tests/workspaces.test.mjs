@@ -38,11 +38,15 @@ test('desktop workspaces share real input, branding and appearance without expos
  assert.deepEqual(errors,[]);
 });
 
-test('file and stdin monitoring keep the original dashboard first and collection continues across workspace navigation',async t=>{
+test('stdin opens Watch and keeps collecting while diagnostics are open',async t=>{
  const server=await monitor();t.after(()=>server.close());server.child.stdin.write('INFO ready\nERROR Cache unavailable\n');
  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage({viewport:{width:1280,height:800}});
  const activityRequests=[];page.on('request',r=>{if(r.url().includes('/api/activity/'))activityRequests.push(r.url());});
- await page.goto(server.url);await page.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
+ await page.goto(server.url);
+ await page.locator('#notes').getByText('ERROR Cache unavailable').waitFor();
+ assert.equal(await page.locator('#rail').isVisible(),false);
+ await page.getByRole('link',{name:'Log diagnostics'}).click();
+ await page.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
  assert.equal(await page.locator('.tt-workspaces [aria-current]').textContent(),'Logs');
  assert.match(await page.locator('#recent-errors').textContent(),/Cache unavailable/);
  await page.getByRole('link',{name:'AI Activity',exact:true}).click();
@@ -52,6 +56,8 @@ test('file and stdin monitoring keep the original dashboard first and collection
  await page.getByRole('link',{name:'Logs',exact:true}).click();
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='3');
  assert.equal(await page.locator('#recent-title').isVisible(),true);
+ await page.getByRole('link',{name:'Open live monitor'}).click();
+ await page.locator('#notes').getByText('ERROR Cache unavailable').waitFor();
  assert.deepEqual(activityRequests,[]);
 });
 
@@ -60,7 +66,7 @@ test('appearance still changes when browser storage is unavailable',async t=>{
  const server=await monitor(['--demo']);t.after(()=>server.close());
  const browser=await chromium.launch();t.after(()=>browser.close());const page=await browser.newPage();
  await page.addInitScript(()=>{Storage.prototype.getItem=()=>{throw new Error('unavailable');};Storage.prototype.setItem=()=>{throw new Error('unavailable');};});
- await page.goto(server.url);await page.locator('#theme').click();
+ await page.goto(server.url);await page.locator('#status').getByText(/Demo/).waitFor();await page.locator('#theme').click();
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  await page.locator('#theme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
 });

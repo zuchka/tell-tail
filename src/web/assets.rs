@@ -13,7 +13,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         )
         .route(
             "/",
-            get(|| async { Html(include_str!("../../web/index.html")) }),
+            get(|| async { Html(include_str!("../../web/monitor.html")) }),
         )
         .route(
             "/logs",
