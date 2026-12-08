@@ -21,6 +21,7 @@ mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
 pub mod preferences;
+pub mod shared;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
@@ -225,8 +226,16 @@ fn plist(root: &Path, install: &Install, label: &str) -> String {
         .iter()
         .map(|a| format!("<string>{}</string>", xml(a)))
         .collect::<String>();
+    let extra = if label.starts_with("ing.ding.tell-tail.test.") {
+        let home = xml(&root.display().to_string());
+        format!(
+            "<key>EnvironmentVariables</key><dict><key>HOME</key><string>{home}</string><key>TELL_TAIL_HISTORY_DIR</key><string>{home}/history</string></dict>"
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>{label}</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string></dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>{extra}<key>Label</key><string>{label}</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string></dict></plist>\n"
     )
 }
 fn launchctl(args: &[&str]) -> io::Result<bool> {
@@ -314,6 +323,28 @@ fn enable(
     }
     if launchctl(&["print", &paths.job()])? {
         let installed = paths.install()?;
+        if shared::only(paths) {
+            if installed.config != paths.config
+                || import.is_some()
+                || installed.trace_port != trace_port
+                || installed.web_port != web_port
+                || !healthy(&installed)
+                || read(&paths.plist)? != plist(&paths.root, &installed, &paths.label)
+            {
+                return Err(io::Error::other("Shared service settings changed"));
+            }
+            let old = read_optional(&paths.config)?;
+            let fragment = read(&paths.root.join("otel.toml"))?;
+            let updated =
+                setup_config::enable(old.as_deref().unwrap_or_default(), None, &fragment)?;
+            fs::create_dir_all(paths.config.parent().unwrap())?;
+            write_atomic(&paths.config, updated.as_bytes(), old.as_deref())?;
+            fs::remove_file(paths.root.join("receiver-only"))?;
+            if inspect_calls != installed.inspect_calls {
+                lifecycle::upgrade(paths, executable, Some(inspect_calls))?;
+            }
+            return Ok(());
+        }
         if inspect_calls && (!installed.inspect_calls || !installed.trace_links) {
             return Err(io::Error::other(
                 "Use tracing upgrade --inspect-calls to enable inspection on the running collector",
@@ -438,6 +469,9 @@ fn enable(
         let _ = fs::remove_file(&paths.plist);
         return Err(error);
     }
+    if shared::only(paths) {
+        fs::remove_file(paths.root.join("receiver-only"))?;
+    }
     status(paths)?;
     eprintln!(
         "Tracing installed. Restart Codex once if this endpoint/credential was not already loaded. Capture remains enabled across app restarts and starts at login. History is in memory."
@@ -454,36 +488,25 @@ fn disable(paths: &Paths) -> io::Result<()> {
             "Service definition changed since setup; preserved it",
         ));
     }
-    let owned = read(&paths.root.join("otel.toml"))?;
-    let old = read_optional(&install.config)?;
-    let updated = setup_config::disable(old.as_deref().unwrap_or(""), &owned)?;
-    if old.is_some() {
-        write_atomic(&install.config, updated.as_bytes(), old.as_deref())?;
+    if !shared::only(paths) {
+        let owned = read(&paths.root.join("otel.toml"))?;
+        let old = read_optional(&install.config)?;
+        let updated = setup_config::disable(old.as_deref().unwrap_or(""), &owned)?;
+        if old.is_some() {
+            write_atomic(&install.config, updated.as_bytes(), old.as_deref())?;
+        }
     }
-    if launchctl(&["print", &paths.job()])? && !launchctl(&["bootout", &paths.job()])? {
-        return Err(io::Error::other(
-            "Exporter settings removed, but service unload failed; retry tracing disable",
-        ));
+    if clients::active(&paths.root) {
+        if !shared::only(paths) {
+            write_atomic(&paths.root.join("receiver-only"), b"1", None)?;
+            lifecycle::stop(paths, &install)?;
+            lifecycle::start(paths, &install)?;
+        }
+        return Ok(());
     }
+    lifecycle::stop(paths, &install)?;
     if paths.plist.exists() {
         fs::remove_file(&paths.plist)?;
-    }
-    // bootout can return before the process has released its listeners.
-    // Wait for bounded shutdown so an immediate enable is reliable.
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let (Ok(_intake), Ok(_dashboard)) = (
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
-        ) {
-            break;
-        }
-        if Instant::now() >= until {
-            return Err(io::Error::other(
-                "Tracing disabled, but ports are still occupied; wait for shutdown before re-enabling",
-            ));
-        }
-        thread::sleep(Duration::from_millis(100));
     }
     println!(
         "Tracing disabled. Restart Codex to unload its in-memory exporter. Private backup and credential retained for re-enabling."

@@ -193,3 +193,10 @@ leaves it in place and reports a conflict. Reopen **s** after resolving a
 conflicting policy or client edit. Clearing a project row only hides it.
 Disabling an unchanged observer restores the original file or removes a
 file created by Tell-Tail.
+
+A shared Mac login service can run with no Codex exporter. Removing one
+observer keeps the other grants active. Revoking access restarts the
+collector to clear private in-memory revisions. Files in project Watch
+remain session-owned. Uninstall checks the owned client files before
+removing credentials. A managed destination or modified file blocks
+automatic replacement.

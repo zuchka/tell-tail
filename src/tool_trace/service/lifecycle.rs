@@ -15,16 +15,18 @@ pub(super) fn copy_binary(source: &Path, destination: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
+pub(super) fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
     if launchctl(&["print", &paths.job()])? && !launchctl(&["bootout", &paths.job()])? {
         return Err(io::Error::other("Could not stop the managed collector"));
     }
     let until = Instant::now() + Duration::from_secs(10);
     loop {
-        if let (Ok(_intake), Ok(_dashboard)) = (
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
-        ) {
+        if !launchctl(&["print", &paths.job()])?
+            && let (Ok(_intake), Ok(_dashboard)) = (
+                TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
+                TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
+            )
+        {
             return Ok(());
         }
         if Instant::now() >= until {
@@ -34,13 +36,18 @@ fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
     }
 }
 
-fn start(paths: &Paths, install: &Install) -> io::Result<()> {
+pub(super) fn start(paths: &Paths, install: &Install) -> io::Result<()> {
     let plist = paths
         .plist
         .to_str()
         .ok_or_else(|| io::Error::other("Non-UTF8 service path"))?;
-    if !launchctl(&["bootstrap", &paths.domain, plist])? {
-        return Err(io::Error::other("Could not load the managed collector"));
+    // launchd can release both sockets before retiring the previous job.
+    let retry = Instant::now() + Duration::from_secs(3);
+    while !launchctl(&["bootstrap", &paths.domain, plist])? {
+        if Instant::now() >= retry {
+            return Err(io::Error::other("Could not load the managed collector"));
+        }
+        thread::sleep(Duration::from_millis(150));
     }
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -249,6 +256,7 @@ pub(super) fn rollback(paths: &Paths) -> io::Result<()> {
 }
 
 pub(super) fn uninstall(paths: &Paths) -> io::Result<()> {
+    shared::remove_clients(paths)?;
     if paths.root.join("otel.toml").exists() {
         disable(paths)?;
     } else {
@@ -270,6 +278,7 @@ pub(super) fn uninstall(paths: &Paths) -> io::Result<()> {
         "tell-tail.previous",
         "install.previous.json",
         "config.before-setup.toml",
+        "receiver-only",
         "trace.key",
         "otel.toml",
     ] {
@@ -423,10 +432,30 @@ mod tests {
         assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
         assert_eq!(fs::read(paths.root.join("trace.key")).unwrap(), key);
         enable(&paths, intake, web, None, false, &binary).unwrap();
+        // Disable only Codex while another client shares the same receiver.
+        let observer = dir.path().join("observer with spaces");
+        let plan = clients::Client::at(
+            &paths.root,
+            crate::tool_trace::agent::Agent::Pi,
+            observer.clone(),
+            intake,
+        )
+        .unwrap();
+        let changes = plan.plan(Some("fixture".into()), false).unwrap();
+        private_dir(&paths.root.join("trace.agents")).unwrap();
+        shared::apply_at(&paths, &changes, &binary).unwrap();
+        disable(&paths).unwrap();
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
+        assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        enable(&paths, intake, web, None, false, &binary).unwrap();
+        assert!(!shared::only(&paths));
+        assert_eq!(fs::read(paths.root.join("trace.key")).unwrap(), key);
         fs::write(paths.root.join("user-file"), "keep").unwrap();
         uninstall(&paths).unwrap();
         assert!(!launchctl(&["print", &paths.job()]).unwrap());
         assert!(!paths.plist.exists());
+        assert!(!observer.exists());
         assert!(!paths.root.join("trace.key").exists());
         assert!(!paths.root.join("tell-tail").exists());
         assert_eq!(read(&paths.config).unwrap(), "# preserve\nmodel = 'test'\n");

@@ -301,6 +301,9 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
         } else {
             None
         };
+        if grant.is_none() && app.grants.with_file_name("receiver-only").is_file() {
+            return StatusCode::FORBIDDEN;
+        }
         if let Some(status) = request_status(&req, &app, grant.as_ref()) {
             if let Ok(mut s) = app.shared.lock() {
                 s.last_rejection = Some(match status {

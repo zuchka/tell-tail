@@ -27,7 +27,10 @@ impl Capture {
             return Ok(Self::default());
         }
         let install = paths.install()?;
-        if install.config != paths.config || exporter != paths.plist.try_exists()? {
+        if install.config != paths.config
+            || (exporter || super::shared::only(paths) && super::clients::active(&paths.root))
+                != paths.plist.try_exists()?
+        {
             return Err(conflict());
         }
         if exporter && !setup_config::is_enabled(&config, &read(&paths.root.join("otel.toml"))?) {

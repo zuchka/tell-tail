@@ -37,7 +37,7 @@ impl Client {
         Self::at(&paths.root, agent, target, port)
     }
 
-    fn at(root: &Path, agent: Agent, target: PathBuf, port: u16) -> io::Result<Self> {
+    pub(super) fn at(root: &Path, agent: Agent, target: PathBuf, port: u16) -> io::Result<Self> {
         let dir = root.join("trace.agents");
         let file = Change::read(target)?;
         let receipt = Change::read(dir.join(format!("{}.receipt", agent.client())))?;
@@ -162,6 +162,14 @@ pub fn transaction(changes: &[Change], verify: impl FnOnce() -> io::Result<()>) 
         }
     }
     result
+}
+
+pub(super) fn removal(root: &Path, agent: Agent, port: u16) -> io::Result<Vec<Change>> {
+    let path = root
+        .join("trace.agents")
+        .join(format!("{}.receipt", agent.client()));
+    let old: Receipt = serde_json::from_str(&read(&path)?).map_err(|_| conflict())?;
+    Client::at(root, agent, old.target, port)?.plan(None, false)
 }
 
 #[cfg(test)]

@@ -59,3 +59,7 @@ Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eig
 ## 3.3a · Track private observer receipts and roll back failed activation
 
 `cargo test --locked --lib service::clients` passed. The disposable-file test checked failed verification, retry, credential reuse, inspection, concurrent edits and exact uninstall. Next, integrate service ownership.
+
+## 3.3 · Keep the shared login service alive for remaining observers
+
+`cargo test --locked --lib -- tool_trace::service tool_trace::receiver` passed 12 tests. `cargo build --locked` and the plan’s ignored native lifecycle test ran in a private GUI launchd domain job. The first two runs exposed a job-retirement race during replacement and uninstall. Waiting for job removal and both sockets fixed it. The rerun passed including rollback, Codex detach/rejoin, observer preservation, credential reuse and uninstall. The other observer was a fixture. Next, check local delivery independently of client receipt.

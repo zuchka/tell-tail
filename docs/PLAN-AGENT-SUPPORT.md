@@ -255,7 +255,7 @@ capture on a machine and showing it in one project.
   Keep inspection permission per provider. A submitted label alone cannot
   grant another provider's inspection privileges. Test wrong credentials,
   oversized payloads, malformed batches, saturation and a stopped receiver.
-- [ ] **3.3 — Own only Tell-Tail changes.** Apply reviewed changes using
+- [x] **3.3 — Own only Tell-Tail changes.** Apply reviewed changes using
   locking, private backups and atomic writes. Track exact owned entries and
   installed helper versions. Verify the service and read back each change.
   On partial failure restore prior owned state without clobbering newer edits,
