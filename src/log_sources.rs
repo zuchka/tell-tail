@@ -252,7 +252,8 @@ impl Manager {
     fn saved(&self) -> Vec<Saved> {
         self.sources.iter().map(|s| s.saved.clone()).collect()
     }
-    fn validate_new(&self, config: &Config, except: Option<u64>) -> io::Result<()> {
+    fn prepare(&self, saved: Saved) -> io::Result<Source> {
+        let config = &saved.config;
         config.args()?;
         // Permit an absent regular file: the original follower waits for creation.
         match crate::platform::open_regular(&config.path) {
@@ -272,11 +273,15 @@ impl Manager {
         if self
             .sources
             .iter()
-            .any(|s| Some(s.saved.id) != except && matches(&s.saved.config.path))
+            .any(|s| s.saved.id != saved.id && matches(&s.saved.config.path))
         {
             return Err(invalid("This file is already an application log source"));
         }
-        Ok(())
+        let source = Source::start(saved);
+        if let Some(error) = source.error {
+            return Err(io::Error::other(error));
+        }
+        Ok(source)
     }
     pub fn add(&mut self, config: Config) -> io::Result<u64> {
         if self.sources.len() >= MAX_SOURCES {
@@ -284,19 +289,15 @@ impl Manager {
                 "At most 16 application log sources can be configured",
             ));
         }
-        self.validate_new(&config, None)?;
         let id = self.next_id;
         let next = id
             .checked_add(1)
             .ok_or_else(|| invalid("Source identifiers exhausted"))?;
-        let source = Source::start(Saved {
+        let source = self.prepare(Saved {
             id,
             enabled: true,
             config,
-        });
-        if let Some(error) = &source.error {
-            return Err(io::Error::other(error.clone()));
-        }
+        })?;
         let mut saved = self.saved();
         saved.push(source.saved.clone());
         self.persist(saved, next)?;
@@ -305,16 +306,17 @@ impl Manager {
         Ok(id)
     }
     pub fn edit(&mut self, id: u64, config: Config) -> io::Result<()> {
-        self.validate_new(&config, Some(id))?;
         let index = self.index(id)?;
-        let source = Source::start(Saved {
+        let source = self.prepare(Saved {
             id,
             enabled: self.sources[index].saved.enabled,
             config,
-        });
-        if let Some(error) = &source.error {
-            return Err(io::Error::other(error.clone()));
-        }
+        })?;
+        self.replace(index, source)
+    }
+    fn replace(&mut self, index: usize, source: Source) -> io::Result<()> {
+        // On a failed write the candidate drops and joins here. The previous
+        // follower and its publication stay in the registry until commit.
         let mut saved = self.saved();
         saved[index] = source.saved.clone();
         self.persist(saved, self.next_id)?;
@@ -329,18 +331,19 @@ impl Manager {
     }
     pub fn action(&mut self, id: u64, action: &str) -> io::Result<()> {
         let index = self.index(id)?;
-        let mut saved = self.saved();
         match action {
             "remove" => {
+                let mut saved = self.saved();
                 saved.remove(index);
                 self.persist(saved, self.next_id)?;
                 self.sources.remove(index);
             }
             "pause" => {
+                let mut saved = self.saved();
                 saved[index].enabled = false;
-                self.persist(saved.clone(), self.next_id)?;
+                self.persist(saved, self.next_id)?;
                 let s = &mut self.sources[index];
-                s.saved = saved[index].clone();
+                s.saved.enabled = false;
                 if let Some(r) = &mut s.running {
                     let _ = r.stop_and_join();
                 }
@@ -354,14 +357,10 @@ impl Manager {
                 {
                     return Ok(());
                 }
-                self.validate_new(&saved[index].config, Some(id))?;
-                saved[index].enabled = true;
-                let source = Source::start(saved[index].clone());
-                if let Some(error) = &source.error {
-                    return Err(io::Error::other(error.clone()));
-                }
-                self.persist(saved, self.next_id)?;
-                self.sources[index] = source;
+                let mut saved = self.sources[index].saved.clone();
+                saved.enabled = true;
+                let source = self.prepare(saved)?;
+                self.replace(index, source)?;
             }
             _ => return Err(invalid("Unknown source action")),
         }
@@ -524,14 +523,50 @@ mod tests {
     }
 
     #[test]
-    fn failed_save_does_not_add_or_remove_sources() {
+    fn failed_changes_leave_only_the_original_follower_running() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sources.json");
         let mut m = Manager::open(Some(path.clone())).unwrap();
-        let id = m.add(config(dir.path().join("absent.log"))).unwrap();
+        let original = dir.path().join("original.log");
+        let other = dir.path().join("candidate.log");
+        let id = m.add(config(original.clone())).unwrap();
+        let reader = m.sources[0].running.as_ref().unwrap().snapshot_reader();
+        let session = reader.latest().snapshot.session_id;
+        let before = fs::read(&path).unwrap();
+        assert!(m.edit(id, config(dir.path().into())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        // A directory at the registry path makes atomic replacement fail.
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
+        let candidate = m
+            .prepare(Saved {
+                id,
+                enabled: true,
+                config: config(other.clone()),
+            })
+            .unwrap();
+        let rejected = candidate.running.as_ref().unwrap().snapshot_reader();
+        assert!(!rejected.is_closed());
+        assert!(m.replace(0, candidate).is_err());
+        assert!(rejected.is_closed());
+        assert!(m.add(config(other.clone())).is_err());
+        assert!(m.action(id, "pause").is_err());
         assert!(m.action(id, "remove").is_err());
-        assert_eq!(m.list()["sources"].as_array().unwrap().len(), 1);
+        assert!(!reader.is_closed());
+        assert_eq!(m.sources.len(), 1);
+        assert_eq!(m.sources[0].saved.config.path, original);
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, session);
+
+        fs::remove_dir(&path).unwrap();
+        m.action(id, "pause").unwrap();
+        assert!(reader.is_closed());
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(m.action(id, "resume").is_err());
+        assert!(!m.sources[0].saved.enabled);
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, session);
+        fs::remove_dir(&path).unwrap();
+        assert_eq!(m.add(config(other)).unwrap(), id + 1);
     }
 }
