@@ -61,11 +61,38 @@ mod unix {
             Ok(Self { file, polled })
         }
         pub fn readable(&self) -> io::Result<bool> {
-            if self.polled {
-                readable(&self.file)
-            } else {
-                Ok(true)
+            if !self.polled {
+                return Ok(true);
             }
+            let ready = readable(&self.file)?;
+            // On macOS poll can miss EOF on a drained named FIFO. Recheck
+            // only after an idle poll, without blocking or changing the
+            // file status flags shared with the process that supplied stdin.
+            #[cfg(target_os = "macos")]
+            if !ready {
+                use rustix::event::{FdSetElement, fd_set_insert, fd_set_num_elements, select};
+                use std::os::fd::AsRawFd;
+                let fd = self.file.as_raw_fd();
+                let mut set = vec![FdSetElement::default(); fd_set_num_elements(1, fd + 1)];
+                fd_set_insert(&mut set, fd);
+                // SAFETY: the only descriptor in the set is owned by the
+                // borrowed File, which stays open throughout the call.
+                let result = unsafe {
+                    select(
+                        fd + 1,
+                        Some(&mut set),
+                        None,
+                        None,
+                        Some(&Timespec::default()),
+                    )
+                };
+                return match result {
+                    Ok(n) => Ok(n > 0),
+                    Err(rustix::io::Errno::INTR) => Ok(false),
+                    Err(e) => Err(e.into()),
+                };
+            }
+            Ok(ready)
         }
     }
     impl Read for Stdin {
@@ -97,6 +124,32 @@ mod unix {
                 unix::net::{UnixDatagram, UnixStream},
             },
         };
+        #[test]
+        fn redirected_fifo_is_readable_at_eof_after_the_last_record_was_drained() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("stdin");
+            assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let fd =
+                rustix::fs::open(&path, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty()).unwrap();
+            let mut input = Stdin::from_file(File::from(fd)).unwrap();
+            let mut writer = File::options().write(true).open(path).unwrap();
+            writer.write_all(b"one\n").unwrap();
+            let mut bytes = [0; 4];
+            assert!(input.readable().unwrap());
+            input.read_exact(&mut bytes).unwrap();
+            assert_eq!(&bytes, b"one\n");
+            assert!(!input.readable().unwrap());
+            drop(writer);
+            assert!(input.readable().unwrap());
+            assert_eq!(input.read(&mut bytes).unwrap(), 0);
+        }
+
         #[test]
         fn stdin_types_and_readiness_are_explicit() {
             let mut null = Stdin::from_file(File::open("/dev/null").unwrap()).unwrap();
