@@ -164,7 +164,7 @@ the work into smaller commits if any checklist item spans unrelated concerns.
 
 ## Step 1 · Establish a baseline and a common agent identity
 
-- [ ] **1.1 — Pin today's behavior.** Add regression fixtures for a version 1
+- [x] **1.1 — Pin today's behavior.** Add regression fixtures for a version 1
   project with files, `Desktop(Host)` and `CodexTools`. Exercise existing
   Codex results, passive MCP, inspection off, history off and a collector
   outage. Record baseline tests in a new `docs/VALIDATION-AGENTS.md`.

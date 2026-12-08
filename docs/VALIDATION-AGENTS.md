@@ -1,0 +1,21 @@
+# Coding agent validation
+
+[Implementation checklist](PLAN-AGENT-SUPPORT.md) · December 8, 2026.
+Unless specified below, checks use macOS 27.0 arm64, Rust 1.89.0,
+the 0.7.0 development executable and disposable homes. All examples are
+synthetic. “Fixture” covers adapter or UI behavior only. Real client
+verification is listed separately. No live settings or release changes.
+
+## 1.1 · Baseline
+
+Fetched main at `0410d4d`. Checks and Release were queued at inspection.
+The preceding completed Checks run passed. The earlier Release failure
+was on another revision. No publication workflow was run for this work.
+
+- `cargo build --locked` passed. System Python lacks pyte. Use the validation
+  virtual environment from [dashboard testing](TESTING-DASHBOARDS.md).
+- `python scripts/check_project_terminal.py` passed the six original PTY
+  scenarios and the added v1 fixture. Two sizes, passive MCP, a synthetic
+  authenticated Codex result, disabled inspection and history, cancel,
+  collector loss, offline resume and continued file intake passed.
+- `cargo test --locked --lib -- tool_trace::otlp project::settings monitor::scope` passed 12 tests. Next, separate provider identity before adding new readers.

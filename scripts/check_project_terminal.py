@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Project setup and resume in a real terminal with a disposable home."""
 from pathlib import Path
+import hashlib
 import json
 import os
 import sys
@@ -146,6 +147,26 @@ def unmanaged(home):
     assert not (home / "Library/LaunchAgents").exists()
 
 
+def legacy(home):
+    root = home / "project"
+    root.mkdir()
+    log = root / "local.log"
+    log.touch()
+    mcp = home / "Library/Logs/Claude/mcp.log"
+    mcp.parent.mkdir(parents=True)
+    mcp.touch()
+    folder = home / "Library/Application Support/Tell-Tail/projects"
+    folder.mkdir(mode=0o700, parents=True)
+    saved = folder / (hashlib.sha256(os.fsencode(root.resolve())).hexdigest() + ".json")
+    original = (Path(__file__).resolve().parents[1] / "tests/fixtures/project/v1.json").read_bytes()
+    saved.write_bytes(original)
+    saved.chmod(0o600)
+    with Pane(home, "project", "--choose") as t:
+        t.expect("[ ] Inspect commands", "[ ] Remember activity", "[x] Claude Desktop MCP")
+        t.quit()
+    assert saved.read_bytes() == original and not (home / "history").exists()
+
+
 def managed(home):
     from check_attached_terminal import collector, result, manage, event
     root = home / "project"
@@ -214,7 +235,7 @@ def managed(home):
 
 
 if __name__ == "__main__":
-    for check in [project, empty] + ([desktop, history, unmanaged, managed] if sys.platform == "darwin" else []):
+    for check in [project, empty] + ([desktop, history, unmanaged, legacy, managed] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")
