@@ -127,17 +127,44 @@ File-only launches open no network listener and write no source registry.
 | Key in Watch | Effect |
 | --- | --- |
 | ↑ / ↓ | Move between sources. The cursor, highlight and bottom two lines follow the selected source. |
-| PgUp / PgDn, Home / End | Move four rows or jump to the first or last source. With five or more, the scale shows the position. |
+| PgUp / PgDn, Home / End | Move one page or jump to the first or last source. The scale shows the position when the list overflows. |
 | Enter, then ← / → | Pin the displayed frame and inspect older or newer evidence for that source. Use ↑ / ↓ to scroll details. |
 | Esc, Space | Esc returns to the frozen view. Space freezes a live view or catches up from Watch or Inspect. |
 | `a`, `r`, `p`, `d` | While live, add a file by path, rename an added file, pause or resume it, or remove it from the session. Resume starts a new reader at the end. Removing a source leaves the file on disk. |
 | `f`, `?`, `q` | Filter a log's previews to fatals, open help, or quit. |
 
 Four pairs of rows fit above the dock. A fifth source scrolls the list.
-When only one remains, its strip and previews expand in place. The multi-source
-layout stays at 48 × 14 in larger panes in this phase. A frozen view preserves
-its evidence if the source is paused, removed or restarted. Returning live
-keeps the same source when possible, otherwise the nearest remaining one.
+When only one remains, its strip and previews expand in place. A frozen view
+preserves its evidence if the source is paused, removed or restarted. Returning
+live keeps the same source when possible, otherwise the nearest remaining one.
+
+## Several sources at 80 × 24
+
+Widen the same session. Each source keeps its place and gets a strip beside
+its name. The second line shows what was measured and how many seconds were
+covered. A shared directory appears in the header when the file paths supply
+one. Four sources fit at 80 × 24. Taller panes show more sources. Only the
+list scrolls when it fills up.
+
+Select a source with ↑/↓. The bottom dock shows a finding, its scope and up
+to three recent observations. Read the rows according to their source.
+
+| Source | What the dock tells you |
+| --- | --- |
+| File with errors | Receipt time, message, severity and record number. Complete HTTP previews can supply a request, status and request ID. |
+| Quiet file | End times and counts for the latest nonempty intervals when there are no retained errors. These are receipt counts. Successful log lines are not retained. |
+| Codex | Tool results across the collector. A completed host call can still report a nonzero process exit. Calls and results can fall in different minutes. |
+| MCP server | Which run failed, whether a ready event belongs to another run, and when a matching execution recovered. |
+
+Press Enter to pin what you see. A caret marks the selected interval on the
+strip. Use ←/→ to step through observations, then scroll down for full retained
+labels, details and source diagnostics. Esc returns to the frozen list. Space
+resumes live updates. Resizing preserves the selected source and pinned evidence.
+
+A single attached file expands into the [one-file chart](#one-file-or-pipe-at-80--24).
+Its diagnostics come from the bounded collector snapshot. If a selected preview
+expires or its reader restarts, Home explicitly selects the latest available
+preview.
 
 ### Reading different sources together
 

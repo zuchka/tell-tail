@@ -59,8 +59,9 @@ The [one-monitor decision](PLAN-ONE-MONITOR.md), [approved layouts](DESIGN.md)
 and [implementation plan](PLAN-MONITOR-IMPLEMENTATION.md) describe the next
 interface. Source builds include the [48 × 14 terminal monitor](MONITORING.md#one-file-or-pipe-at-48--14)
 for one file or pipe and [several sources](MONITORING.md#several-sources-at-48--14).
-One file or pipe also expands to [80 × 24](MONITORING.md#one-file-or-pipe-at-80--24).
-Multiple sources still use the compact layout. The browser layout is unchanged.
+At 80 × 24, [one input](MONITORING.md#one-file-or-pipe-at-80--24) expands into
+a chart and [several sources](MONITORING.md#several-sources-at-80--24) share a
+time axis and a fixed evidence dock. The browser layout is unchanged.
 
 The [agento11y release comparison](AGENTO11Y-COMPARISON-2026-12-04.md) records the
 tested versions and findings that informed the [five reliability milestones](PLAN-RELIABILITY-ANALYTICS.md).

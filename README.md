@@ -67,9 +67,10 @@ stream. Esc returns to the frozen view and Space catches up.
 
 **To follow another file**, press `a` in live Watch or start with
 `tell-tail api.log --add-source worker.log`. Each source gets its own strip.
-↑/↓ moves focus and the two lines below the strips show the selected source.
-See [several sources at 48 × 14](docs/MONITORING.md#several-sources-at-48--14)
-for session controls and read-only attachment to a running local collector.
+↑/↓ moves focus while the list stays live. The [compact dock](docs/MONITORING.md#several-sources-at-48--14)
+shows two lines about the selected source. At [80 × 24](docs/MONITORING.md#several-sources-at-80--24)
+the strips line up beside the names and the dock shows three observations.
+Enter pins the view. Resize or step through the evidence with ←/→.
 
 Press `q` to quit, Space to freeze or resume, `f` to filter for fatals and `?`
 for help. Counting and alerts continue while the display is frozen.
