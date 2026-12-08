@@ -148,10 +148,21 @@ def exercise(root):
             manage(port, "/1", {"action": "pause"})
             t.expect("Paused", "FROZEN")
             manage(port, "/1", {"action": "resume"})
-            t.expect("Restarted", "FROZEN")
+            append(root / "api.log", "ERROR replacement")
+            original = second["rows"][0]
+            deadline = time.monotonic() + 5
+            while True:
+                restarted = snapshot(port)["rows"][0]
+                if restarted["revision"] != original["revision"] and restarted["notes"]:
+                    break
+                assert time.monotonic() < deadline, "Expected a new reader with a fresh error"
+                t.drain(.05)
+            assert restarted["notes"][0]["id"] == original["notes"][0]["id"]
+            assert "replacement" in restarted["notes"][0]["title"]
+            t.expect("Restarted", "FROZEN", "GET /checkout", absent=["replacement"])
             child.terminate()
             child.wait(timeout=4)
-            t.expect("Disconnected", "FROZEN", "GET /checkout")
+            t.expect("Disconnected", "FROZEN", "GET /checkout", absent=["replacement"])
             t.quit()
         print("Two attachments, single ownership, typed outcomes, scoped recovery, restart and disconnect passed")
 
