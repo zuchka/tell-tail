@@ -317,12 +317,11 @@ test('an expired download clears the preview and never substitutes the current c
 
 test('a late result explains the missing call without silently widening the interval', async t => {
   const page = await launch(t);
-  await page.route('**/api/monitor/browser', async route => {
-    const frame = await (await route.fetch()).json();
-    const note = frame.rows.find(row => row.measure.Calls).notes.find(n => n.title === 'status');
-    note.investigation.first_ms = frame.at_ms - 90000;
-    await route.fulfill({json:frame});
-  });
+  const frame = await (await fetch(new URL('/api/monitor/browser',page.url()),
+    {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  const note = frame.rows.find(row => row.measure.Calls).notes.find(n => n.title === 'status');
+  note.investigation.first_ms = frame.at_ms - 90000;
+  await page.route('**/api/monitor/browser', route => route.fulfill({json:frame}));
   const queries = [];
   await page.route('**/api/activity/reliability?*', async route => {
     const q = new URL(route.request().url()).searchParams;
