@@ -118,16 +118,37 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
       assert.equal(await frame.locator('#strip .failure').count(), index === 0 ? 1 : 0);
       assert.equal(await frame.locator('tbody td:nth-child(2)').innerText(), index === 0 ? 'Execution failed' : 'Host completed');
       assert.equal(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await frame.getByRole('button', {name:ownTool}).click();
+      await frame.locator('#facts').getByText(index === 0 ? /Host completed · Execution failed/ : /Execution verdict unavailable/).waitFor();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
+      await page.keyboard.press('Escape');
+      assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
+      await page.keyboard.press('Space');
+      assert.equal(await frame.locator('#freeze').innerText(), 'Freeze');
+      await frame.locator('#strip .mark').first().click();
+      await frame.getByText('No retained call in this interval.').waitFor();
       await toggle.check();
+      assert.equal(await frame.locator('#preview').textContent(), '');
       await frame.getByRole('row').filter({hasText:otherTool}).waitFor();
       assert.equal(await frame.locator('tbody tr').count(), 2);
       assert.ok(!(await frame.locator('body').innerText()).includes('PRIVATE'));
+
+      await frame.getByRole('button',{name:otherTool}).click();
+      assert.equal(await frame.locator('#preview').innerText(), otherTool);
+      await frame.locator(index === 0 ? '#prev' : '#next').click();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      await frame.locator(index === 0 ? '#next' : '#prev').click();
 
       // Switch back with a desktop refresh in flight. Count any transient leak after the switch.
       let release;
       holdDesktop = new Promise(resolve => { release = resolve; });
       await new Promise(resolve => { desktopStarted = resolve; });
+      assert.equal(await frame.locator('#preview').innerText(), otherTool);
       await toggle.uncheck();
+      assert.equal(await frame.locator('#preview').textContent(), '');
+      assert.equal(await frame.locator('#detail').isVisible(), false);
+      assert.equal(await frame.locator('#freeze').textContent(), 'Freeze');
       assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
       await frame.locator('tbody').evaluate((body, other) => {
         window.leaked = false;
