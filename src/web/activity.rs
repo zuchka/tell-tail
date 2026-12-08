@@ -368,6 +368,15 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route(
+            "/history-status.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/history-status.mjs"),
+                )
+            }),
+        )
+        .route(
             "/monitor-reliability.mjs",
             get(|| async {
                 (

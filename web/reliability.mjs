@@ -1,3 +1,4 @@
+import {watchHistory} from './history-status.mjs';
 import {offerSave} from './incident-export.mjs';
 import {el} from './activity-format.mjs';
 import {summary,historicalSummary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
@@ -5,8 +6,8 @@ import {summary,historicalSummary,evidence,record,stamp,coverageText} from './re
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
 const form=document.querySelector('form'), results=$('results');
-let events, request, historyTimer;
-function stopWatching(){events?.close();clearTimeout(historyTimer);}
+let events, request;
+function stopWatching(){events?.close();request?.abort();}
 
 function pageURL(href) {
   const api=new URL(href,location.origin);
@@ -85,26 +86,12 @@ function expired() {
   $('summary-link').removeAttribute('href');
   $('status').textContent='This snapshot expired or the collector restarted. Refresh to current evidence to continue.';
 }
-function watchHistory(q) {
-  const signal=request.signal;
-  const poll=async()=>{
-    try{
-      const r=await fetch('/api/activity/history',{cache:'no-store',signal});
-      if (!r.ok) throw Error();
-      const s=await r.json();
-      if (signal.aborted) return;
-      if (s.generation!==q.get('epoch') || s.floor!==q.get('floor')) {expired();return;}
-      const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
-      const limits=s.days+' days · '+s.mib+' MiB';
-      $('status').textContent=prefix+' · '+limits+' · '+(s.enabled?'Capture enabled.':'Capture disabled.')+
-        (BigInt(s.watermark)>BigInt(q.get('as_of'))?' New committed evidence available.':' Showing committed evidence.');
-    }catch{if(signal.aborted)return;$('status').textContent='Saved history status temporarily unavailable.';}
-    historyTimer=setTimeout(poll,1800);
-  };
-  poll();
-}
 function watch(q) {
-  if(q.has('dataset')){watchHistory(q);return;}
+  if(q.has('dataset')){
+    const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
+    watchHistory(q,request.signal,message=>{$('status').textContent=prefix+' · '+message;},expired);
+    return;
+  }
   events=new EventSource('/api/activity/events');
   events.addEventListener('activity',e=>{
     const v=JSON.parse(e.data), at=BigInt(q.get('as_of'));
@@ -148,7 +135,7 @@ function narrower(target,href) {
   target.append(form);
 }
 async function load() {
-  request?.abort();stopWatching();request=new AbortController();
+  stopWatching();request=new AbortController();
   results.replaceChildren();$('coverage').textContent='';
   const q=new URLSearchParams(location.search);
   controls(q);
@@ -191,5 +178,5 @@ async function load() {
     if(e.name!=='AbortError') {results.replaceChildren();$('status').textContent=e.message;}
   }
 }
-window.addEventListener('pagehide',()=>{stopWatching();request?.abort();});
+window.addEventListener('pagehide',stopWatching);
 window.addEventListener('pageshow',load);

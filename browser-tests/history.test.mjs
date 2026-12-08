@@ -105,6 +105,7 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
   await page.locator('[name=dataset]').selectOption('saved');await page.locator('[name=range]').selectOption('all');
   await page.locator('[name=by]').selectOption('mcp');await page.getByRole('button',{name:'Apply filters'}).click();
   await page.locator('td > a[data-metric=recovered]').waitFor();
+  await page.locator('#status').getByText(/Saved history · Capture enabled · 7 days · 100 MiB/).waitFor();
   assert.equal(await page.locator('.archive-rail').count(),0);
   assert.match(await page.locator('.archive-totals').textContent(),/Groups with evidenced recovery 1/);
   assert.equal(await page.locator('td > a[data-metric=observations]').innerText(),'3');
@@ -119,6 +120,9 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
   await page.getByRole('heading',{name:'Source references'}).waitFor();
   assert.equal(await page.locator('tbody tr').count(),2);
   assert.match(page.url(),/dataset=saved/);
+  cli('history','disable');
+  await page.locator('#status').getByText(/Capture disabled/).waitFor();
+  assert.equal(await page.locator('tbody tr').count(),2);
   cli('history','purge');await page.getByText(/snapshot expired/).waitFor();
   assert.equal(await page.locator('#results a').count(),0);
 });
