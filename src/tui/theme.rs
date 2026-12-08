@@ -9,6 +9,7 @@ pub(super) const TEXT: Color = Color::Rgb(240, 241, 233);
 pub(super) const MUTED: Color = Color::Rgb(172, 182, 171);
 pub(super) const BORDER: Color = Color::Rgb(59, 71, 60);
 pub(super) const BRAND: Color = Color::Rgb(126, 231, 135);
+pub(super) const RECOVERY: Color = Color::Rgb(162, 228, 163);
 pub(super) const INFO: Color = Color::Rgb(194, 173, 223);
 pub(super) const WARNING: Color = Color::Rgb(235, 188, 116);
 pub(super) const INCIDENT: Color = Color::Rgb(240, 163, 152);

@@ -14,6 +14,7 @@ use ratatui::{
 };
 
 mod expanded;
+mod standard;
 #[cfg(test)]
 mod tests;
 
@@ -53,8 +54,13 @@ impl Viewer {
         self.start = self
             .start
             .min(index)
-            .max((index + 1).saturating_sub(VISIBLE))
-            .min(self.displayed(live).rows.len().saturating_sub(VISIBLE));
+            .max((index + 1).saturating_sub(self.visible()))
+            .min(
+                self.displayed(live)
+                    .rows
+                    .len()
+                    .saturating_sub(self.visible()),
+            );
     }
 
     pub fn sync(&mut self, live: &Frame) {
@@ -140,8 +146,8 @@ impl Viewer {
                 let index = match key {
                     KeyCode::Up => self.index.saturating_sub(1),
                     KeyCode::Down => self.index + 1,
-                    KeyCode::PageUp => self.index.saturating_sub(VISIBLE),
-                    KeyCode::PageDown => self.index + VISIBLE,
+                    KeyCode::PageUp => self.index.saturating_sub(self.visible()),
+                    KeyCode::PageDown => self.index + self.visible(),
                     KeyCode::Home => 0,
                     KeyCode::End => usize::MAX,
                     _ => return,
@@ -230,7 +236,13 @@ impl Viewer {
                         .fg(theme::BRAND)
                         .add_modifier(Modifier::BOLD),
                 ),
-                dim(if f.demo { "   60s DEMO" } else { "   60s" }),
+                dim(if super::standard_size(self.area) {
+                    standard::title(f, width)
+                } else if f.demo {
+                    "   60s DEMO".into()
+                } else {
+                    "   60s".into()
+                }),
             ]),
             Line::from(vec![
                 label,
@@ -504,6 +516,19 @@ impl Viewer {
                 Rect::new(area.x, area.bottom() - 6, area.width, 4),
                 Style::default().bg(theme::SURFACE),
             );
+        } else if super::standard_size(area) {
+            self.list(f, &mut lines);
+            if let Some(row) = f.rows.get(self.index) {
+                lines.extend(self.dock(row, f.at_ms));
+            } else {
+                lines.push(Line::from(bold("  Waiting for sources")));
+            }
+            lines.resize(height - 2, Line::default());
+            lines.extend([rule(width), self.footer(" Focus   ", width)]);
+            frame.buffer_mut().set_style(
+                Rect::new(area.x, area.bottom() - 11, area.width, 9),
+                Style::default().bg(theme::SURFACE),
+            );
         } else {
             self.watch(f, &mut lines);
             frame.buffer_mut().set_style(
@@ -585,7 +610,7 @@ fn readout(row: &Row) -> (String, String, String, Color) {
             recovered,
         } => {
             if recovered {
-                color = Color::Rgb(162, 228, 163);
+                color = theme::RECOVERY;
             }
             (
                 if ready { "Ready".into() } else { "—".into() },
@@ -610,12 +635,17 @@ fn readout(row: &Row) -> (String, String, String, Color) {
 }
 
 fn strip(row: &Row) -> Line<'static> {
-    let scale = super::chart::scale(&row.marks);
     let mut line = Line::from("  ");
+    add_marks(&mut line, row);
+    line
+}
+
+fn add_marks(line: &mut Line<'static>, row: &Row) {
+    let scale = super::chart::scale(&row.marks);
     for (m, cue) in row.marks.iter().zip(row.cues) {
         line.push_span(match (m.errors, cue) {
             (1.., _) => Span::styled("!", theme::INCIDENT),
-            (_, Cue::Recovery) => Span::styled("+", Color::Rgb(162, 228, 163)),
+            (_, Cue::Recovery) => Span::styled("+", theme::RECOVERY),
             (_, Cue::OtherRun) => Span::styled("o", theme::INFO),
             _ if m.records == 1 && matches!(row.measure, Measure::Calls { .. }) => {
                 Span::styled("▅", theme::INFO)
@@ -626,5 +656,4 @@ fn strip(row: &Row) -> Line<'static> {
             _ => glyph(*m, scale),
         });
     }
-    line
 }

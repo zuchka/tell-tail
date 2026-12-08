@@ -45,7 +45,7 @@ impl<'a> Http<'a> {
     }
 }
 
-fn column(text: &str, width: usize) -> String {
+pub(super) fn column(text: &str, width: usize) -> String {
     let mut value = clip(text, width - 1, false);
     value.push_str(&" ".repeat(width.saturating_sub(Span::raw(&value).width())));
     value

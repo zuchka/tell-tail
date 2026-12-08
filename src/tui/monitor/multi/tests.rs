@@ -3,12 +3,16 @@ use crate::monitor::fixture::four;
 use ratatui::{Terminal, backend::TestBackend};
 
 fn render(v: &mut Viewer, f: &Frame) -> Vec<String> {
-    let mut t = Terminal::new(TestBackend::new(48, 14)).unwrap();
+    sized(v, f, 48, 14)
+}
+
+fn sized(v: &mut Viewer, f: &Frame, w: u16, h: u16) -> Vec<String> {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
     t.draw(|frame| v.draw(frame, f)).unwrap();
     t.backend()
         .buffer()
         .content
-        .chunks(48)
+        .chunks(usize::from(w))
         .map(|r| {
             r.iter()
                 .map(|c| c.symbol())
@@ -191,5 +195,60 @@ fn intermediate_panes_keep_the_controls_and_dock_at_the_bottom() {
         assert_eq!(b[(w - 1, h - 1)].symbol(), "e");
         assert_eq!(b[(2, h - 3)].symbol(), "1");
         assert_eq!(b[(14, h - 4)].symbol(), "─");
+    }
+}
+
+fn checkout() -> Frame {
+    let mut f = four();
+    for row in &mut f.rows[..2] {
+        row.context[0] = format!("checkout/{}", row.label);
+    }
+    f
+}
+
+#[test]
+fn standard_list_matches_the_reference_without_guessing_a_chat_scope() {
+    let mut f = checkout();
+    let mut v = Viewer::default();
+    let reference = include_str!("../../../../tests/fixtures/monitor/four-80x24.txt")
+        .replace("Agent · local chat  ", "Agent · tool results");
+    let rows = sized(&mut v, &f, 80, 24);
+    let want: Vec<_> = reference.lines().collect();
+    assert_eq!(rows[..13], want[..13]);
+    assert_eq!(rows[22..], want[22..]);
+    f.rows[1].context[0] = "other/worker.log".into();
+    assert!(!sized(&mut v, &f, 80, 24)[0].contains("checkout"));
+}
+
+#[test]
+fn the_standard_viewport_scrolls_overflow_and_keeps_focus_through_resize() {
+    let mut f = four();
+    let mut v = Viewer::default();
+    f.rows.push(Row::empty(
+        "last".into(),
+        "worker.log".into(),
+        "Paused",
+        f.at_ms,
+    ));
+    sized(&mut v, &f, 80, 24);
+    v.key(KeyCode::End, &f);
+    for (w, h, y) in [(80, 24, 9), (120, 40, 11), (48, 14, 8), (80, 24, 9)] {
+        let rows = sized(&mut v, &f, w, h);
+        assert!(
+            rows[y].starts_with("› worker") && rows[y].contains(" #5"),
+            "{}",
+            rows[y]
+        );
+        if h == 24 {
+            assert!(rows[11].ends_with("5/5"));
+            assert!(!rows.join("").contains("api.log"));
+        }
+    }
+    for len in [3, 2] {
+        f.rows.truncate(len);
+        let rows = sized(&mut v, &f, 80, 24);
+        assert!(rows[11].contains("2s/mark"));
+        assert_eq!(rows[12], "─".repeat(80));
+        assert!(rows[23].ends_with("Space Freeze"));
     }
 }
