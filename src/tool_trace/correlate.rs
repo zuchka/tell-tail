@@ -129,7 +129,7 @@ impl Tracked {
                             Status::Failed
                         }
                         Phase::Completed => Status::Completed,
-                        Phase::Failed => Status::Failed,
+                        Phase::Failed | Phase::TimedOut => Status::Failed,
                         Phase::Cancelled => Status::Cancelled,
                         Phase::Denied => Status::Denied,
                         Phase::Started => unreachable!(),

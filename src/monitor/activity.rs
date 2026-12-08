@@ -147,6 +147,15 @@ impl Batch {
                     ),
                     format!("First receipt {}", crate::mcp::time::utc(i.received_ms)),
                 ];
+                if matches!(
+                    i.facts,
+                    Some(Facts::Tool {
+                        terminal_phase: Some(crate::tool_trace::model::Phase::TimedOut),
+                        ..
+                    })
+                ) {
+                    details.push("Tool timed out".into())
+                }
                 if let Some(code) = verdict.nonzero_exit {
                     details.push(format!("Process exit {code}"));
                 }

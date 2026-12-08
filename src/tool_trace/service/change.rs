@@ -136,6 +136,33 @@ pub fn insert_json(
     ))
 }
 
+// Preserve the exact bytes around an existing user hook array.
+pub(super) fn append_hook(raw: &str, name: &str, entry: Value) -> io::Result<String> {
+    let parse = |_| io::Error::other("Invalid hook file");
+    let root = Unique::deserialize(&mut serde_json::Deserializer::from_str(raw)).map_err(parse)?;
+    if let Some(hooks) = root.0.get("hooks") {
+        let values = Unique::deserialize(&mut serde_json::Deserializer::from_str(hooks.get()))
+            .map_err(parse)?;
+        if let Some(old) = values.0.get(name) {
+            let array = old.get();
+            let current: Vec<&RawValue> = serde_json::from_str(array)?;
+            let at = array.as_ptr() as usize - raw.as_ptr() as usize + array.len() - 1;
+            return Ok(format!(
+                "{}{}{}{}",
+                &raw[..at],
+                if current.is_empty() { "" } else { "," },
+                entry,
+                &raw[at..]
+            ));
+        }
+    }
+    insert_json(
+        raw,
+        &["hooks"],
+        &BTreeMap::from([(name.into(), Value::Array(vec![entry]))]),
+    )
+}
+
 struct Unique<'a>(BTreeMap<String, &'a RawValue>);
 impl<'de> Deserialize<'de> for Unique<'de> {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {

@@ -65,6 +65,15 @@ impl Options {
             && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         {
             for c in &inventory.candidates {
+                if c.agent == Agent::CursorEditor {
+                    options.adapter(
+                        c.agent,
+                        service::hooks::editor(root, &home),
+                        service::hooks::settings,
+                        true,
+                        "Reload Cursor · hooks unverified.",
+                    );
+                }
                 if c.agent == Agent::Pi
                     && (c.executable
                         || c.settings_present

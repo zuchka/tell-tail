@@ -51,3 +51,14 @@ last-result age or “waiting for first result”. The check contributes no
 tool calls or saved activity. Restart the named client if prompted, then
 use a tool and check again. If delivery is unavailable, open **s** to
 review the current setup. A policy lock leaves other sources usable.
+
+### Cursor hooks show no results
+
+The macOS picker offers experimental user-level result hooks. The editor
+adapter has fixture coverage only. Reload the editor after review. A
+permission hook can block an action if its response is malformed, so
+Tell-Tail subscribes only to passive completion and failure events. It
+returns no instructions, even on delivery failure. A multi-root workspace
+without a unique match cannot be shown as this project. The observer
+ignores supplied transcript paths, error text, model parameters and output.
+A changed or incompatible hook file stays untouched.

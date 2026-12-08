@@ -18,6 +18,7 @@ pub mod change;
 pub mod claude;
 pub mod clients;
 pub(crate) mod health;
+pub mod hooks;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;

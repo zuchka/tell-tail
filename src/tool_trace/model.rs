@@ -13,6 +13,7 @@ pub enum Phase {
     Failed,
     Cancelled,
     Denied,
+    TimedOut,
 }
 
 /// Input is intentionally not serializable: raw correlation identifiers must

@@ -116,3 +116,7 @@ Seven focused tests passed with `cargo test --locked --lib -- bridge::tests proj
 ## 6.1 · Distinguish Grok Build terminal metadata from legacy Cursor discovery
 
 `cargo test --locked --lib project::agents` passed three tests including disposable editor and terminal layouts. Current vendor references are linked in WORKSPACES. No Cursor, Grok Build, cursor-agent or grok installation was found. Trust and actual hook delivery remain unverified. Next, add passive post events only because editor permission hooks can fail closed.
+
+## 6.2 · Merge passive Cursor result hooks and bound offline delivery
+
+`cargo test --locked --lib -- service::hooks monitor::activity` passed three fixture tests. `python scripts/check_agent_hooks.py` exercised a copied executable, malformed and oversized input, duplicate timeouts, an unavailable receiver and empty stdout and stderr. Timeout, denial, cancellation and multi-root exclusion are distinct in fixtures. No pre-tool gate installed. Model parameters, transcript and output are deliberately ignored. Client delivery is unverified.
