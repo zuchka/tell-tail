@@ -3,6 +3,7 @@ use super::{
     bold, clip, clock, count, dim, error_count, glyph, inspect::wrap, no_color, pair, records,
     rule, theme,
 };
+use crate::monitor::activity::quantity;
 use crate::monitor::frame::{Cue, Frame, Measure, Note, Request, Row};
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -419,6 +420,7 @@ impl Viewer {
                     "  Space Freeze / Live   f Fatal previews",
                     "  ! Failure   + Recovered   o Other run",
                     "  Blank unseen · dot idle · UTC receipt",
+                    "  ~ Partial coverage · gaps possible",
                     if self.read_only {
                         "  Read-only attachment · q Detach"
                     } else {
@@ -509,7 +511,7 @@ fn readout(row: &Row) -> (String, String, String, Color) {
             if failed > 0 {
                 color = theme::INCIDENT;
             }
-            (format!("{calls} calls"), format!("{results} results"))
+            (quantity(calls, "call"), quantity(results, "result"))
         }
         Measure::Server {
             events,
@@ -521,7 +523,7 @@ fn readout(row: &Row) -> (String, String, String, Color) {
             }
             (
                 if ready { "Ready".into() } else { "—".into() },
-                format!("{events} events"),
+                quantity(events, "event"),
             )
         }
         Measure::Unavailable => ("—".into(), "—".into()),
@@ -553,6 +555,9 @@ fn strip(row: &Row) -> Line<'static> {
             (_, Cue::OtherRun) => Span::styled("o", theme::INFO),
             _ if m.records == 1 && matches!(row.measure, Measure::Calls { .. }) => {
                 Span::styled("▅", theme::INFO)
+            }
+            _ if row.partial && m.records == 0 && !matches!(row.measure, Measure::Log { .. }) => {
+                " ".into()
             }
             _ => glyph(*m, scale),
         });

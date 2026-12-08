@@ -167,3 +167,26 @@ fn receipt_cohorts_separate_late_results_and_deduplicate_revised_calls() {
         }
     ));
 }
+
+#[test]
+fn in_flight_calls_and_missing_coverage_stay_distinct() {
+    let mut b = batch();
+    b.items.truncate(1);
+    let i = &mut b.items[0];
+    i.completion_observed = false;
+    i.terminal_received_ms = None;
+    i.execution_success = None;
+    i.gap_observed = true;
+    i.facts = Some(Facts::Tool {
+        call_id: 1,
+        correlated: true,
+        status: Status::Running,
+        terminal_phase: None,
+    });
+    let f = b.project(data().at_ms);
+    let calls = &f.rows[0];
+    assert_eq!(calls.status, "Pending");
+    assert!(calls.partial);
+    assert_eq!(calls.context[0], "1 call · 0 results · 0 failed");
+    assert_eq!(calls.context[1], "1 pending · 0 unknown");
+}

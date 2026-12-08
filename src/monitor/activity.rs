@@ -127,7 +127,12 @@ impl Batch {
                 pending += 1;
             }
             let verdict = reliability::tool_verdict(i).unwrap();
-            if verdict.execution.is_none() && verdict.tool_error.is_none() && !failure {
+            row.partial |= i.gap_observed;
+            if terminal.is_some()
+                && verdict.execution.is_none()
+                && verdict.tool_error.is_none()
+                && !failure
+            {
                 unknown += 1;
             }
             if row.notes.len() < MAX_NOTES {
@@ -148,7 +153,6 @@ impl Batch {
                 }
                 if i.gap_observed {
                     details.push("Missing observations".into());
-                    row.partial = true;
                 }
                 row.notes.push(Note {
                     id: i.id,
@@ -178,7 +182,11 @@ impl Batch {
             failed,
         };
         row.context = vec![
-            format!("{calls} calls · {results} results · {failed} failed"),
+            format!(
+                "{} · {} · {failed} failed",
+                quantity(calls, "call"),
+                quantity(results, "result")
+            ),
             format!("{pending} pending · {unknown} unknown"),
             "Bars count received results".into(),
         ];
@@ -292,11 +300,15 @@ impl Batch {
             recovered,
         };
         row.context = vec![
-            format!("{count} events in strip · {}", row.status),
+            format!("{} in strip · {}", quantity(count, "event"), row.status),
             "Ready is an observation, not a probe".into(),
         ];
         row
     }
+}
+
+pub fn quantity(n: usize, unit: &str) -> String {
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
 fn known(value: Option<bool>) -> &'static str {

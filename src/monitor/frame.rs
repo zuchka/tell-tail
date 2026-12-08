@@ -171,7 +171,15 @@ impl Row {
             .last_record_age_seconds
             .map(|age| observed_ms - (age * 1000.).round() as i64);
         row.measure = Measure::Log {
-            rate: v.last_rate,
+            // A reader may publish its next bucket partway through the
+            // display second. Keep its last completed rate until then.
+            rate: if stale {
+                None
+            } else if offset > 0 {
+                s.history.last().copied()
+            } else {
+                v.last_rate
+            },
             all_timeouts: v.total.errors > 0
                 && offset == 0
                 && s.recent_errors
@@ -281,7 +289,18 @@ mod tests {
             }
         ));
         assert_eq!(live.notes[0].id, 7240);
+        let between = row(&p, 38_564_010);
+        assert!(between.partial);
+        assert!(matches!(
+            between.measure,
+            Measure::Log {
+                rate: Some(182),
+                seconds: 59,
+                ..
+            }
+        ));
         let stale = row(&p, 38_567_000);
+        assert!(matches!(stale.measure, Measure::Log { rate: None, .. }));
         assert_eq!(stale.status, "Stale");
         assert_eq!(stale.marks[29].seconds, 0);
         assert_eq!(stale.marks[27].errors, 1);
