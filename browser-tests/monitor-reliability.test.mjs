@@ -259,3 +259,35 @@ test('a strip investigation uses exact receipt bounds and drops late evidence wh
   assert.equal(await page.locator('#members').innerText(),'');
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
+
+test('a simultaneous Ready stays indeterminate in new incidents and is flagged in older ones', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'tt-simultaneous-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const file = join(dir,'desktop.log');
+  await writeFile(file,'');
+  const page = await launch(t,['--source','codex-desktop','--log-dir',dir]);
+  await page.locator('#name').getByText('Desktop logs').waitFor();
+  await appendFile(file,['failed','ready'].map(status =>
+    '2026-12-07T10:42:01Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status='+status+' threadId=same hostId=local\n').join(''));
+  await page.locator('#notes button').filter({hasText:'Ready'}).waitFor();
+  await page.locator('#notes button').filter({hasText:'Failed'}).click();
+  await page.locator('#facts').getByText(/Indeterminate/).waitFor();
+  await page.locator('#reliability > summary').click();
+  await page.locator('[data-metric=recovered]').getByText('0',{exact:true}).waitFor();
+  await page.getByText('Preview incident export').click();
+  const event = page.waitForEvent('download');
+  await page.getByText('Save selected incident').click();
+  const json = join(dir,'new.json');
+  await (await event).saveAs(json);
+  for (const [path, count] of [[json,0],['tests/fixtures/mcp/tied-ready-v1.json',1]]) {
+    const offline = await openIncident(path);
+    t.after(() => offline.close());
+    await page.goto(offline.url);
+    const recovered = page.locator('[data-metric=recovered]');
+    await recovered.waitFor();
+    assert.equal(await recovered.innerText(),String(count));
+    assert.equal((await page.locator('#coverage').innerText()).includes('Their order is unknown'),!!count);
+    await page.locator('[data-metric=groups]').click();
+    await page.getByText(count ? 'Ready observed' : 'Recovery indeterminate',{exact:true}).waitFor();
+  }
+});

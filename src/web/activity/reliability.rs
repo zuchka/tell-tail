@@ -88,11 +88,12 @@ fn witness(
 fn summary_row(
     d: &Dimensions,
     g: &Cohort,
-    by: &str,
+    f: &Filter,
     links: &Links,
     index: &BTreeMap<u64, &Item>,
 ) -> Value {
-    let m = Metrics::new(is_mcp(by), &g.selected);
+    let by = f.by;
+    let m = Metrics::ordered(is_mcp(by), &g.selected, f.ready_order);
     let href = links.evidence(g.id);
     let mut cells: BTreeMap<_, _> = m
         .members
@@ -189,7 +190,7 @@ fn evidence(
         .get("metric")
         .ok_or("Missing reliability metric")?
         .as_str();
-    let m = Metrics::new(is_mcp(f.by), &g.selected);
+    let m = Metrics::ordered(is_mcp(f.by), &g.selected, f.ready_order);
     let mut metadata = json!({"dimensions":dims,"metric":metric,"group":id.to_string()});
     if params.contains_key("issue") != (metric == "group_members") {
         return Err("Unexpected failure group filter");
@@ -549,7 +550,7 @@ impl FrozenPage<'_> {
             (
                 groups.len(),
                 page(groups.iter(), offset, |(d, g)| {
-                    let mut row = summary_row(d, g, f.by, links, &index);
+                    let mut row = summary_row(d, g, f, links, &index);
                     if p.contains_key("anchor") {
                         row["preview_href"] =
                             format!("{BASE}/preview?{}&group={}", links.base, g.id).into();

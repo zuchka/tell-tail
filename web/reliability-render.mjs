@@ -282,6 +282,7 @@ export function record(target,r) {
 }
 
 const notes={
+  legacy_tie:'This older incident counted a Ready at the failure time. Their order is unknown.',
   archive_gap:'Saved history has a collection gap.',evicted:'Older observations were evicted.',limited_history:'Some source history was omitted.',missing_roots:'Some source roots are missing.',
   projection_gap:'Intermediate trace revisions were missed or coalesced.',limited_discovery:'Source discovery was limited.',
   unread_sources:'Some source files could not be read.',unsupported:'Some records were unsupported or ignored.',rejected_trace:'Some trace batches were rejected.'

@@ -1,7 +1,7 @@
 //! Highlights refer only to members of the frozen selection.
 use super::{
     Item, Members,
-    mcp::{FailureGroup, Recovery, servers},
+    mcp::{FailureGroup, ReadyOrder, Recovery, ordered_servers},
     tools,
 };
 use serde::{Deserialize, Serialize};
@@ -24,19 +24,25 @@ pub fn failure_time(i: &Item, receipt: bool) -> Option<i64> {
 pub struct Metrics {
     pub members: Members,
     pub issues: BTreeMap<u64, FailureGroup>,
+    pub tied_ready: bool,
 }
 impl Metrics {
     pub fn new(mcp: bool, rows: &[&Item]) -> Self {
+        Self::ordered(mcp, rows, ReadyOrder::Later)
+    }
+    pub fn ordered(mcp: bool, rows: &[&Item], order: ReadyOrder) -> Self {
         if mcp {
-            let m = servers(rows.iter().copied());
+            let m = ordered_servers(rows.iter().copied(), order);
             Self {
                 members: m.members,
                 issues: m.groups,
+                tied_ready: m.tied_ready,
             }
         } else {
             Self {
                 members: tools(rows.iter().copied()),
                 issues: BTreeMap::new(),
+                tied_ready: false,
             }
         }
     }
