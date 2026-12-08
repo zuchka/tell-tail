@@ -197,3 +197,5 @@ mod tests {
         assert_eq!(found.files.len(), CANDIDATES);
     }
 }
+
+pub mod settings;
