@@ -311,3 +311,15 @@ working transports from unverified UI behavior.
   for the executable, embedded web assets, installed MCP and opener failure.
   All 399 local documentation targets resolved. The two optional 24-hour
   soaks were left independent of this work.
+
+### PR verification follow-up
+
+All three [initial fuzz smoke jobs](https://github.com/zuchka/tell-tail/actions/runs/48166306408)
+stopped at locked Cargo metadata on `61f7369`. The separate fuzz workspace
+was missing Tell-Tail's direct dependency on the already locked `base64`
+version. Reproduced on macOS arm64 with nightly-2026-10-14. After refreshing
+the dependency list offline, `cargo +nightly-2026-10-14 metadata --locked
+--manifest-path fuzz/Cargo.toml --format-version 1` succeeded and
+`cargo +nightly-2026-10-14 test --locked --manifest-path fuzz/Cargo.toml
+--lib` passed both tests. No package versions changed. The Linux smoke
+results are tracked on [PR #41](https://github.com/zuchka/tell-tail/pull/41).
