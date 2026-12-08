@@ -207,6 +207,8 @@ All 117 browser tests and the separate chat isolation test passed. Rust passed 3
 | Saved history and unmatched imports | Last 60s → Saved history or Unmatched imports. Refresh updates the saved snapshot. Go live returns to current intake. |
 | Activity timeline | Direct link at the foot of Watch for collector-wide search, connection and desktop events |
 
+**Phase 12 · Proposed.** [Find activity](PLAN-ACTIVITY-SEARCH.md) would let a developer search the frozen minute across the collector, inspect a connection or desktop event and return to the same source. Compare the [three browser layouts](design/find-activity.md) and [360 px flow](design/find-activity.md#at-360-px). Keep the full live timeline available for advanced investigations and existing bookmarks.
+
 The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery, distinguish a saved count from an unmatched import and predict which records a file will contain. Before folding the timeline into Watch, account for collector-wide search, connections and desktop events, including when a source is missing. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
