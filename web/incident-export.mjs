@@ -41,7 +41,9 @@ export function offerSave(target,selection,{signal,link,expired,narrower}) {
       const download=await fetchPinned(p.download_href);
       if(!download || !section.isConnected)return;
       const blob=await download.blob();
-      if(signal.aborted || !section.isConnected)return;
+      // Back can restore a mounted but hidden investigation. Never start its
+      // download while the user is reviewing a different time selection.
+      if(signal.aborted || !save.getClientRects().length)return;
       const url=URL.createObjectURL(blob), a=el('a');
       a.href=url;a.download='tell-tail-incident.json';section.append(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);

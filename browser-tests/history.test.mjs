@@ -222,6 +222,35 @@ test('switching time scopes discards late history responses and preserves the li
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
 
+test('a delayed live download cannot save under the selected archive',async t=>{
+  const {dir}=await fixture(t);
+  const server=await monitorDesktop(['--demo'],{...process.env,TELL_TAIL_HISTORY_DIR:dir});
+  t.after(()=>server.close());
+  const {page,time,panel}=await monitorPage(t,server);
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  await page.locator('#reliability > summary').click();
+  await page.getByText('Preview incident export').click();
+  const release=Promise.withResolvers();
+  const downloads=[];
+  page.on('download',d=>downloads.push(d.suggestedFilename()));
+  await page.route('**/reliability/download?*',async route=>{
+    const response=await route.fetch();
+    await release.promise;
+    await route.fulfill({response});
+  });
+  const requested=page.waitForRequest('**/reliability/download?*');
+  const save=page.locator('#review .save-incident section > div > button');
+  await save.click();
+  await requested;
+  await time.selectOption('unmatched');
+  await panel.getByText(/history preview/).waitFor();
+  release.resolve();
+  await page.waitForFunction(()=>!document.querySelector('#review .save-incident section > div > button').disabled);
+  await time.selectOption('minute');
+  assert.ok(await save.isVisible());
+  assert.deepEqual(downloads,[]);
+});
+
 test('saved and unmatched groups preview exactly their own retained incident',async t=>{
   const {cli,start}=await fixture(t);
   cli('history','enable');
