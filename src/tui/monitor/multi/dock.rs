@@ -21,6 +21,7 @@ pub(super) struct Evidence {
     pub proof: String,
     pub items: Vec<Observation>,
     pub intervals: bool,
+    pub grouped: bool,
 }
 
 fn receipt(ms: Option<i64>, at: i64) -> String {
@@ -45,7 +46,7 @@ pub(super) fn state(row: &Row) -> &str {
     }
 }
 
-fn request(n: &Note) -> Option<Http<'_>> {
+pub(super) fn request(n: &Note) -> Option<Http<'_>> {
     if n.fatal {
         None
     } else {
@@ -126,6 +127,7 @@ impl Viewer {
             proof: "No current measurements".into(),
             items,
             intervals: false,
+            grouped: false,
         };
         if let Measure::Log {
             records: n,
@@ -167,6 +169,7 @@ impl Viewer {
                     })
                 })
             {
+                e.grouped = true;
                 e.title = timeout_title(notes.len());
                 e.detail = format!("{} returned {}", first.what, first.result);
             } else if errors > notes.len() as u64 {

@@ -129,3 +129,123 @@ impl Viewer {
         lines.push(self.footer(action, width));
     }
 }
+
+impl Viewer {
+    // Reuse the direct file chart with the collector's aligned buckets. A
+    // read-only attachment has no local Snapshot and starts no extra reader.
+    pub(super) fn standard_file(&self, row: &Row, at: i64, lines: &mut Vec<Line<'static>>) -> u16 {
+        use super::super::{evidence, highlight, standard::FileHistory};
+        let Measure::Log {
+            rate,
+            records,
+            errors,
+            seconds,
+            ..
+        } = row.measure
+        else {
+            unreachable!()
+        };
+        let w = usize::from(self.area.width);
+        let h = usize::from(self.area.height);
+        let capacity = FileHistory {
+            file: &row.label,
+            state: if row.status == "Quiet" {
+                "Quiet"
+            } else {
+                dock::state(row)
+            },
+            color: if matches!(row.status.as_str(), "Following" | "Reading") {
+                theme::MUTED
+            } else {
+                readout(row).3
+            },
+            age: row
+                .last_ms
+                .filter(|t| *t <= at)
+                .map(|t| at.saturating_sub(t) as f64 / 1000.),
+            rate,
+            total: Mark {
+                records,
+                errors,
+                seconds,
+            },
+            marks: &row.marks,
+        }
+        .append(self.area, lines);
+        let dock_y = lines.len() as u16;
+        let notes = self.notes(row);
+        let e = self.evidence(row, at);
+        if let Some(selected) = self.chosen_index(row) {
+            if notes.is_empty() {
+                lines.push(Line::from(bold(if self.fatal {
+                    "  No retained fatals · f shows all errors"
+                } else if errors > 0 {
+                    "  Error previews unavailable"
+                } else {
+                    "  No classified errors"
+                })));
+                for detail in row.context.iter().skip(1).take(capacity) {
+                    lines.push(Line::from(dim(format!("  {}", clip(detail, w - 4, false)))));
+                }
+            } else {
+                let start = selected.saturating_sub(capacity - 1);
+                let visible = &notes[start..(start + capacity).min(notes.len())];
+                let requests = visible
+                    .iter()
+                    .map(|n| dock::request(n))
+                    .collect::<Option<Vec<_>>>();
+                let context = if notes.len() > capacity {
+                    format!("{}/{}  ", selected + 1, notes.len())
+                } else if e.grouped {
+                    format!("{}  ", clip(&e.items[0].what, w - 45, false))
+                } else {
+                    String::new()
+                };
+                lines.push(pair(
+                    w,
+                    Line::from(bold(format!("  {}", e.title))),
+                    Line::from(dim(context)),
+                ));
+                lines.push(Line::default());
+                lines.push(Line::from(dim(if requests.is_some() {
+                    "  Received      Request               Status         Duration     ID"
+                } else {
+                    "  Received     Severity and preview"
+                })));
+                for (j, n) in visible.iter().enumerate() {
+                    let selected = j + start == selected;
+                    let item = &e.items[start + j];
+                    lines.push(if let Some(http) = &requests {
+                        evidence::request_line(&item.time, &http[j], w, selected)
+                    } else {
+                        let mut line = Line::from(vec![
+                            Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
+                            dim(evidence::column(&item.time, 13)),
+                            Span::styled(format!("{} ", item.result), theme::INCIDENT),
+                        ]);
+                        let body = n
+                            .title
+                            .strip_prefix(&format!("{} ", item.result))
+                            .unwrap_or(&n.title);
+                        line.push_span(clip(body, w - line.width(), n.truncated));
+                        highlight(line, w, selected)
+                    });
+                }
+            }
+        } else {
+            lines.push(Line::from(bold("  Selection expired · Home for latest")));
+        }
+        lines.resize(h - 3, Line::default());
+        let coverage = if row.partial {
+            "  Partial coverage   ·   Times show local receipt"
+        } else {
+            "  Error previews only   ·   Times show local receipt"
+        };
+        lines.extend([
+            Line::from(dim(coverage)),
+            rule(w),
+            self.footer(" Error   ", w),
+        ]);
+        dock_y
+    }
+}

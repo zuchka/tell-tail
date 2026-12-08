@@ -349,3 +349,31 @@ fn pinned_inspection_follows_the_same_mark_and_observation_through_resize() {
     assert!(rows[0].contains("Disconnected") && rows[0].contains("FROZEN"));
     assert!(rows[10].contains("Recovered after 18s"));
 }
+
+#[test]
+fn a_lone_attached_file_matches_direct_watch_and_never_retargets_an_expired_pin() {
+    let mut f = checkout();
+    let mut v = Viewer {
+        read_only: true,
+        ..Default::default()
+    };
+    sized(&mut v, &f, 80, 24);
+    f.rows.truncate(1);
+    let rows = sized(&mut v, &f, 80, 24);
+    let want = include_str!("../../../../tests/fixtures/monitor/one-80x24.txt");
+    if !super::super::colors_disabled() {
+        assert_eq!(rows, want.lines().collect::<Vec<_>>());
+    }
+    v.key(KeyCode::Down, &f);
+    assert!(sized(&mut v, &f, 80, 24)[18].starts_with("› 10:42:40"));
+    v.key(KeyCode::Enter, &f);
+    f.rows[0].revision = "another reader".into();
+    let frozen = sized(&mut v, &f, 80, 24);
+    assert!(frozen[0].contains("Restarted") && frozen[10].contains("req-608"));
+    v.key(KeyCode::Char(' '), &f);
+    assert!(sized(&mut v, &f, 80, 24)[14].contains("expired"));
+    v.key(KeyCode::Enter, &f);
+    assert!(v.pin.is_none());
+    v.key(KeyCode::Home, &f);
+    assert!(sized(&mut v, &f, 80, 24)[17].starts_with("› 10:42:42"));
+}

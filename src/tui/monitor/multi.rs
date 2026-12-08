@@ -477,6 +477,15 @@ impl Viewer {
             && let Some(row) = f.rows.get(self.index)
         {
             self.inspect(row, i, &mut lines);
+        } else if let [row] = f.rows.as_slice()
+            && super::standard_size(area)
+            && matches!(row.measure, Measure::Log { .. })
+        {
+            let top = area.y + self.standard_file(row, f.at_ms, &mut lines);
+            frame.buffer_mut().set_style(
+                Rect::new(area.x, top, area.width, area.bottom() - top - 2),
+                Style::default().bg(theme::SURFACE),
+            );
         } else if let [row] = f.rows.as_slice() {
             self.expanded(row, f.at_ms, &mut lines);
             frame.buffer_mut().set_style(
