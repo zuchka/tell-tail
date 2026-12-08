@@ -22,6 +22,25 @@ async function json(server,href) {
   const r=await fetch(new URL(href,server.url));if(!r.ok)assert.fail(href+' returned '+r.status+' '+await r.text());
   const v=await r.json();assert.doesNotMatch(JSON.stringify(v),/PRIVATE_/);return v;
 }
+test('saved and unmatched groups preview exactly their own retained incident',async t=>{
+  const {cli,start}=await fixture(t);
+  cli('history','enable');
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  const server=await start();
+  for (const [dataset,size] of [['saved',4],['unmatched',1]]) {
+    const page=await json(server,'/api/activity/reliability?dataset='+dataset+'&range=all');
+    const [row]=page.rows;
+    assert.equal(row.record_count,size);
+    const investigation=await json(server,row.investigation_href);
+    assert.equal(row.preview_href,investigation.selection.preview_href);
+    const preview=await json(server,row.preview_href);
+    assert.equal(preview.selection.dataset,dataset);
+    assert.equal(preview.records,size);
+    if(dataset==='saved') cli('history','disable');
+    assert.deepEqual(await json(server,row.preview_href),preview);
+  }
+});
+
 test('archived pages, witnesses and cursors resolve identical revisions across collector processes',async t=>{
   const {tmp,dir,cli,start}=await fixture(t);
   cli('history','enable');

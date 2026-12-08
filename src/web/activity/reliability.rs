@@ -551,7 +551,7 @@ impl FrozenPage<'_> {
                 groups.len(),
                 page(groups.iter(), offset, |(d, g)| {
                     let mut row = summary_row(d, g, f, links, &index);
-                    if p.contains_key("anchor") {
+                    if p.contains_key("anchor") || p.contains_key("dataset") {
                         row["preview_href"] =
                             format!("{BASE}/preview?{}&group={}", links.base, g.id).into();
                         row["record_count"] = g.record_ids().len().into();
