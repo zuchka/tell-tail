@@ -56,7 +56,7 @@ const TOOL_METRICS: &[&str] = &[
 ];
 
 /// Usable verdicts for reliability. Raw observations stay available on the item.
-#[derive(Default, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct ToolVerdict {
     pub(crate) execution: Option<bool>,
     execution_basis: Option<&'static str>,

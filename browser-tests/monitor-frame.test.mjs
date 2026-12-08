@@ -13,6 +13,9 @@ test('the terminal fixture has the same clock, intervals and evidence in the bro
   assert.equal(api.measure.Log.records, '7240');
   assert.equal(worker.status, 'Quiet');
   assert.equal(tools.measure.Calls.failed, '1');
+  assert.equal(tools.notes[0].investigation.host, 'completed');
+  assert.equal(tools.notes[0].investigation.verdict.nonzero_exit, 1);
+  assert.equal(tools.notes[0].investigation.verdict.tool_error, null);
   assert.deepEqual(server.cues.flatMap((c,i) => c === 'None' ? [] : [[i,c]]), [[21,'OtherRun'],[24,'Recovery']]);
 });
 
@@ -23,6 +26,9 @@ test('reject inconsistent, oversized or ambiguous snapshots before painting', ()
     f => f.rows[2].key = f.rows[0].key, f => f.sequence = '18446744073709551616',
     f => f.rows[0].notes[0].title = '界'.repeat(180000), f => f.rows[2].measure = {},
     f => f.rows[0].notes[0].details = ['ok', 1], f => f.rows[0].cues[0] = 'Success',
+    f => f.rows[2].notes[0].investigation.duration_ms = 12,
+    f => f.rows[2].notes[0].investigation.verdict.nonzero_exit = null,
+    f => f.rows[2].notes[0].investigation.host = 'success',
   ]) {
     const f = JSON.parse(json);
     change(f);

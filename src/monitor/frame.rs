@@ -51,6 +51,9 @@ pub enum Measure {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Note {
+    #[cfg(feature = "web")]
+    #[serde(skip)]
+    pub investigation: Option<Box<Investigation>>,
     // The browser can select an interval. Keep its exact projection separate
     // from the v1 terminal wire format and rounded receipt timestamps.
     #[serde(skip)]
@@ -63,6 +66,25 @@ pub struct Note {
     pub details: Vec<String>,
     pub fatal: bool,
     pub failed: bool,
+}
+
+// The browser receives only the evidence needed to explain this preview.
+// Never include an Item or Inspection, which can carry private call inputs.
+#[cfg(feature = "web")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Investigation {
+    Tool {
+        host: crate::tool_trace::model::Status,
+        verdict: crate::activity::reliability::ToolVerdict,
+        first_ms: i64,
+        result_ms: Option<i64>,
+        duration_ms: Option<String>,
+        duration_basis: Option<&'static str>,
+        start_observed: bool,
+        gap: bool,
+        scope: Option<String>,
+    },
 }
 
 // A complete, already classified preview can supply an HTTP summary. Never
@@ -214,6 +236,8 @@ impl Row {
             .iter()
             .take(MAX_NOTES)
             .map(|e| Note {
+                #[cfg(feature = "web")]
+                investigation: None,
                 mark: {
                     let age = s.elapsed_seconds.floor() as i64 - e.elapsed_seconds.floor() as i64;
                     let position = age - 1 + offset;

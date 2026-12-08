@@ -155,6 +155,18 @@ impl Batch {
                     details.push("Missing observations".into());
                 }
                 row.notes.push(Note {
+                    #[cfg(feature = "web")]
+                    investigation: Some(Box::new(super::frame::Investigation::Tool {
+                        host: status,
+                        verdict,
+                        first_ms: i.received_ms,
+                        result_ms: terminal,
+                        duration_ms: i.duration_ms.map(|n| n.to_string()),
+                        duration_basis: i.duration_basis,
+                        start_observed: i.start_observed,
+                        gap: i.gap_observed,
+                        scope: i.scope_ref.clone(),
+                    })),
                     id: i.id,
                     mark: result,
                     received_ms: Some(timestamp),
@@ -272,6 +284,8 @@ impl Batch {
                     details.push("Other run · no recovery evidence".into());
                 }
                 row.notes.push(Note {
+                    #[cfg(feature = "web")]
+                    investigation: None,
                     id: i.id,
                     mark: position(at, i.received_ms),
                     received_ms: Some(i.received_ms),

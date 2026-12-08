@@ -88,6 +88,9 @@ fn encode(frame: &Frame, sequence: u64) -> io::Result<Vec<u8>> {
             .zip(&source.notes)
         {
             note["mark"] = original.mark.into();
+            if let Some(evidence) = &original.investigation {
+                note["investigation"] = serde_json::to_value(evidence)?;
+            }
         }
     }
     let limit = if frame.rows.len() == 1 {
@@ -120,6 +123,26 @@ fn encode(frame: &Frame, sequence: u64) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_inspection_uses_the_frozen_verdict_without_capturing_inputs() {
+        let mut b = crate::monitor::fixture::batch();
+        let item = &mut b.items[7];
+        item.duration_ms = Some(u64::MAX);
+        item.duration_basis = Some("source_reported");
+        item.terminal_received_ms = Some(item.received_ms + 500);
+        let f = b.project(b.since_ms + 60_000);
+        let v: Value = serde_json::from_slice(&encode(&f, 1).unwrap()).unwrap();
+        let tool = &v["rows"][0]["notes"][0]["investigation"];
+        assert_eq!(tool["host"], "completed");
+        assert_eq!(tool["verdict"]["execution"], true);
+        assert_eq!(tool["verdict"]["nonzero_exit"], 1);
+        assert!(tool["verdict"]["tool_error"].is_null());
+        assert_eq!(tool["duration_ms"], u64::MAX.to_string());
+        assert_eq!(tool["result_ms"], tool["first_ms"].as_i64().unwrap() + 500);
+        assert!(!v.to_string().contains("secret command"));
+        assert!(!serde_json::to_string(&f).unwrap().contains("investigation"));
+    }
 
     #[test]
     fn browser_matches_the_terminal_minute_without_rounding_counters() {

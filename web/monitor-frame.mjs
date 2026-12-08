@@ -13,6 +13,24 @@ function counts(data, ...keys) {
   for (const key of keys) counter(data[key], key);
 }
 
+function validateInvestigation(note, measure) {
+  const e = note.investigation;
+  if (e === undefined) return; // Older monitor frames only supplied text.
+  check(e && (e.scope === null || string(e.scope)), 'execution scope');
+  const v = e.verdict;
+  check(measure.Calls && e.kind === 'tool' && v
+    && ['running','completed','failed','cancelled','denied','incomplete','conflict'].includes(e.host)
+    && time(e.first_ms) && e.first_ms !== null && time(e.result_ms)
+    && boolean(e.start_observed) && boolean(e.gap)
+    && [null,'source_reported','source_timestamps'].includes(e.duration_basis)
+    && [v.execution,v.tool_error].every(x => x === null || boolean(x))
+    && [null,'host_verdict','failed_terminal_phase'].includes(v.execution_basis)
+    && (v.nonzero_exit === null || (Number.isSafeInteger(v.nonzero_exit) && v.nonzero_exit !== 0))
+    && note.failed === (v.execution === false || v.tool_error === true || v.nonzero_exit !== null),
+  'tool evidence');
+  if (e.duration_ms !== null) counts(e, 'duration_ms');
+}
+
 function validateRow(row) {
   check(row && string(row.key) && row.key && string(row.label) && string(row.status)
     && string(row.revision) && time(row.last_ms) && time(row.observed_ms) && row.observed_ms !== null
@@ -55,6 +73,7 @@ function validateRow(row) {
       && (note.mark === null || (uint(note.mark) && note.mark < 30
         && row.marks[note.mark][note.failed ? 'errors' : 'records'] !== '0')), 'preview');
     counts(note, 'id');
+    validateInvestigation(note, m);
   }
 }
 
