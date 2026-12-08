@@ -106,7 +106,7 @@ test('Inspect follows ranked timings and individual calls without leaving the se
   await page.locator('#reliability > summary').click();
   await page.getByLabel('Reliability group').selectOption('execution');
   const p95 = page.locator('[data-metric=p95]');
-  await p95.click();
+  await p95.press('Space');
   const records = page.locator('#members');
   await records.getByText(/Nearest rank 3 of 3/).waitFor();
   const witness = records.locator('tr[data-witness] button');
@@ -171,14 +171,14 @@ test('preview names the full frozen group, then saves the same records for offli
   assert.match(await panel.innerText(),/Export covers all 4 records/);
   assert.equal(await save.count(),0);
   assert.equal(exports.length,0);
-  await preview.click();
+  await preview.press('Space');
   await panel.getByText(/Omits prompts/).waitFor();
   assert.equal(exports.length,1);
   await panel.getByRole('button',{name:'4 records',exact:true}).click();
   await panel.locator('#members tr:has(td)').nth(3).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const event = page.waitForEvent('download');
-  await save.click();
+  await save.press('Space');
   const download = await event;
   assert.equal(download.suggestedFilename(),'tell-tail-incident.json');
   assert.equal(exports.length,2);

@@ -400,7 +400,7 @@ document.addEventListener('keydown', event => {
       return;
     }
   }
-  if (event.key === ' ' && !event.target.closest('nav, a, summary, #retry, #freeze')) {
+  if (event.key === ' ' && !event.target.closest('nav, a, summary, #retry, #freeze, #review button')) {
     event.preventDefault();
     freeze();
   }
