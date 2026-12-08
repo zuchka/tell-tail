@@ -1,73 +1,102 @@
 # Tell-Tail
 
-Find out which tools your AI assistant ran, what failed and how long it took. Tell-Tail is free and runs locally. No account required.
+**See what’s busy, what’s gone quiet and what failed.**
 
-- [Understand what your AI assistant is doing](docs/README.md#understand-what-your-ai-assistant-is-doing).
-- [Debug your AI infrastructure](docs/README.md#debug-your-ai-infrastructure).
-- [Monitor virtually any application log locally](docs/README.md#monitor-virtually-any-application-log-locally).
+Tell-Tail is a live, local monitor for logs, AI tool calls and MCP servers.
+Follow a file or watch a command’s output in the terminal. Open the local
+browser dashboard to inspect recent errors, find a slow tool call or check
+whether an MCP server recovered.
 
-[Documentation](https://tell-tail.dev/docs/) · [Tell-Tail home](https://tell-tail.dev/) · Created by [Matt Abrams](https://github.com/zuchka).
+It’s free, open source and runs on your machine. You can monitor logs offline
+without an account, background service or AI assistant.
+
+[Install](#install-and-try-it) · [Logs](#watch-your-own-logs) · [AI Activity](#ai-activity) · [MCP diagnostics](#mcp-diagnostics) · [Webhooks](#webhook-alerts) · [Documentation](https://tell-tail.dev/docs/) · [Website](https://tell-tail.dev/)
 
 ## Install and try it
 
-On Apple Silicon Macs running macOS 14+ or on x86_64 or ARM64 Linux,
-install Tell-Tail and open the AI Activity demo in your browser. The demo shows synthetic tool calls.
+On macOS 14 or later (Apple Silicon) or Linux (x86_64 or ARM64), install
+Tell-Tail and start a synthetic log stream in your terminal.
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail ai --demo --open
+export PATH="$HOME/.local/bin:$PATH"
+tell-tail --demo --window 5
 ```
 
-Select **demo-deploy · status** to see a failed call that took **194 ms**.
-Use `tell-tail ai --open` for supported desktop logs. Live Codex tool results
-require [opt-in tracing](docs/PLUGIN-TRACING.md#persistent-macos-setup).
+Watch the warning count rise. About 16 seconds in, errors start appearing.
+The stream goes quiet for six seconds, then starts up again. Press **Space**
+to freeze the display while counting continues, **?** for help or **q** to quit.
 
-You can also install Tell-Tail through Homebrew or [crates.io](https://crates.io/crates/tell-tail).
+To try the [AI Activity demo](#ai-activity), run `tell-tail ai --demo --open`.
+Both demos use synthetic data and leave your own logs alone.
+
+<a id="built-in-demo"></a>
+<details>
+<summary>Try the log demo in your browser</summary>
 
 ```sh
-brew install ding-labs/tap/tell-tail
-# Or install the published crate with Cargo:
-cargo install tell-tail --locked
+tell-tail --demo --window 5 --output web --open
 ```
 
-Follow your application's log file in the terminal or browser:
+Look for an upstream timeout under **Recent errors**. The error count jumps
+while throughput holds steady. Then both charts drop to zero.
+The five-second window makes the changes easy to see, and the
+charts keep the last 60 completed seconds. Press **Ctrl+C** in the terminal
+to stop the demo.
 
-```sh
-tell-tail app.log
-tell-tail app.log --output web --open
-```
+<img src="docs/design/log-demo-charts.png" width="590" alt="Synthetic log demo showing a rise in warnings and errors, six seconds without records and a return to steady throughput">
 
-Following starts at the end of the file. If nothing new is being written, an
-empty display is expected; add `--from start` to include existing contents.
-For a quick example without a log file, this command leaves its final report
-open in the browser until Ctrl+C:
+[Walk through the demo](docs/DEMO.md)
 
-```sh
-printf 'INFO ready\nWARN upstream slow\nERROR upstream timeout\n' | tell-tail --output web --open
-```
+</details>
 
-Press `q` to quit the terminal dashboard, space to freeze its display while
-counting continues, and `?` for help. Arrow keys and Page Up/Down freeze and
-scroll recent errors; `f` toggles fatal-only review. At 60 × 20 or larger, the
-terminal shows up to 20 error/fatal previews, each capped at 512 bytes and kept
-only in memory. Long previews are marked with an ellipsis. Previews are omitted
-from CLI JSON, text, Prometheus, and webhook payloads.
+<details>
+<summary>Install with Homebrew, Cargo or a native download</summary>
 
-[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0)
-provides native archives for Apple Silicon on macOS 14+ and static Linux binaries
-for x86_64 and ARM64. The dashboard is embedded; the archives need no Rust, Node,
-or Python. See the [distribution guide](docs/RELEASING.md) for platform details.
+With Homebrew, run `brew install ding-labs/tap/tell-tail`. To upgrade, run
+`brew upgrade ding-labs/tap/tell-tail`.
 
-The examples below target **0.6.0 or later**. Source builds require Rust 1.89 or later. Upgrade an existing Homebrew
-installation with `brew upgrade ding-labs/tap/tell-tail`, or reinstall with Cargo.
-Check `tell-tail --version` before trying the demo or parser profiles.
+With Rust 1.89 or later, run `cargo install tell-tail --locked` to install
+from [crates.io](https://crates.io/crates/tell-tail).
 
-Read [Understanding a live log stream](docs/MONITORING.md) for a complete guide
-to interpreting coverage, history, activity ages, controls, and their limits.
-The [documentation index](docs/README.md) links all user guides, API contracts,
-troubleshooting, and validation procedures.
+[GitHub Releases](https://github.com/zuchka/tell-tail/releases/latest) has
+native binaries with the browser dashboard built in. Check `tell-tail --version`
+if you have more than one copy installed. These examples use Tell-Tail 0.6.0.
 
-### AI Activity
+</details>
+
+## Watch your own logs
+
+Replace `app.log` or `my-app` with your own file or command.
+
+| What to watch | Command |
+| --- | --- |
+| New lines in a file | `tell-tail app.log` |
+| Output and errors from a process | `my-app 2>&1 \| tell-tail` |
+| The same file in your browser | `tell-tail app.log --output web --open` |
+
+File monitoring starts at the end. Add `--from start` to include existing
+lines, or run `tell-tail app.log --once` for a final report.
+
+Watch the last minute of throughput, warnings and errors. **Last record**
+tells you how long it’s been since a complete line arrived. If the stream
+goes quiet, check the input state to see whether Tell-Tail is still reading
+or waiting for a file.
+
+In a terminal at least 60 columns wide and 20 rows tall, use **↑** and **↓**
+to freeze and scroll through recent errors. Press **f** to show only fatal
+entries. Tell-Tail keeps up to 20 error and fatal previews in memory, each
+capped at 512 bytes. [How to read a live stream](docs/MONITORING.md)
+
+### Desktop system logs
+
+Run `tell-tail desktop` in the terminal or
+`tell-tail desktop --open` in the browser. Tell-Tail follows Apple Unified Logs
+on macOS and the system journal on Linux with systemd. Linux requires
+`journalctl` and permission to read the journal.
+[System log setup](docs/OPERATIONS.md#desktop-system-logs)
+
+## AI Activity
 
 Open one timeline for desktop connections, tool results and MCP diagnostics.
 On macOS, Tell-Tail automatically watches supported Codex Desktop events and
@@ -94,16 +123,6 @@ to its ranked sample or an MCP recovery to the ready event that qualified it.
 - Choose **Investigate → Preview incident export → Save selected incident**.
   Reopen it with `tell-tail incident open tell-tail-incident.json`.
   [Incident export and offline viewer](docs/DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident)
-
-### Desktop system logs
-
-```sh
-tell-tail desktop         # Terminal monitor
-tell-tail desktop --open  # Logs dashboard in the browser
-```
-
-Tell-Tail selects Apple Unified Logs on macOS and the systemd system journal
-on Linux. Linux capture requires `journalctl` and access to the journal.
 
 ### MCP diagnostics
 
@@ -139,42 +158,6 @@ command, matching local request and failure output, explicitly enable
 [local call inspection](docs/PLUGIN-TRACING.md#local-call-inspection).
 See the [desktop plugin installation guide](docs/PLUGIN-TRACING.md#install-the-desktop-plugin)
 for the Apple Silicon bundle and setup instructions.
-
-### Built-in demo
-
-Try either dashboard without a log file or generator:
-
-```sh
-tell-tail --demo --window 5
-tell-tail --demo --window 5 --output web --open
-```
-
-The source is labeled synthetic. Its 40-second cycle has eight seconds of normal
-activity, eight with warnings, eight with errors, six without records, and ten
-of recovery. Active phases generate approximately 100 records/second. The
-five-second rolling window makes the transitions easy to see; histories still
-cover 60 completed seconds. Press `q` in the terminal or Ctrl+C to stop. The demo
-uses the normal ingestion path and does not read stdin or create log files.
-
-It now mixes text (including Python prefixes and ANSI colors), JSON, logfmt, and
-syslog. During the warning/error phases, deliberate numeric and conflicting-field
-examples show why some records stay unknown. Expand **Understand parsing coverage**
-in the browser or press `?` in the terminal to see parser evidence and flag hints.
-To try a numeric convention without preparing input, add `--profile pino`:
-
-```sh
-tell-tail --demo --profile pino --window 5 --output web --open
-```
-
-Demo profile/field/path flags generate matching JSON samples; envelope flags wrap
-them. The same flags on real input only configure parsing. No config file is needed.
-
-For development, clone the repository and use
-`cargo run --locked -- --demo --window 5 --output web --open`.
-
-The [demo walkthrough](docs/DEMO.md) explains every phase, what to observe,
-supported options, shutdown behavior, and how to distinguish it from a benchmark.
-When ready, [keep the flags and switch to your own logs](docs/DEMO.md#move-from-the-demo-to-your-logs).
 
 ## Everyday workflows
 
@@ -607,4 +590,5 @@ for the expanded test, fuzz, soak, benchmark, and package workflows.
 
 ## License
 
+Created and maintained by [Matt Abrams](https://github.com/zuchka).
 Tell-Tail is licensed under the [MIT License](LICENSE).
