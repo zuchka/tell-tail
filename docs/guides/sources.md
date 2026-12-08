@@ -36,7 +36,9 @@ Select the failed interval and check the highlighted source before comparing rec
 
 ## Combine files and tools
 
-Start an agent collector first. In its browser, add the two files as above. A separate file monitor continues to own its own inputs.
+Already watching a file or pipe? Expand **Sources → How to add agent activity**. You can read the commands while the file keeps flowing. Press Esc to return to the same view. If you were inspecting an error, it stays selected.
+
+Start a separate agent collector in another terminal. In its browser, add the two files as above. To try this with synthetic agent events, run the following command.
 
 ```sh
 tell-tail ai --demo --open

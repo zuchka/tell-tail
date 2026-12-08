@@ -64,8 +64,10 @@ while intake continues. Back or Esc returns to the same frozen view. Choose
   produces an unavailable state. The link never creates a follower.
 - `/activity` opens the live timeline on an AI collector. **Find activity →
   Full timeline** opens it separately from your frozen search. On a file or pipe
-  server it explains how to start a separate agent session. Find those
-  instructions in **Sources → How to add agent activity**.
+  server it explains how to start a separate agent session. In Watch or
+  Inspect, expand **Sources → How to add agent activity** to read the same
+  commands in place. Esc closes Sources and keeps the current selection.
+  Opening the instructions starts no collector and enables no tracing.
 - `/mcp` opens server diagnostics on collectors. An MCP-only collector
   keeps its focused reader at `/activity` too. Existing investigation
   filters and pinned evidence links still work on the serving collector.
