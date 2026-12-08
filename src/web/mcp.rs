@@ -472,6 +472,15 @@ fn router(app: App, log_app: super::App) -> Router {
         .merge(super::trace::router(app.traces.clone()))
         .merge(super::assets::files())
         .route(
+            "/monitor",
+            get(|| async {
+                Html(include_str!("../../web/monitor.html").replace(
+                    "data-collector=\"standalone\"",
+                    "data-collector=\"managed\"",
+                ))
+            }),
+        )
+        .route(
             "/logs",
             get(|| async {
                 Html(

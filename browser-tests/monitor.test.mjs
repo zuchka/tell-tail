@@ -104,3 +104,51 @@ test('keyboard Inspect pins the chosen mark, restores focus and scroll, and neve
   await page.locator('#freeze').click();
   await wait(page, '#status', 'Complete');
 });
+
+test('split focus keeps the selected identity and honest outcomes at both sides of the breakpoint', async t => {
+  const { page, url } = await setup(t);
+  const frame = structuredClone(fixture);
+  let seq = 0;
+  await page.route('**/api/monitor/browser', r => r.fulfill({ json: { ...frame, sequence: String(++seq) } }));
+  await page.goto(url);
+  await wait(page, '#name', 'api.log');
+  const rows = page.locator('#rail .source');
+  assert.deepEqual(await rows.locator('strong').allTextContents(), ['api.log', 'worker.log', 'Codex', 'docs MCP']);
+  assert.deepEqual(await rows.locator('.rate').allTextContents(), ['182/s', '0/s', '8 calls', 'Ready']);
+  assert.deepEqual(await rows.locator('.outcome').allTextContents(), ['3 errors', 'Quiet', '1 failed', 'Recovered']);
+  await rows.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await wait(page, '#name', 'Codex');
+  await wait(page, '#notes', 'Process exit 1');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await wait(page, '#facts', 'Host Completed');
+  await wait(page, '#facts', 'Process exit 1');
+  await page.keyboard.press('Escape');
+  await page.locator('#freeze').click();
+  await rows.last().click();
+  await wait(page, '#name', 'docs MCP');
+  assert.equal(await page.locator('#state').textContent(), 'Live');
+  assert.equal(await page.locator('#strip .mark').nth(21).textContent(), 'o');
+  assert.equal(await page.locator('#strip .mark').nth(24).textContent(), '+');
+  for (const width of [1280, 768, 761, 760, 759, 360]) {
+    await page.setViewportSize({width, height: 800});
+    const rail = await page.locator('#rail').boundingBox();
+    const focus = await page.locator('#focus').boundingBox();
+    assert.equal(width > 760 ? Math.abs(rail.width / width - .38) < .005 : focus.y >= rail.y + rail.height, true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await page.locator('#name').textContent(), 'docs MCP');
+  }
+  await page.locator('#inspect').click();
+  assert.equal(await page.locator('#rail').isVisible(), false);
+  await wait(page, '#facts', 'Recovered after 18s');
+  await page.locator('#back').click();
+  assert.equal(await page.locator('#rail').isVisible(), true);
+  frame.rows = [frame.rows[0]];
+  await wait(page, '#connection', 'removed');
+  assert.equal(await page.locator('#name').textContent(), 'docs MCP');
+  await page.locator('#freeze').click();
+  await wait(page, '#name', 'api.log');
+  assert.equal(await page.locator('#rail').isVisible(), false);
+});

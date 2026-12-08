@@ -22,30 +22,47 @@ function last(frame, row) {
   return age < 60 ? `${age}s ago` : age < 3600 ? `${Math.floor(age / 60)}m ago` : `${Math.floor(age / 3600)}h ago`;
 }
 
-function strip(target, row) {
+function strip(target, row, mini = false) {
   if (!target.children.length) {
     for (let i = 0; i < 30; i++) {
-      const mark = node('button', 'mark');
-      mark.onclick = () => inspect(i, 0);
-      mark.tabIndex = i === 29 ? 0 : -1;
+      const mark = node(mini ? 'span' : 'button', 'mark');
+      if (!mini) {
+        mark.onclick = () => inspect(i, 0);
+        mark.tabIndex = i === 29 ? 0 : -1;
+      }
       mark.append(node('i'));
       target.append(mark);
     }
   }
-  const rates = row.marks.map(m => Number(m.records) / (m.seconds || 1));
+  const rates = row.marks.map(m => Number(m.records) / (row.measure.Log && m.seconds || 1));
   const max = Math.max(1, ...rates);
   row.marks.forEach((m, i) => {
     const mark = target.children[i], bar = mark.firstChild;
     const error = m.errors !== '0';
     const empty = !m.seconds && m.records === '0';
-    const value = empty ? 'Unobserved' : `${plural(m.records, 'record')} · ${m.seconds}s covered · ${plural(m.errors, 'error')}`;
-    const label = `−${60 - i * 2}s to −${58 - i * 2}s · ${value}`;
-    mark.classList.remove('chosen');
-    mark.title = label;
-    mark.setAttribute('aria-label', label);
-    bar.className = error ? 'failure' : rates[i] ? '' : 'idle';
-    bar.style.height = empty ? '0' : !rates[i] ? '3px' : `max(${error ? 16 : 4}px, ${100 * rates[i] / max}%)`;
-    text(bar, error ? '!' : '');
+    const cue = row.cues[i];
+    const glyph = error ? '!' : cue === 'Recovery' ? '+' : cue === 'OtherRun' ? 'o' : '';
+    if (!mini) {
+      const unit = row.measure.Log ? 'record' : row.measure.Calls ? 'result' : 'event';
+      const value = empty ? 'Unobserved' : [plural(m.records, unit), m.seconds + 's covered',
+        plural(m.errors, row.measure.Log ? 'error' : 'failure'),
+        row.measure.Log && m.seconds && average(m.records, m.seconds) + ' records/s',
+        cue === 'OtherRun' ? 'Other run' : cue === 'Recovery' && 'Recovery'].filter(Boolean).join(' · ');
+      const label = `−${60 - i * 2}s to −${58 - i * 2}s · ${value}`;
+      mark.classList.remove('chosen');
+      if (mark.title !== label) {
+        mark.title = label;
+        mark.setAttribute('aria-label', label);
+      }
+    }
+    const tone = error ? 'failure' : cue === 'Recovery' ? 'recovery' : rates[i] ? '' : 'idle';
+    if (bar.className !== tone) bar.className = tone;
+    const height = empty ? '0px' : !rates[i] ? '3px' : `max(${glyph ? mini ? 12 : 16 : 4}px, ${100 * rates[i] / max}%)`;
+    if (bar.dataset.size !== height) {
+      bar.style.height = height;
+      bar.dataset.size = height;
+    }
+    text(bar, glyph);
   });
 }
 
@@ -66,44 +83,117 @@ function request(note) {
 function evidence(row) {
   const log = row.measure.Log;
   const notes = row.notes.slice(0, 3);
-  const requests = notes.map(request);
-  const http = notes.length > 0 && requests.every(Boolean);
-  const heading = log.all_timeouts ? (log.errors === '3' ? 'Three upstream timeouts' : plural(log.errors, 'upstream timeout'))
+  const requests = log ? notes.map(request) : [];
+  const http = requests.length > 0 && requests.every(Boolean);
+  const heading = row.measure.Calls ? 'Tool results' : row.measure.Server ? 'Startup evidence'
+    : !log ? 'No retained evidence' : log.all_timeouts ? (log.errors === '3' ? 'Three upstream timeouts' : plural(log.errors, 'upstream timeout'))
     : notes.length ? 'Recent errors' : log.errors !== '0' ? 'Error evidence unavailable'
     : log.seconds ? 'No errors in covered intervals' : 'Waiting for a completed second';
   text($('heading'), heading);
-  $('columns').hidden = !http;
+  $('columns').hidden = !http || shown.rows.length > 1;
+  $('kind').hidden = !log || shown.rows.length > 1;
   const list = $('notes');
   while (list.childElementCount > notes.length) list.lastChild.remove();
   notes.forEach((n, i) => {
     const el = list.children[i] || list.appendChild(node('button'));
     el.onclick = () => inspect(null, i);
     el.className = 'evidence' + (http ? ' http' : '') + ((inspection ? inspection.notes[inspection.index] === n : selected === i) ? ' selected' : '');
-    const fields = [clock(n.received_ms), ...(http ? requests[i] : [n.title, n.fatal ? 'FATAL' : 'ERROR'])];
+    const label = log ? (n.fatal ? 'FATAL' : 'ERROR') : row.measure.Calls
+      ? n.details.find(x => x.startsWith('Process exit')) || (n.failed ? 'Failed' : 'View call')
+      : n.details.find(x => /^(Recovered|Other run)/.test(x))?.split(' · ')[0] || (n.failed ? 'Failed' : 'Observed');
+    const fields = [clock(n.received_ms), ...(http ? requests[i] : [n.title, label])];
     while (el.childElementCount > fields.length) el.lastChild.remove();
     fields.forEach((value, j) => {
       const field = el.children[j] || el.appendChild(node('span'));
-      field.className = j === 2 ? 'bad' : '';
+      field.className = j === 2 && n.failed ? 'bad' : j === 2 && label.startsWith('Recovered') ? 'good' : '';
       text(field, value);
     });
     el.title = n.title;
   });
   const inside = row.notes.filter(n => n.mark !== null).length;
   const coverage = [];
-  if (BigInt(log.errors) > inside) coverage.push(`${inside} of ${integer(log.errors)} error previews retained in this window`);
-  if (inside < row.notes.length) coverage.push('Includes receipts outside the completed intervals');
+  if (log && BigInt(log.errors) > inside) coverage.push(`${inside} of ${integer(log.errors)} error previews retained in this window`);
+  if (log && inside < row.notes.length) coverage.push('Includes receipts outside the completed intervals');
   if (row.partial) coverage.push('Partial coverage');
   text($('coverage'), coverage.join(' · '));
 }
 
 let inspection, selected = 0;
-const currentRow = () => shown?.rows[0];
+function readout(row, compact = false) {
+  const { Log: log, Calls: calls, Server: server } = row.measure;
+  if (log) {
+    const errors = log.errors !== '0';
+    const value = log.rate === null ? '—' : integer(log.rate);
+    const status = errors ? plural(log.errors, 'error') : compact ? row.status : '0 errors';
+    const total = `${plural(log.records, 'record')} in ${log.seconds}s`;
+    const summary = !log.seconds ? 'No completed seconds yet' : shown.rows.length > 1
+      ? total : `${total} · Avg ${average(log.records, log.seconds)}/s`;
+    return [value, compact ? '/s' : 'records/s', status, errors || row.status === 'Failed' ? 'bad' : '', summary];
+  }
+  if (calls) return [integer(calls.calls), calls.calls === '1' ? 'call' : 'calls', row.status,
+    calls.failed === '0' ? '' : 'bad', `${plural(calls.results, 'result')} · ${row.context[1] || 'Bars count received results'}`];
+  if (server) return [server.ready ? 'Ready' : '—', '', row.status,
+    server.recovered ? 'good' : row.status === 'Unresolved' ? 'bad' : '', `${plural(server.events, 'event')} · Last observed state`];
+  return ['—', '', row.status, row.status === 'Failed' ? 'bad' : '', 'No current measurements'];
+}
+
+let key;
+const currentRow = () => shown?.rows.find(r => r.key === key) ?? shown?.rows[0];
+function select(id) {
+  if (inspection || id === key) return;
+  key = id;
+  selected = 0;
+  paint();
+  status(connection);
+}
+function sourceButton(id) {
+  const el = node('button', 'source');
+  el.dataset.key = id;
+  const band = node('span', 'strip');
+  band.setAttribute('aria-hidden', 'true');
+  el.append(node('strong'), node('time'), band, node('span', 'rate'), node('span', 'outcome'));
+  el.onclick = () => select(id);
+  return el;
+}
+function rail() {
+  const list = $('rail');
+  const rows = shown.rows.length > 1 ? shown.rows : [];
+  list.hidden = !rows.length;
+  $('layout').classList.toggle('split', !!rows.length);
+  const controls = new Map([...list.children].map(el => [el.dataset.key, el]));
+  const present = new Set(rows.map(r => r.key));
+  for (const [id, el] of controls) if (!present.has(id)) el.remove();
+  rows.forEach((row, i) => {
+    const el = controls.get(row.key) || sourceButton(row.key);
+    if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+    const [name, age, band, rate, outcome] = el.children;
+    const [value, unit, state, tone] = readout(row, true);
+    text(name, row.label);
+    el.title = row.label;
+    text(age, last(shown, row));
+    text(rate, value + (unit && unit !== '/s' ? ' ' : '') + unit);
+    text(outcome, state);
+    outcome.className = 'outcome ' + tone;
+    el.setAttribute('aria-pressed', String(row.key === key));
+    el.setAttribute('aria-disabled', String(!!inspection));
+    el.tabIndex = row.key === key && !inspection ? 0 : -1;
+    strip(band, row, true);
+  });
+}
+$('rail').onkeydown = e => {
+  if (inspection || !['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+  e.preventDefault();
+  const el = { ArrowDown: e.target.nextElementSibling, ArrowUp: e.target.previousElementSibling,
+    Home: $('rail').firstElementChild, End: $('rail').lastElementChild }[e.key];
+  if (el) { select(el.dataset.key); el.focus(); }
+};
+
 
 function inspect(mark = null, index = selected) {
   if (!shown || !currentRow()) return;
   const row = currentRow();
   const notes = mark === null ? row.notes : row.notes.filter(n => n.mark === mark);
-  const restore = inspection?.restore || { target: document.activeElement, y: scrollY };
+  const restore = inspection?.restore || { target: document.activeElement, y: scrollY, rail: $('rail').scrollTop };
   inspection = { mark, notes, index: Math.min(index, Math.max(0, notes.length - 1)), restore };
   frozen = true;
   paint();
@@ -148,6 +238,7 @@ function leave(resume) {
   if (restore) {
     const target = restore.target?.isConnected && restore.target !== document.body ? restore.target : $('inspect');
     target.focus({ preventScroll: true });
+    $('rail').scrollTop = restore.rail;
     window.scrollTo(0, restore.y);
   }
 }
@@ -179,6 +270,12 @@ function paint() {
   if (!frozen) shown = latest;
   if (!shown) return;
   const row = currentRow();
+  key = row?.key;
+  rail();
+  text($('scope'), shown.demo ? 'Demo' : '');
+  $('omitted').hidden = !shown.omitted;
+  text($('omitted'), shown.omitted + ' additional sources omitted');
+  text($('empty'), 'No sources yet. Add a log file or wait for activity.');
   $('empty').hidden = !!row;
   $('focus').hidden = !row;
   $('freeze').disabled = !row;
@@ -187,18 +284,26 @@ function paint() {
   text($('edge'), frozen ? 'End' : 'Now');
   text($('clock'), clock(shown.at_ms));
   if (!row) return;
-  const log = row.measure.Log;
+  const [value, unit, finding, tone, description] = readout(row);
+  const mixed = shown.rows.some(r => r.measure.Calls || r.measure.Server);
+  text($('legend-unit'), mixed ? 'Input' : 'Records/s');
+  text($('legend-error'), mixed ? 'Failure' : 'Error');
+  $('recovery').hidden = $('other').hidden = !shown.rows.some(r => r.measure.Server);
   text($('name'), row.label);
-  $('name').title = row.context[0] || row.label;
-  text($('status'), row.status === 'Following' ? 'Following file' : row.status);
-  text($('record-rate'), log.rate === null ? '—' : integer(log.rate));
-  text($('unit'), 'records/s');
-  text($('finding'), plural(log.errors, 'error'));
-  $('finding').className = log.errors === '0' ? '' : 'bad';
+  $('name').title = row.measure.Log ? row.context[0] || row.label : row.label;
+  text($('status'), row.measure.Calls ? 'Tool calls' : row.measure.Server ? 'Server startup'
+    : row.status === 'Following' ? 'Following file' : row.status);
+  text($('record-rate'), value);
+  text($('unit'), unit);
+  text($('finding'), finding);
+  $('finding').className = tone;
   text($('age'), row.last_ms === null ? 'No receipt yet' : 'Last ' + last(shown, row));
-  text($('summary'), log.seconds
-    ? `${plural(log.records, 'record')} in ${log.seconds}s · Avg ${average(log.records, log.seconds)}/s`
-    : 'No completed seconds yet');
+  text($('summary'), description);
+  const link = $('diagnostics');
+  const managed = /^managed:[0-9]+$/.test(row.key);
+  link.hidden = managed && document.body.dataset.collector !== 'managed';
+  link.href = managed ? '/logs?source=' + row.key.slice(8) : row.measure.Calls ? '/activity' : row.measure.Server ? '/mcp' : '/logs';
+  text(link, row.measure.Calls ? 'Activity details' : row.measure.Server ? 'MCP diagnostics' : 'Log diagnostics');
   strip($('strip'), row);
   detail(row);
   evidence(row);

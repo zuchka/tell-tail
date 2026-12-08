@@ -11,7 +11,7 @@
   <script type="module" src="/workspace.mjs"></script>
   <script type="module" src="/monitor.mjs"></script>
 </head>
-<body>
+<body data-collector="standalone">
   <header class="top">
     <div class="brand"><img src="/logo.svg" width="30" height="30" alt="">tell-tail</div>
     <span id="scope"></span>
@@ -20,7 +20,8 @@
     <button id="freeze" disabled>Freeze</button>
   </header>
   <div id="notice" hidden><span id="connection" role="status"></span> <button id="retry">Retry</button></div>
-  <main>
+  <main id="layout">
+    <aside id="rail" hidden aria-label="Sources"></aside>
     <section id="focus" aria-label="Selected source" hidden>
       <div class="identity">
         <button id="back" hidden>← Back</button>
@@ -54,8 +55,9 @@
     </section>
     <p id="empty">Waiting for the first observation…</p>
   </main>
+  <p id="omitted" hidden></p>
   <footer>
-    <div class="legend"><span><b>▅</b> Records/s</span><span><b class="bad">!</b> Error</span><span>2s each</span></div>
+    <div class="legend"><span><b>▅</b> <span id="legend-unit">Records/s</span></span><span><b class="bad">!</b> <span id="legend-error">Error</span></span><span id="recovery" hidden><b class="good">+</b> Recovery</span><span id="other" hidden><b>o</b> Other run</span><span>2s each</span></div>
     <span class="clock">Window ends · <time id="clock">—</time></span>
   </footer>
   <nav aria-label="Monitor options">
