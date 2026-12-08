@@ -143,6 +143,7 @@ mod tests {
                 as_of,
                 since_ms: 30_000,
                 partial: true,
+                tool_status: "disabled",
             });
             assert!(serde_json::to_value(&f).unwrap().get("activity").is_none());
             let bytes = cache.publish(&f).unwrap();
@@ -151,6 +152,7 @@ mod tests {
             assert_eq!(v["epoch"], "collector");
             assert_eq!(v["activity"]["as_of"], as_of.to_string());
             assert_eq!(v["activity"]["since_ms"], 30_000);
+            assert_eq!(v["activity"]["tool_status"], "disabled");
             assert_ne!(v["sequence"], v["activity"]["as_of"]);
             f.push(Row::empty(
                 "managed:1".into(),

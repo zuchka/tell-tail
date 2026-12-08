@@ -8,7 +8,7 @@ const json = readFileSync(new URL('../tests/fixtures/monitor/browser.json', impo
 test('an empty monitor can pin activity without guessing from its publication counter', () => {
   const frame = JSON.parse(json);
   frame.rows = [];
-  const parse = as_of => parseMonitor(JSON.stringify({...frame, activity:{as_of, since_ms:1, partial:false}}));
+  const parse = as_of => parseMonitor(JSON.stringify({...frame, activity:{as_of, since_ms:1, partial:false, tool_status:'disabled'}}));
   const old = parse('18446744073709551615');
   const next = parse('0');
   next.sequence = '1000';

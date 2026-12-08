@@ -15,6 +15,7 @@ pub struct ActivityPin {
     pub as_of: u64,
     pub since_ms: i64,
     pub partial: bool,
+    pub tool_status: &'static str,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

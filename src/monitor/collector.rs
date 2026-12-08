@@ -53,6 +53,8 @@ impl Collector {
             demo: self.demo,
             items: vec![],
         };
+        #[cfg(feature = "web")]
+        let mut pin = None;
         if let Some(activity) = &self.activity {
             let s = activity
                 .lock()
@@ -66,6 +68,20 @@ impl Collector {
             batch.partial = s.has_evicted_items()
                 || snapshot.sources.projection_gaps > 0
                 || snapshot.rejected > 0;
+            #[cfg(feature = "web")]
+            {
+                let sources = &snapshot.sources;
+                pin = Some(super::frame::ActivityPin {
+                    as_of: batch.sequence,
+                    since_ms: batch.since_ms,
+                    partial: batch.partial
+                        || sources.discovery_limited
+                        || sources.rejected_files > 0
+                        || sources.open_failures > 0
+                        || sources.trace.rejected_batches > 0,
+                    tool_status: sources.trace.status,
+                });
+            }
             batch.items = s
                 .view(s.sequence)
                 .map_err(io::Error::other)?
@@ -144,12 +160,8 @@ impl Collector {
         }
         let mut frame = batch.project(at);
         #[cfg(feature = "web")]
-        if self.activity.is_some() {
-            frame.activity = Some(super::frame::ActivityPin {
-                as_of: batch.sequence,
-                since_ms: batch.since_ms,
-                partial: batch.partial,
-            });
+        {
+            frame.activity = pin;
         }
         if let Some((_, old)) = &self.cached {
             frame.rows.sort_by_key(|row| {

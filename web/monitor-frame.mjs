@@ -109,7 +109,7 @@ export function parseMonitor(json) {
   counts(f, 'sequence');
   if (f.activity !== undefined) {
     check(f.activity && time(f.activity.since_ms) && f.activity.since_ms !== null
-      && boolean(f.activity.partial), 'activity snapshot');
+      && boolean(f.activity.partial) && string(f.activity.tool_status), 'activity snapshot');
     counts(f.activity, 'as_of');
   }
   f.rows.forEach(validateRow);
