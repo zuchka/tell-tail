@@ -129,7 +129,11 @@ mod tests {
         assert_eq!(envelope["frame"]["web_schema_version"], 1);
         assert_eq!(envelope["frame"]["sequence"], "7");
         assert_eq!(envelope["frame"]["metrics"]["source"], snapshot.source);
-        assert_eq!(envelope["frame"].as_object().unwrap().len(), 3);
+        let production = WebFrame::encode(7, &snapshot).unwrap();
+        assert_eq!(
+            envelope["frame"],
+            serde_json::from_str::<Value>(production.json()).unwrap()
+        );
     }
 
     #[test]
