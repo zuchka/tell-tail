@@ -1,0 +1,7 @@
+Tell-Tail website
+
+The website, installer, documentation build tools and tests were adapted
+from ding-labs/ding at 74d0dc05110d88bbff1a2dd888a998b3e7ff717a, including
+the local installer and PATH fixes. They are distributed under the Apache
+License 2.0 in this directory. The Tell-Tail application, guides, logo and
+product captures retain their original licensing and attribution.
