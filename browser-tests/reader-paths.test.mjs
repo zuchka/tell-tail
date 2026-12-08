@@ -288,19 +288,25 @@ for (const replay of [false,true]) {
 
     reads.length = 0;
     const path = replay ? 'monitor' : 'monitor?source=999';
-    await page.goto(server.url + path);
+    // Find's minute ends at the last completed second. A startup receipt
+    // can still be in progress when the first monitor frame arrives.
+    const completed = !replay && page.waitForResponse(async r =>
+      r.url() === server.url+'api/monitor/browser' &&
+      (await r.json()).rows.some(row => row.notes.some(n => n.id === id && n.mark !== null)));
+    await Promise.all([completed, page.goto(server.url + path)]);
     const empty = page.locator(replay ? '#empty' : '#missing');
     await empty.waitFor();
     const find = page.locator('#find-open');
     await find.click();
     await page.locator('#find-category').selectOption('tools');
-    // Replay is received at startup. Its receipt can fall on either side of
-    // the frozen second boundary, regardless of the fixture's source time.
+    // Replay has no live source row. Search collector memory explicitly.
     if (replay) await page.getByLabel('Activity range').selectOption('retained');
-    const detailRead = page.waitForRequest(r => new URL(r.url()).pathname === '/api/activity/item/'+id);
     const hit = page.locator(`.find-hit[data-id="${id}"]`);
-    await hit.click();
-    const query = new URL((await detailRead).url()).searchParams;
+    const [detailRead] = await Promise.all([
+      page.waitForRequest(r => new URL(r.url()).pathname === '/api/activity/item/'+id),
+      hit.click(),
+    ]);
+    const query = new URL(detailRead.url()).searchParams;
     assert.ok(query.has('epoch') && query.has('as_of'));
     assert.equal(query.get('category'),'tools');
     assert.equal(query.has('since'),!replay);
