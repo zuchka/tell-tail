@@ -346,7 +346,15 @@ def managed(home):
             t.expect("1 failed", "mixed-example", absent=["unselected", "docs MCP"])
             t.expect("Project sources", "[x] Show Codex tools", "[x] Inspect commands", key=b"s")
             t.expect("LIVE", "1 failed", "mixed-example", key=b"\x1b")
-            t.expect("FROZEN", "Host", key=b"\x1b[B\r")
+            t.expect("FROZEN", "Host", "i Show/hide", key=b"\x1b[B\r", absent=["echo PRIVATE"])
+            assert b"echo PRIVATE" not in t.raw
+            t.expect("Private input", "echo PRIVATE", key=b"i")
+            t.expect("i Show/hide", key=b"i", absent=["echo PRIVATE"])
+            t.resize(80, 24)
+            t.expect("Recent evidence", "i Show/hide", absent=["echo PRIVATE"])
+            t.expect("echo PRIVATE", key=b"i")
+            t.expect("FROZEN", key=b"\x1b", absent=["echo PRIVATE", "Esc Back"])
+            t.expect("i Show/hide", key=b"\r", absent=["echo PRIVATE"])
             t.quit()
         assert child.poll() is None
         claude = home / "Library/Logs/Claude/mcp.log"

@@ -198,6 +198,10 @@ impl Session {
         self.prompt.is_none() && self.viewer.project && self.viewer.editing_allowed()
     }
 
+    pub fn project_collector(&mut self, port: u16) {
+        self.viewer.collector = Some(port);
+    }
+
     pub fn read_only(&mut self, value: bool) {
         self.viewer.read_only = value;
     }

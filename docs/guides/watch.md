@@ -16,6 +16,10 @@ Check the row for **Offline** or partial coverage. On a Mac, press **s**,
 focus the configured observer and press **v** to compare a delivery check
 with its last real result. A check contributes no calls.
 
+Press **Enter** on an agent to freeze the minute. Use **←/→** to move
+between calls. When a call offers a [private input](commands.md#reveal-one-input-in-the-terminal),
+press **i** to show or hide it. **Space** resumes live Watch.
+
 ## See live Codex tool results { #tracing }
 
 1. Check **Monitor tool calls and timing**. If **Now** says **On**, capture is already configured.

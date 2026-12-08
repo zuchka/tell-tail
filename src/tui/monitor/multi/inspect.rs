@@ -5,6 +5,34 @@ use super::dock::Evidence;
 use super::*;
 
 impl Viewer {
+    pub(super) fn toggle_input(&mut self) {
+        let (Some(port), Some(pin), Some(detail)) =
+            (self.collector, &self.pin, &mut self.controls.inspect)
+        else {
+            return;
+        };
+        let Some(row) = pin.rows.get(self.index) else {
+            return;
+        };
+        // Project-owned readers also have numeric IDs. Only resolve an
+        // activity row from this exact collector publication.
+        if row.revision != pin.epoch || !matches!(row.measure, Measure::Calls { .. }) {
+            return;
+        }
+        let Some(note) = row.notes.get(detail.index).filter(|n| n.offers_input()) else {
+            return;
+        };
+        detail.scroll = 0;
+        if self.preview.take().is_none() {
+            let input =
+                crate::tui::attach::private_input(port, &pin.epoch, row.generation, note.id);
+            self.preview = Some(input.map_or_else(
+                || "Private input unavailable".into(),
+                |s| format!("Private input · {s}"),
+            ));
+        }
+    }
+
     pub(super) fn detail_lines(&self, row: &Row) -> (usize, Vec<Line<'static>>) {
         let at = self.pin.as_ref().map_or(row.observed_ms, |p| p.at_ms);
         let e = self.evidence(row, at);
@@ -23,6 +51,13 @@ impl Viewer {
                 "  {}   ·   {}",
                 item.result, item.context
             )));
+        }
+        if let Some(preview) = &self.preview {
+            let mut private = vec![];
+            wrap(&mut private, preview, self.area.width.max(48), theme::TEXT);
+            private.push(Line::from(dim("  i Hide private input")));
+            private.append(&mut lines);
+            lines = private;
         }
         self.diagnostics(row, &mut lines);
         (e.items.len(), lines)
@@ -110,6 +145,9 @@ fn overview(row: &Row, at: i64, e: &Evidence, i: usize, w: usize) -> Vec<Line<'s
     let hint = match row.measure {
         Measure::Log { .. } if e.intervals => "Counts cover observed intervals only.",
         Measure::Log { .. } => "Rate uses the last completed second.",
+        Measure::Calls { .. } if row.notes.get(i).is_some_and(Note::offers_input) => {
+            crate::monitor::frame::PRIVATE_INPUT
+        }
         Measure::Calls { .. } => "Host completion and process outcome are separate.",
         Measure::Server { .. } => "Only the same execution can resolve a failure.",
         _ => "No current measurements.",

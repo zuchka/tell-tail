@@ -62,6 +62,9 @@ impl Collector {
         };
         #[cfg(feature = "web")]
         let mut pin = None;
+        // Only a scoped project frame can offer the separate, explicit
+        // input request. Never put the private bytes in a monitor frame.
+        let mut previews = std::collections::HashSet::new();
         if let Some(activity) = &self.activity {
             let s = activity
                 .lock()
@@ -102,6 +105,9 @@ impl Collector {
                         && (i.client != "synthetic_replay" || self.demo)
                 })
                 .map(|i| {
+                    if scope.is_some() && i.inspection.as_ref().is_some_and(|c| c.input.is_some()) {
+                        previews.insert(i.id);
+                    }
                     let mut item = i.clone();
                     retain_verdict(&mut item);
                     item
@@ -173,6 +179,14 @@ impl Collector {
             batch.items.retain(|i| s.allows(i));
             let mut frame = batch.project(at);
             s.retain(&mut frame);
+            for note in frame.rows.iter_mut().flat_map(|r| &mut r.notes) {
+                if previews.contains(&note.id) {
+                    note.details.insert(
+                        1.min(note.details.len()),
+                        super::frame::PRIVATE_INPUT.into(),
+                    );
+                }
+            }
             return Ok(frame);
         }
         let mut frame = batch.project(at);

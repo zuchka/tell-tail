@@ -230,3 +230,7 @@ On macOS arm64 with CLI 2.1.220, `python scripts/check_agent_clients.py claude-n
 ## 4.1b · Start the interactive Codex probe safely alongside the mock server
 
 The local Python lint configuration flagged a child setup callback in the multithreaded probe. Switched to a new process session and limited dispatch to named probes. An unknown executable name was rejected before launch. `ruff check --select PLW,I,F scripts/check_agent_clients.py` and formatting passed. With `TELL_TAIL_TEST_BINARY` pointing at the optimized build, `python scripts/check_agent_clients.py codex-tui codex claude claude-nested pi` again passed all ten checks. Failure messages omit captured client output.
+
+## 8.1d · Reveal only the selected private input in project Inspect
+
+A final walkthrough found collector-backed inputs were available only in the browser. The project terminal now requests one frozen activity item on **i** and clears it on navigation. The private input stays outside both frames. `cargo test --locked --lib -- tui::attach tui::monitor::multi` passed 21 tests, including exact revision headers and escaped terminal controls. Default Clippy, build, all twelve project PTYs, the attachment PTY and 392 local links passed. `python scripts/check_agent_install.py` exercised an actual Pi 1.5.2 command in the extracted package at 48 × 14. The command appeared only on request, disappeared on switching calls and stayed out of history. The compact and standard Codex checks use synthetic results. Next, recheck the isolated feature builds and optimized archive.

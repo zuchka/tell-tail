@@ -91,6 +91,34 @@ fn client() -> ureq::Agent {
         .into()
 }
 
+/// Fetch exactly one pinned activity item. Never retry against a newer
+/// revision or follow a redirect if the original collector disappeared.
+pub(super) fn private_input(port: u16, epoch: &str, generation: u64, id: u64) -> Option<String> {
+    if epoch.len() != 32 || !epoch.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut response = client()
+        .get(format!("http://127.0.0.1:{port}/api/activity/item/{id}?epoch={epoch}&as_of={generation}&input=1"))
+        .header("X-Tell-Tail-Inspect", "local-input")
+        .call().ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(12 * 1024)
+        .read_to_vec()
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let input = value.get("input")?.as_str()?;
+    if input.len() > 1536 {
+        return None;
+    }
+    let preview = input.escape_debug().to_string();
+    safe(&preview, 8192).then_some(preview)
+}
+
 pub fn attach(port: u16, signals: &Signals) -> io::Result<i32> {
     if !super::available() {
         return Err(io::Error::other(
@@ -186,6 +214,44 @@ mod tests {
                 io::ErrorKind::WouldBlock
             );
         }
+    }
+
+    #[test]
+    fn input_is_requested_at_exact_publication_and_escaped_for_terminal() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let epoch = "a".repeat(32);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(private_input(port, "x&input=1", 31, 7), None);
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
+            assert_eq!(
+                lines.next().unwrap(),
+                format!(
+                    "GET /api/activity/item/7?epoch={}&as_of=31&input=1 HTTP/1.1",
+                    "a".repeat(32)
+                )
+            );
+            assert!(
+                lines
+                    .take_while(|v| !v.is_empty())
+                    .any(|v| v.eq_ignore_ascii_case("X-Tell-Tail-Inspect: local-input"))
+            );
+            let body = serde_json::json!({"input":"echo\n\x1b[2J"}).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            private_input(port, &epoch, 31, 7).as_deref(),
+            Some(r"echo\n\u{1b}[2J")
+        );
+        server.join().unwrap();
     }
 
     #[test]

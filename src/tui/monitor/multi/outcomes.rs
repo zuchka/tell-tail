@@ -93,6 +93,8 @@ impl Evidence {
                 }
                 let coverage = if row.notes.iter().any(|n| field(n, "Command · ").is_some()) {
                     "Commands in Inspect"
+                } else if row.notes.iter().any(Note::offers_input) {
+                    "Private input on request"
                 } else {
                     "Result metadata only"
                 };

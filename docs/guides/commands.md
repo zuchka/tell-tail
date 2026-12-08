@@ -10,7 +10,13 @@ On a Mac, run `tell-tail .` and press **s** if Watch opens. Check **Inspect comm
 
 Inspection can expose private commands, local paths, chat names and secrets. It uses linked traces and matching local records. Saved history is optional. The built-in demo has no real chat history.
 
-For the details below, open the managed collector’s dashboard in a browser. Its default address is [127.0.0.1:61193](http://127.0.0.1:61193/). If you configured a different port, use the address from [collector status](plugin-tracing.md#persistent-macos-setup).
+## Reveal one input in the terminal
+
+In project Watch, focus the agent and press **Enter**. Use **←/→** to
+choose a call. If you see **Private input available**, press **i** to
+reveal the command or path. Press **i** again to hide it. Moving to a
+different call, going Back or resuming clears the preview. An expired
+call stays unavailable. Collection continues while you inspect.
 
 ## Inspect one agent at a time
 
@@ -25,6 +31,8 @@ previews in terminal Inspect for that project. Press **i** again to
 disable them. **Enter** saves the choice and **w** uses it once.
 
 ## Find the cause
+
+Open the managed collector’s dashboard. Its default address is [127.0.0.1:61193](http://127.0.0.1:61193/). If you configured a different port, use the address from [collector status](plugin-tracing.md#persistent-macos-setup).
 
 1. Run a tool in Codex. Select the result in Watch and check **Process** for a nonzero exit. To see private details you enabled, open **Source details → All tool calls** and search by chat title or operation.
 2. Select the row. Expand **Show shell command** or the tool input to check what ran.

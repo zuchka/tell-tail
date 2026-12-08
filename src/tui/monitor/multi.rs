@@ -35,6 +35,9 @@ pub(in crate::tui) struct Viewer {
     fatal: bool,
     pub read_only: bool,
     pub project: bool,
+    pub collector: Option<u16>,
+    // Kept outside both the live and frozen frames. Clear on navigation.
+    preview: Option<String>,
 }
 
 impl Viewer {
@@ -72,6 +75,9 @@ impl Viewer {
     }
 
     pub fn sync(&mut self, live: &Frame) {
+        if live.connection.is_some() || self.pin.as_ref().is_some_and(|p| p.epoch != live.epoch) {
+            self.preview = None;
+        }
         let index = self
             .displayed(live)
             .rows
@@ -93,6 +99,12 @@ impl Viewer {
     }
 
     pub fn key(&mut self, key: KeyCode, live: &Frame) {
+        if matches!(
+            key,
+            KeyCode::Left | KeyCode::Right | KeyCode::Esc | KeyCode::Char(' ' | '?')
+        ) {
+            self.preview = None;
+        }
         let selected = if key == KeyCode::Enter {
             // A list focuses the source and shows its newest evidence. Keep
             // an older choice for when this source fills the pane again.
@@ -111,6 +123,7 @@ impl Viewer {
                 self.pin = None;
                 self.sync(live);
             }
+            Action::Detail if key == KeyCode::Char('i') => self.toggle_input(),
             Action::Detail => {
                 let Some(row) = self.displayed(live).rows.get(self.index) else {
                     return;

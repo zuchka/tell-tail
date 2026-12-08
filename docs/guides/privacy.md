@@ -10,7 +10,7 @@ Tell-Tail is free and runs on your computer. The dashboard uses the local loopba
 | [Application logs](logs.md) | Metrics and up to 20 recent error previews in memory. Previews can contain secrets. Files added directly in live terminal Watch last for that session. A managed browser collector can save local paths separately. |
 | Demos | Generated events. A file you explicitly add to a demo is still a real local input. |
 | Desktop logs and tracing | A limited set of recent events and tool metadata in memory. Live tool tracing requires setup. |
-| [Local call inspection](commands.md) | An optional chat title and up to 1,536 bytes of a command or script in memory. The inspector reads matching requests and failure excerpts from local history when opened. |
+| [Local call inspection](commands.md) | An optional chat title and up to 1,536 bytes of a command, path or script in memory. For a collector result, press **i** in terminal Inspect to request the selected input. The inspector reads matching requests and failure excerpts from local history when opened. |
 | [Saved history](history.md) | An optional SQLite archive of outcomes, times, tool and server labels, exit codes and source references. It excludes prompts, commands, raw output and chat titles. |
 
 The default archive limits are **7 days** and **100 MiB**. On macOS it lives under `~/Library/Application Support/Tell-Tail/history`. On Linux it uses `$XDG_DATA_HOME/tell-tail/history`, normally `~/.local/share/tell-tail/history`.

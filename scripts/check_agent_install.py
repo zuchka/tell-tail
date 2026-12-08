@@ -295,7 +295,9 @@ supports_websockets = false
     with pane() as t:
         t.expect("LIVE", "demo.log")
         t.expect("1 selected", key=b"s")
-        t.expect("Remember activity", "Reload Pi", key=toggle)
+        # Select inspection on this install. It enables live capture too.
+        enable_preview = home_key + down * 2 + b" " + down * 4 + b" \r"
+        t.expect("Remember activity", "Reload Pi", "inspect commands", key=enable_preview)
         t.expect("LIVE", "Pi", "demo.log", key=b"y", timeout=25)
         assert (
             ext.exists()
@@ -303,6 +305,15 @@ supports_websockets = false
             and claude.read_bytes() == original
         )
         probe_pi(t)
+        t.expect("› Pi", "2 calls", key=down, absent=["PRIVATE_PROBE"])
+        t.resize(48, 14)
+        text = t.expect("FROZEN", "1/2", "Host", key=b"\r", absent=["PRIVATE_PROBE"])
+        if "bash" not in text:
+            t.expect("2/2", "bash", "i Show/hide", key=b"\x1b[D")
+        assert b"PRIVATE_PROBE" not in t.raw
+        t.expect("printf PRIVATE_PROBE", key=b"i")
+        t.expect("read", key=b"\x1b[C" if "bash" not in text else b"\x1b[D", absent=["PRIVATE_PROBE"])
+        t.expect("LIVE", "demo.log", key=b" ", absent=["PRIVATE_PROBE"])
         until = time.monotonic() + 10
         while True:
             with sqlite3.connect(archive.as_uri() + "?mode=ro", uri=True) as db:

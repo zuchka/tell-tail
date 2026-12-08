@@ -29,7 +29,8 @@ picker handles the local setup, including the shared login service.
 The next `tell-tail .` resumes those sources even with history off.
 Press **s** in live Watch to find new files or agents. Hiding an agent
 here leaves it available elsewhere. Use **w** to try a list once with
-your current capture settings.
+your current capture settings. Press **Enter** on an agent to inspect a
+call. When **Private input available** appears, **i** shows or hides it.
 
 ### What needs setup?
 

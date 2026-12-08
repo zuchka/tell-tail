@@ -605,7 +605,7 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
     let signals = Signals::install()?;
     let sources = editor.sources;
     let paths = files(editor.root, sources)?;
-    let session = Session::project(&paths)?;
+    let mut session = Session::project(&paths)?;
     let root = crate::project::scope::Project::at(editor.root)
         .ok_or_else(|| io::Error::other("Project moved"))?;
     let scope = crate::monitor::scope::AgentScope::selected(sources, root);
@@ -631,6 +631,9 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
         && let Some(receiver) = desktop::receiver()
         && (receiver.2 || scope.includes(Agent::Codex))
     {
+        if receiver.2 {
+            session.project_collector(receiver.0);
+        }
         return desktop::managed(receiver, root, sources, &signals, |read| {
             if let Some(settings) = save {
                 settings.save(sources)?;

@@ -277,3 +277,11 @@ carries explicit agent and project masks and an opaque local root token.
 The collector filters before computing row counts and notes. Subset requests
 bypass the shared unfiltered frame cache. Project attachments reject an
 unavailable subset instead of falling back to desktop-wide results.
+
+A scoped activity note can advertise a private input. Its value is
+excluded from the frame. Pressing **i** in terminal Inspect requests one
+activity item with the frozen epoch, watermark and item number and the
+private input header. A stale revision, missing input or changed collector
+leaves the preview unavailable. The terminal escapes control characters
+and clears the preview on navigation. Ordinary attachments make no such
+requests.

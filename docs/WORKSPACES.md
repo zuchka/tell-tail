@@ -30,8 +30,9 @@ You can also run `tell-tail ~/code/api`. Allow at least 48 columns and 14 rows.
    Restart Codex and reload Pi when prompted.
 5. Run a tool and have your application write a line. Move between rows
    with **↑/↓**. Press **Enter** on a failure to inspect it while both
-   files keep collecting. **Esc** returns to the frozen minute and
-   **Space** goes live. Quit with **q**. The next `tell-tail .` resumes
+   files keep collecting. Use **←/→** to select a call. When **Private
+   input available** appears, press **i** to reveal or hide the command.
+   **Esc** returns to the frozen minute and **Space** goes live. Quit with **q**. The next `tell-tail .` resumes
    the four sources even with history off.
 
 ![First launch with two logs, Codex and Pi selected and just Pi inspection enabled](guides/screens/agent-picker.png)
