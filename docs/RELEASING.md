@@ -4,7 +4,7 @@ Tell-Tail **0.6.0** was published on December 6, 2026 from
 `5a98b7112c5c745c0b68d639be423fadc91ee3e4`. It adds tool and server
 reliability analytics, opt-in saved history, a read-only collection doctor,
 offline investigations, workspace filters and selected Codex CLI imports.
-Start with `tell-tail ai --demo --open`. The [release notes](../CHANGELOG.md#060)
+Start with `tell-tail --demo --window 5`. The [release notes](../CHANGELOG.md#060)
 cover the command changes from 0.5.0.
 
 Install the CLI through the [shell installer](https://tell-tail.dev/install.sh),
@@ -36,11 +36,13 @@ Before advancing either pin past the README rewrite, use the builder that
 reads [the command reference](COMMANDS.md) at `/docs/usage/`. The legacy
 README extractor still serves the original 0.6.0 pin.
 
-The builder can take a complete task guide bundle from `docs/guides/` in
-the pinned checkout. Include `index.md`, the other task pages, a full
-`navigation.yml` and `screens/` together. Until that directory exists, the
-builder uses Ding’s frozen 0.6.0 task guides. A reference-only update
-does not change the hosted quickstart.
+The preview takes its task pages, navigation and screenshots from
+`docs/guides/` in the pinned checkout. Use the hosted filenames for links.
+The release pin predates that directory and uses Ding’s 0.6.0 guides.
+Run the website build and the docs build before opening a local preview.
+The preview homepage uses the same terminal and browser images as its
+guides. Both homepage installers offer the released binary. **Build this
+preview** opens the separate source install instructions.
 
 ### Publish documentation
 

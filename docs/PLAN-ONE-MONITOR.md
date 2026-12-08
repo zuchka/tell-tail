@@ -8,7 +8,7 @@ Product direction selected December 7, 2026 · Baseline 0.6.0
 
 The first user is a developer running something locally. They have a terminal pane to spare and want to know when to look closer. A single file, a pipe and an agent are each sufficient reasons to use Tell-Tail. The product earns its space on a good day by showing that work is moving. On a bad day the same screen leads to the evidence.
 
-The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. [Phase 6](#one-path-through-the-docs) simplifies the first run and repository guides. The next work covers hosted examples and [what to remove](#what-to-simplify-next).
+The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. [Phase 6](#one-path-through-the-docs) simplifies the first run and repository guides. [Phase 7](#phase-7-hosted-guides-and-homepage) applies the same model to the website. Next, simplify [source management and investigations](#what-to-simplify-next).
 
 <a id="why-the-current-design-breaks-down"></a>
 
@@ -113,7 +113,16 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 - Reconciled the file-first introduction, developer index and [capture script](../browser-tests/capture-docs.mjs) from `main` at `60ccb8c` with the new routes. The capture run produced 32 synthetic browser views, including one and four sources at 360 px. The README shows [real 48 × 14 cells](guides/screens/terminal.png) from a followed file with synthetic API traffic.
 - Ran the demo in a 48 × 14 PTY. Enter revealed the clipped timeout, Esc returned frozen and Space caught up. At 28 seconds the reader reported zero records/s. At 32 seconds the rate was positive again. Verified the short greeting, restoration on quit, signals and EOF, and file browser handoff with an isolated opener.
 - Checked both sets of README fragments, the Rust and browser suites, CLI-only compatibility and strict local MkDocs builds. The separate Ding builder work keeps all 16 existing `usage/` fragments on the 0.6.0 pin and the new reference. A temporary task bundle exercised separate navigation, screenshots and search. Deleting a linked page failed the preview build.
-- **Phase 7 remains open.** Move the hosted task pages and captures into the versioned bundle and update the homepage and guide tests together. The builder still uses the frozen 0.6.0 tasks until that bundle exists. Follow the [release procedure](RELEASING.md#hosted-documentation) to advance the correct pin.
+
+### Phase 7 hosted guides and homepage
+
+**Verified locally, December 7, 2026.** Both homepages and quickstarts lead with one file. The release homepage follows the installed 0.6.0 demo through an error burst, silence and resumed traffic. The preview shows Watch and Inspect at 48 × 14, four sources at 80 × 24 and the browser split view. The old dashboard tabs and feature catalog are gone from the homepage.
+
+The preview bundle has 16 task guides and 33 synthetic captures. Its first walkthrough follows one log from 48 × 14 through the wider terminal and browser. It adds a worker before agents and MCP. The mixed examples include a 360 px panel. The release keeps its own compatible commands and images.
+
+The website checkout uses `909dc20` for preview and `5a98b71` for 0.6.0. Both built locally. The preview install ran against a local Git mirror in a separate directory. A real file passed Watch, Inspect, Back and resume in a 48 × 14 terminal. Checks covered both copied commands, keyboard navigation, narrow screens, old bookmarks, search, full-size images and replay download. All 120 page, theme and viewport combinations passed in the full website check.
+
+Publication is separate. Make the preview commit available upstream before the website build fetches it. Follow the [release procedure](RELEASING.md#hosted-documentation) and keep the released binary and its documentation together. The [six-developer study](#layout-test) remains open.
 
 ### The first screen
 
@@ -129,7 +138,7 @@ Put one installation link and one real 48 × 14 capture beside that example. Fol
 
 In the **new monitor** walkthrough, show a live count first. The current synthetic log demo produces timeouts around 16 seconds, goes quiet around 24 seconds and resumes around 30 seconds. Select a timeout, Inspect it, let another record arrive, go Back and then Go live. Show the keys next to the matching browser action. End with one link to add a worker. A reader who only watches a file is finished.
 
-### Proposed navigation
+### Guide navigation
 
 | Reader’s question | Destination | Material to reuse |
 | --- | --- | --- |
@@ -145,7 +154,7 @@ Make **terminal** and **browser** examples within each task. Use the same source
 
 1. **Repository onboarding and references — complete locally.** Begin with one file. Follow the synthetic [first minute](DEMO.md#a-guided-first-minute), [add a worker](WORKSPACES.md#add-a-worker) and [investigate a change](OPERATIONS.md#investigate-a-change). Keep detailed parser, chart and API behavior in reference.
 2. **Versioned site builder — verified locally on a separate Ding branch.** Land the builder before moving any pins. Keep the legacy extractor and guide bundle for 0.6.0. Use the dedicated command page for newer revisions.
-3. **Hosted guides and images — next.** Keep the existing task URLs and meaningful fragments. Capture Watch at `/`. Use `/logs`, `/activity` and `/mcp` for their diagnostic steps. Check the copied command, navigation, search, keyboard access, screenshots, replay download and old bookmarks in Ding’s guide tests.
+3. **Hosted guides and images — verified locally.** Keep the task URLs and bookmarks. Capture Watch at `/`. Use `/logs`, `/activity` and `/mcp` for their diagnostic steps.
 4. **Publish in order.** Align the homepage with the file-first quickstart. Keep new controls and screenshots in preview until the matching binary ships. Verify rendered pages and the revision in `build-info.json`.
 
 Use the [six-developer check](#layout-test) for the proposed wording as well as the layout. Start without a tour. Record the first command people copy, where they get stuck and whether they can explain why a quiet worker differs from a disconnected reader. Fix the first wrong turn before adding another page.
