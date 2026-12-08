@@ -10,9 +10,11 @@ tell-tail mcp --demo --open
 
 Watch shows server events. Select a server to inspect its latest observation. In the terminal use `tell-tail mcp --demo --output tui` and press Enter on a server row. These examples use synthetic data and keep the observations in memory. Stop the foreground collector with Ctrl+C.
 
-1. In the browser, choose **MCP diagnostics** and find **demo-calendar** in **Live timeline**. The demo repeats every 16 seconds.
-2. Choose **Failure groups**. Inspect the calendar failure to see the reason, the client and the recovery status.
-3. Look for a later **ready** event from the same server run. Pause the display to inspect a specific point in the cycle.
+1. In Watch, select **demo-calendar MCP** and open a failed startup. The demo repeats every 16 seconds.
+2. In Inspect, check the client, run and reason. The calendar server needs a new sign-in. Look for a later **Ready** from the same run.
+3. **Back** keeps the snapshot frozen. Choose **Go live** to include new observations, then inspect the failure again.
+
+For the longer timeline, open **Source details → MCP diagnostics**. Choose **Failure groups** to review repeated failures together.
 
 ![MCP timeline with a calendar authentication failure and a file server starting](screens/mcp-timeline.png "The calendar server needs a new sign-in. The file server is still starting.")
 
@@ -26,9 +28,13 @@ On macOS run `tell-tail mcp --open`. For a saved Codex Desktop log directory on 
 tell-tail mcp --source codex-desktop --log-dir /path/to/logs --open
 ```
 
-Check the newest event time in **MCP diagnostics**. In an agent session, find the same link under **More**. Filter by client and server. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. Recognized copies in Claude’s aggregate and server logs count once. **Inspect** keeps both source locations.
+Select the server in Watch and check the event time in Inspect. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. If the server is missing on an agent collector, choose **More → Activity timeline → Tools & MCP → MCP diagnostics**. Filter by client and server. Recognized copies in Claude’s aggregate and server logs count once. The diagnostic reader keeps both source locations.
 
 ## Verify recovery
+
+In this [four-source example](sources.md), run A failed at 10:42:13. Run B reported ready first. Inspect excludes it and pairs the failure with run A’s Ready 18 seconds later. Under **Nearby events**, choose **All retained previews** and **Same execution** to compare observations from that run.
+
+![Server startup failure 9 matched to Ready 11 in run A with run B excluded](screens/inspect-server.png "The plus sign marks recovery. The o belongs to another run.")
 
 For a record you can reopen, use **More → Reliability and export** in an [agent session](watch.md). Group by **Passive MCP server**, apply the filters and open the recovered count.
 

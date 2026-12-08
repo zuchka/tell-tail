@@ -8,17 +8,25 @@ tell-tail ai --demo --open
 
 ## Find one run
 
-Watch opens first. Select a source to see its recent results. To follow a call across a whole execution, choose **More → Activity timeline**.
+1. In Watch, choose **Codex** and select the failed **status** result. Inspect freezes the displayed minute while collection continues.
+2. Check **Plugin**, **Execution** and **Duration**. The `demo-deploy` call failed after 194 ms. The tool supplied no separate error verdict.
+3. Under **Nearby events**, choose **Same execution** to see other calls with a matching execution ID. Choose **Failures only** to narrow the list. **Back** keeps the minute frozen. **Go live** catches up.
 
-1. Choose **Pause display**. Collection continues while you look around.
-2. Search for `demo-deploy`. Search covers every retained page. Use **More filters** to narrow the results by client, plugin, server or outcome.
-3. Open **demo-deploy · status**. Check **Execution** and **Duration**, then choose **Show calls in this execution**.
+## Compare a process exit with a log error
+
+In this [four-source example](sources.md), the host completed `run_tests` and reported success. The command exited with code **1**. Select the **!** on the strip to inspect those two seconds, then choose **All sources** to look for errors from other inputs.
+
+![A completed call with process exit 1 and a nearby HTTP 504 in a 360 pixel panel](screens/inspect-tool.png "The API received request req-608 in the same interval. Timing alone cannot tell you whether it caused the test failure.")
+
+## Search beyond the frozen previews
+
+**Source details → All tool calls** opens the live reader in another tab. To search across all types of activity, choose **More → Activity timeline** from Watch. Choose **Pause display**, search for `demo-deploy` and open **demo-deploy · status**. Search covers every retained page.
 
 ![Activity filtered to one failed deployment check](screens/search.png "One result matches demo-deploy. Reset clears the search and filters.")
 
 ![Event evidence showing a failed status check and a 194 ms duration](screens/failed-call.png "The host reported a failure. The tool supplied no separate error verdict.")
 
-**Linked evidence** connects events from the same execution. **Nearby in time** can include unrelated work. Return to Watch and choose **More → Problems** for grouped failures or **More → Tool calls** for plugin activity.
+Select **Show calls in this execution** to follow the whole run. For grouped failures, choose **Problems** in the timeline or **Failures only → Grouped problems** in Inspect.
 
 ## Watch your own desktop
 

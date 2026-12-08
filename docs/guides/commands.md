@@ -18,7 +18,7 @@ For an **existing collector**, run `tell-tail tracing upgrade --inspect-calls` i
 
 ## Find the cause
 
-1. Run a tool in Codex. From Watch, choose **More → Activity timeline** and search by chat title or operation. Labels help distinguish shell commands, edits, polls, browser actions and searches.
+1. Run a tool in Codex. Select the result in Watch and check **Process** for a nonzero exit. To see private details you enabled, open **Source details → All tool calls** and search by chat title or operation.
 2. Select the row. Expand **Show shell command** or the tool input to check what ran.
 3. Under **Chat turn**, read the matching request. Check **Tools inside this call** for nested calls and **Failures in this turn** for the process exit. Expand **Failure output**.
 

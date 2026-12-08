@@ -24,7 +24,7 @@ Check **Sources → Coverage and trace setup** on the agent collector. Passive d
 
 ## An MCP server still looks broken
 
-Choose **MCP diagnostics**. On an agent collector, look under **More**. Open **Failure groups** and check the client, server and run. Another run’s success won’t close this failure. [Look for the matching ready event](servers.md#verify-recovery).
+Select the failed server event in Watch. Check the client, server and run in Inspect. Another run’s success won’t close this failure. For repeated failures, open **Source details → MCP diagnostics → Failure groups**. [Look for the matching ready event](servers.md#verify-recovery).
 
 ## My saved link expired
 
