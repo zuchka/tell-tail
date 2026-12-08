@@ -12,8 +12,8 @@ export function initTraces({ chooseDefault, pause }) {
     const states = { disabled: 'Capture disabled', waiting_for_exporter: 'Waiting for exporter', receiving: 'Receiving tool results', quiet: 'No recent telemetry · connection unknown', stopped: 'Receiver stopped', loading_replay: 'Loading synthetic replay', replay_complete: 'Synthetic replay complete' };
     $('trace-status').textContent = states[s.status] || 'Unknown capture state';
     $('trace-coverage').textContent = s.mode === 'synthetic_replay' ? 'Synthetic fixture only. No client logs, network intake, or live plugin coverage. Imported call revisions are retained for inspection.' : s.enabled
-      ? 'Result-only capture. Railway nested and parallel calls verified. Starts, cancellation, subagents and provider-level errors are unverified. All exported tool namespaces are captured; hosted providers are discovered automatically.'
-      : 'Enable capture with --trace-port and --trace-token-file, configure the generated exporter, then restart the client. Passive logs do not contain complete tool-call traces.';
+      ? 'Coverage depends on the selected agent. A completed call can have an unknown execution outcome. Only explicit tool IDs link nested calls.'
+      : 'Select an agent in tell-tail . to review local capture. Passive logs provide separate MCP diagnostics.';
     if (!frozen) $('trace-plugin-options').replaceChildren(...(s.observed_plugins || []).map(p => { const o = el('option'); o.value = p; return o; }));
     if (!frozen) $('traces-tab-count').textContent = exact(s.snapshot.counts.distinct_calls);
     $('trace-limits').textContent = `${exact(s.snapshot.retained_calls)} retained calls · ${exact(s.snapshot.counts.evicted_calls)} evicted · ${exact(s.rejected_batches)} rejected batches · ${exact(s.rejected_records)} rejected records · ${exact(s.ignored_records)} other telemetry records. In-memory evidence; quiet does not mean the client disconnected.`;
@@ -46,8 +46,8 @@ export function initTraces({ chooseDefault, pause }) {
       $('trace-page-note').textContent = `${data.calls.length} shown · ${data.matched} matches in this page range${frozen ? ' · paused snapshot' : ''}`;
     } catch (e) { if (own === serial && e.name !== 'AbortError') $('trace-page-note').textContent = e.message; }
   }
-  async function inspect(id) {
-    const at = context(); if (!at) return; const own = ++detailSerial; detail = null;
+  async function inspect(id, pinned) {
+    const at = pinned || context(); if (!at) return; const own = ++detailSerial; detail = null;
     $('trace-detail-fields').replaceChildren(); $('trace-detail-note').textContent = 'Loading…'; $('trace-copy-status').textContent = ''; $('trace-copy').disabled = true; $('trace-detail').showModal();
     try {
       const p = new URLSearchParams({ as_of: at.asOf, epoch: at.epoch }); const r = await fetch(`/api/traces/call/${id}?${p}`);
@@ -61,7 +61,12 @@ export function initTraces({ chooseDefault, pause }) {
       if(c.inspection?.operation)fields.unshift(['Operation',c.inspection.operation]);
       if(c.inspection?.exit_code!=null)fields.unshift(['Shell exit code',c.inspection.exit_code]);
       const input=$('trace-input');input.replaceChildren();
-      if(c.inspection)input.append(turnPanel(c.id,c.source,c.tool));
+      if(c.inspection && (!c.origin || c.origin.agent === 'codex'))input.append(turnPanel(c.id,c.source,c.tool));
+      if(c.parent_id) {
+        const parent = el('button', 'Inspect parent call #' + c.parent_id);
+        parent.addEventListener('click', () => inspect(c.parent_id, at));
+        input.append(parent);
+      }
       if(c.inspection?.input_kind){p.set('input','1');input.append(inputDisclosure(c.inspection,`/api/traces/call/${id}?${p}`));}
       $('trace-detail-fields').replaceChildren(...fields.flatMap(([k,v]) => [el('dt',k),el('dd',v)])); $('trace-copy').disabled = false;
     } catch (e) { if (own === detailSerial) $('trace-detail-note').textContent = e.message; }

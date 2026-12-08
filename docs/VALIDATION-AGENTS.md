@@ -156,3 +156,7 @@ Five `cargo test --locked --lib -- history::fact history::diagnostics incident::
 ## 8.2b · Refresh the shared browser minute for tool duration evidence
 
 The fixture generator changed only tool note details. `cargo test --locked --lib browser_matches_the_terminal_minute_without_rounding_counters` passed without the update flag. All 24 isolated `node --test browser-tests/live.test.mjs browser-tests/monitor.test.mjs` checks passed, including the previously failing rolling-window assertion. Next, verify explicit parent links.
+
+## 8.2 · Expose only proven local parent numbers at the inspected revision
+
+`cargo test --locked --lib providers_isolate_native_ids` and five `node --test browser-tests/agents.test.mjs browser-tests/tool-trace.test.mjs` checks passed, including privacy, pinned parent, mobile inspection, explicit input requests, wrapper links and offline replay. A missing or expired parent stays absent. The preceding dashboard suite exercised Find, archive and incident readers. Next, verify shared lifecycle transitions.

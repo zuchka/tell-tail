@@ -442,3 +442,9 @@ session ID. A retry in a new message has its own invocation. Replayed
 messages retain their prior call identity. Overflow, disconnection or a
 truncated page can leave partial coverage. Short-lived progress may be
 coalesced. A session parent alone never proves a tool parent.
+
+An inspected result with an explicit parent tool ID can link to the
+retained parent in trace detail. The link uses a local call number at
+the selected revision. A different agent, execution, scope, conflicting
+identity or missing parent cannot supply that link. Native identifiers
+and command previews stay out of ordinary responses.

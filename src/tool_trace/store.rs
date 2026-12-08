@@ -470,6 +470,21 @@ impl Store {
         self.validate_watermark(as_of)?;
         self.at(id, as_of).cloned().ok_or("Trace call unavailable")
     }
+    /// An explicit, opted-in parent is useful only if that exact call was
+    /// retained at the requested watermark in the same execution and scope.
+    #[cfg(feature = "web")]
+    pub(crate) fn parent_at(&self, child: &Call, watermark: u64) -> Option<u64> {
+        let identity = child.parent.as_ref()?;
+        let parent = self.at(*self.by_identity.get(identity)?, watermark)?;
+        (child.id != parent.id
+            && child.execution == parent.execution
+            && child.project == parent.project
+            && child.origin.agent == parent.origin.agent
+            && child.origin.surface == parent.origin.surface
+            && !matches!(child.status, Status::Conflict)
+            && !matches!(parent.status, Status::Conflict))
+        .then_some(parent.id)
+    }
     pub fn chat_tools(&self, chat: &str) -> std::collections::HashMap<String, super::turn::Tool> {
         self.calls
             .values()
@@ -657,6 +672,11 @@ mod tests {
             o.phase = phase;
             let child = s.accept(o.clone(), 4, false).unwrap().unwrap();
             assert_eq!(child.parent, pi.invocation);
+            #[cfg(feature = "web")]
+            {
+                assert_eq!(s.parent_at(&child, child.revision), Some(pi.id));
+                assert_eq!(s.parent_at(&child, codex.revision), None);
+            }
             assert_eq!(child.status, status);
             assert_eq!(child.execution_success, None);
             assert!(!serde_json::to_string(&child).unwrap().contains("PRIVATE"));

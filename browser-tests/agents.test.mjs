@@ -28,7 +28,7 @@ test('two real files and two authenticated agents stay separate at wide and narr
   const send = async id => {
     const response = await fetch(new URL('/v1/agents/pi',endpoint), {method:'POST',
       headers:{'content-type':'application/json','x-tell-tail-probe-key':token},
-      body: JSON.stringify({version:1, session:'PRIVATE_CHAT',call:id,tool:'read',phase:'failed',duration_ms:17,command:'PRIVATE_COMMAND',cwd:dir})});
+      body: JSON.stringify({version:1, session:'PRIVATE_CHAT',call:id,parent:id==='PRIVATE_2'?'PRIVATE_1':undefined,tool:'read',phase:'failed',duration_ms:17,command:'PRIVATE_COMMAND',cwd:dir})});
     assert.equal(response.status,200);
   };
   assert.equal((await fetch(endpoint,{method:'POST',headers:{'content-type':'application/x-protobuf',
@@ -48,6 +48,12 @@ test('two real files and two authenticated agents stay separate at wide and narr
   await page.setViewportSize({width:360,height:760});
   await Promise.all([send('PRIVATE_2'), rows.last().click()]);
   await page.waitForFunction(() => document.querySelector('#rail').textContent.includes('2 failed'));
+  const pageData = await (await fetch(server.url+'api/traces/calls')).json();
+  const pi = pageData.calls.filter(c=>c.origin.agent==='pi');
+  assert.equal(pi.length,2);
+  const child = await (await fetch(server.url+'api/traces/call/'+pi[0].id+'?as_of='+pageData.as_of)).json();
+  assert.equal(child.parent_id,pi[1].id);
+  assert.doesNotMatch(JSON.stringify(child),/PRIVATE/);
   await page.locator('#notes button').first().click();
   const receipt = await page.locator('#when').innerText();
   await send('PRIVATE_3');

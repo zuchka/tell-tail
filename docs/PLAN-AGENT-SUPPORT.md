@@ -411,7 +411,7 @@ smoke result or label exactly what is still fixture-only.
   keyboard navigation, focus changes, frozen Inspect, Back, resume, setup
   cancellation and a narrow-screen click while updates arrive. Verify that
   the chat panel stays scoped to the proven chat.
-- [ ] **8.2 — Audit history and privacy across agents.** Read old archives
+- [x] **8.2 — Audit history and privacy across agents.** Read old archives
   and new records together. Verify deduplication across sessions and restarts,
   retention limits, downtime gaps, purge and disable. Preserve custom limits.
   With retention off, save no new summaries. With it on, keep raw paths,
