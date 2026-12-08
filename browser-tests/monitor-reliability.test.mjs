@@ -223,3 +223,39 @@ test('an expired download clears the preview and never substitutes the current c
   assert.equal(await page.locator('#when').innerText(),receipt);
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
+
+test('a strip investigation uses exact receipt bounds and drops late evidence when the range changes', async t => {
+  const page = await launch(t);
+  await page.locator('#strip .failure').first().click();
+  const pin = new URL(await page.locator('#record-link').getAttribute('href'), page.url()).searchParams;
+  const bounds = [];
+  await page.route('**/api/activity/reliability?*', async r => {
+    const url = new URL(r.request().url());
+    bounds.push(url.searchParams);
+    await r.continue();
+  });
+  await page.locator('#reliability > summary').click();
+  await page.getByLabel('Reliability range').selectOption('mark');
+  const count = page.locator('[data-metric=calls]');
+  await count.waitFor();
+  const q = bounds.at(-1);
+  assert.equal(q.get('as_of'),pin.get('as_of'));
+  assert.equal(q.get('anchor'),pin.get('id'));
+  assert.equal(Number(q.get('until'))-Number(q.get('since')),2000);
+  assert.equal(Number(q.get('until')) % 1000,0);
+  const started = page.waitForRequest('**/reliability/evidence?*');
+  const {promise:release,resolve:resume} = Promise.withResolvers();
+  await page.route('**/reliability/evidence?*', async r => {
+    await release;
+    await r.fulfill({status:410});
+  });
+  await count.click();
+  await started;
+  await page.getByLabel('Reliability range').selectOption('all');
+  await count.waitFor();
+  resume();
+  await page.locator('#review').getByText('Preview incident export').click();
+  await page.getByText('Save selected incident').waitFor();
+  assert.equal(await page.locator('#members').innerText(),'');
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
