@@ -210,3 +210,36 @@ test('a short clean pipe reports the session count without waiting forever for a
   assert.doesNotMatch(await page.locator('#heading').textContent(), /Waiting/);
   assert.equal(await page.locator('#edge').textContent(), 'End');
 });
+
+test('a keyboard-selected receipt survives Back and Space resumes from Inspect', async t => {
+  const { page, url } = await setup(t);
+  const one = { ...fixture, rows: fixture.rows.slice(0,1) };
+  await page.route('**/api/monitor/browser', r => r.fulfill({json:one}));
+  await page.goto(url);
+  await wait(page, '#name', 'api.log');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await wait(page, '#preview', 'req-608');
+  await page.keyboard.press('Escape');
+  await wait(page, '#notes .selected', 'req-608');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#state').textContent(), 'Live');
+  assert.equal(await page.locator('#detail').isVisible(), false);
+});
+
+test('a success in the same interval never stands in for a missing failure', async t => {
+  const { page, url } = await setup(t);
+  const tools = structuredClone(fixture.rows[2]);
+  const failure = tools.notes.shift();
+  const success = tools.notes[0];
+  tools.marks[success.mark].records = '0';
+  tools.marks[failure.mark].records = '2';
+  success.mark = failure.mark;
+  success.title = 'later success';
+  await page.route('**/api/monitor/browser', r => r.fulfill({json:{ ...fixture, rows:[tools] }}));
+  await page.goto(url);
+  await page.locator('#strip .failure').click();
+  await wait(page, '#preview', 'unavailable');
+  assert.doesNotMatch(await page.locator('#preview').textContent(), /later success/);
+});

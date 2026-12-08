@@ -199,6 +199,15 @@ function inspect(mark = null, index = selected) {
   if (!shown || !currentRow()) return;
   const row = currentRow();
   const notes = mark === null ? row.notes : row.notes.filter(n => n.mark === mark);
+  if (mark !== null && row.marks[mark].errors !== '0') {
+    // A failure and a later success can share a mark. Never open the success
+    // as the explanation for a failure whose evidence has expired.
+    const failure = notes.findIndex(n => n.failed);
+    if (failure < 0) notes.length = 0;
+    else index = failure;
+  } else if (mark === null && !inspection) {
+    selected = index;
+  }
   const restore = inspection?.restore || { target: document.activeElement, y: scrollY, rail: $('rail').scrollTop };
   inspection = { mark, notes, index: Math.min(index, Math.max(0, notes.length - 1)), restore };
   frozen = true;
@@ -345,13 +354,40 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     return step(event.key === 'ArrowRight' ? 1 : -1);
   }
-  if (event.key === 'Enter' && event.target === document.body && !inspection) return inspect();
-  if (event.key === ' ' && !event.target.closest('button, a, summary')) {
+  if (!inspection && (event.target === document.body || event.target.closest('#notes'))) {
+    if (event.key === 'Enter' && event.target === document.body) return inspect();
+    if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      if (shown.rows.length > 1) {
+        const next = shown.rows[shown.rows.indexOf(currentRow()) + delta];
+        if (next) select(next.key);
+      } else if (currentRow()?.notes.length) {
+        selected = Math.max(0, Math.min(2, currentRow().notes.length - 1, selected + delta));
+        evidence(currentRow());
+        $('notes').children[selected].focus();
+      }
+      return;
+    }
+  }
+  if (event.key === ' ' && !event.target.closest('nav, a, summary, #retry, #freeze')) {
     event.preventDefault();
     freeze();
   }
 });
 $('retry').onclick = watchMonitor(frame => {
   latest = frame;
-  if (!frozen) paint();
+  if (!frozen) {
+    const prior = currentRow();
+    if (prior && selected) {
+      const next = frame.rows.find(r => r.key === prior.key && r.revision === prior.revision);
+      const id = prior.notes[selected]?.id;
+      const index = next?.notes.slice(0, 3).findIndex(n => n.id === id) ?? -1;
+      selected = Math.max(0, index);
+      if ($('notes').contains(document.activeElement)) {
+        (index < 0 ? $('inspect') : $('notes').children[index])?.focus({ preventScroll: true });
+      }
+    }
+    paint();
+  }
 }, status);
