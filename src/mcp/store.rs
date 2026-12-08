@@ -8,7 +8,7 @@ use super::{
 };
 use serde::Serialize;
 use std::{
-    collections::{VecDeque, hash_map::RandomState},
+    collections::{HashSet, VecDeque, hash_map::RandomState},
     hash::BuildHasher,
 };
 
@@ -28,6 +28,21 @@ pub struct Issue {
     pub recovered_ms: Option<i64>,
     pub advice: &'static str,
 }
+
+impl Issue {
+    fn ready_time(&self, event: &Event) -> Option<i64> {
+        let time = event.timestamp_ms?;
+        (event.kind == Kind::Ready
+            && event.scope_known
+            && self.host == event.host
+            && self.server == event.server
+            && self.scope == event.scope
+            && matches!(self.phase, "startup" | "connection")
+            && time > self.last_ms)
+            .then_some(time)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ServerState {
     pub host: Host,
@@ -86,6 +101,8 @@ pub struct Store {
     pub retired_sources: u64,
     pub running: bool,
     pub sequence: u64,
+    // An undated failure can outlive its event in the bounded issue overview.
+    undated_issues: HashSet<u64>,
     next_id: u64,
     hash: RandomState,
 }
@@ -106,6 +123,7 @@ impl Default for Store {
             retired_sources: 0,
             running: true,
             sequence: 0,
+            undated_issues: HashSet::new(),
             next_id: 1,
             hash: RandomState::new(),
         }
@@ -272,7 +290,7 @@ impl Store {
                     && i.phase == e.kind.phase()
                     && i.reason == reason
             });
-            if let Some(i) = issue {
+            let issue = if let Some(i) = issue {
                 i.observations += 1;
                 i.first_ms = i.first_ms.min(at);
                 if at >= i.last_ms {
@@ -280,10 +298,14 @@ impl Store {
                     i.last_event_id = e.id;
                     i.historical = e.historical;
                 }
-                if i.recovered_ms.is_some_and(|r| at > r) {
-                    i.recovered_ms = None;
-                }
+                i
             } else {
+                if self.issues.len() >= MAX_ISSUES
+                    && let Some(oldest) = self.issues.pop_front()
+                {
+                    self.undated_issues.remove(&oldest.id);
+                    self.counts.evicted_issues += 1;
+                }
                 self.issues.push_back(Issue {
                     id: e.id,
                     host: e.host,
@@ -296,42 +318,32 @@ impl Store {
                     observations: 1,
                     last_event_id: e.id,
                     historical: e.historical,
-                    recovered_ms: if e.scope_known
-                        && e.timestamp_ms.is_some()
-                        && matches!(e.kind.phase(), "startup" | "connection")
-                    {
-                        self.events
-                            .iter()
-                            .filter(|r| {
-                                r.host == e.host
-                                    && r.server == e.server
-                                    && r.scope == e.scope
-                                    && r.scope_known
-                                    && r.kind == Kind::Ready
-                            })
-                            .filter_map(|r| r.timestamp_ms)
-                            .filter(|t| *t >= at)
-                            .max()
-                    } else {
-                        None
-                    },
+                    recovered_ms: None,
                     advice: reason.advice(),
                 });
-                if self.issues.len() > MAX_ISSUES {
-                    self.issues.pop_front();
-                    self.counts.evicted_issues += 1;
-                }
+                self.issues
+                    .back_mut()
+                    .expect("just inserted a failure group")
+            };
+            if e.timestamp_ms.is_none() {
+                self.undated_issues.insert(issue.id);
+                issue.recovered_ms = None;
+            } else if e.scope_known
+                && matches!(e.kind, Kind::Failed | Kind::UnexpectedClose)
+                && !self.undated_issues.contains(&issue.id)
+                && (issue.observations == 1 || issue.recovered_ms.is_some_and(|r| r <= at))
+            {
+                // A late failure can invalidate the first Ready while a later
+                // one still proves recovery. Recheck only the affected group.
+                issue.recovered_ms = self.events.iter().filter_map(|r| issue.ready_time(r)).min();
             }
         }
-        if e.kind == Kind::Ready && e.scope_known && e.timestamp_ms.is_some() {
-            for i in &mut self.issues {
-                if i.host == e.host
-                    && i.server == e.server
-                    && i.scope == e.scope
-                    && matches!(i.phase, "startup" | "connection")
-                    && i.last_ms <= at
+        if e.kind == Kind::Ready && e.scope_known {
+            for issue in &mut self.issues {
+                if let Some(time) = issue.ready_time(e)
+                    && !self.undated_issues.contains(&issue.id)
                 {
-                    i.recovered_ms = Some(at);
+                    issue.recovered_ms = Some(issue.recovered_ms.map_or(time, |old| old.min(time)));
                 }
             }
         }
@@ -457,6 +469,55 @@ mod tests {
         );
     }
     #[test]
+    fn recovery_uses_the_first_strictly_later_ready_in_either_arrival_order() {
+        let send = |s: &mut Store, second: u8, status: &str| {
+            put(
+                s,
+                1,
+                Host::CodexDesktop,
+                &format!(
+                    "2026-11-12T00:00:{second:02}Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status={status} threadId=a"
+                ),
+            );
+        };
+        for order in [["failed", "ready"], ["ready", "failed"]] {
+            let mut s = Store::default();
+            for status in order {
+                send(&mut s, 1, status);
+            }
+            assert_eq!(s.issues[0].recovered_ms, None);
+            send(&mut s, 4, "ready");
+            let later = s.events.back().unwrap().timestamp_ms;
+            send(&mut s, 2, "ready");
+            let first = s.events.back().unwrap().timestamp_ms;
+            send(&mut s, 5, "ready");
+            assert_eq!(s.issues[0].recovered_ms, first);
+            send(&mut s, 2, "failed");
+            assert_eq!(s.issues[0].recovered_ms, later);
+            send(&mut s, 5, "failed");
+            assert_eq!(s.issues[0].recovered_ms, None);
+        }
+    }
+
+    #[test]
+    fn receipt_time_cannot_order_an_undated_failure_against_ready() {
+        let mut s = Store::default();
+        put(
+            &mut s,
+            1,
+            Host::CodexDesktop,
+            "unknown warning [AppServerConnection] mcp_server_startup_status_updated server=docs status=failed threadId=a",
+        );
+        put(
+            &mut s,
+            1,
+            Host::CodexDesktop,
+            "2099-11-12T00:00:01Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status=ready threadId=a",
+        );
+        assert_eq!(s.issues[0].recovered_ms, None);
+    }
+
+    #[test]
     fn failures_group_and_recovery_cannot_cross_executions() {
         let mut s = Store::default();
         let fail = "2026-11-12T00:00:00Z warning [AppServerConnection] mcp_server_startup_status_updated server=example status=failed failureReason=reauthenticationRequired error=\"PRIVATE_TOKEN\" threadId=PRIVATE_A";
@@ -519,17 +580,23 @@ mod tests {
     fn retention_and_frames_are_bounded() {
         let mut s = Store::default();
         for n in 0..2100 {
+            let stamp = if n % 2 == 0 {
+                "unknown"
+            } else {
+                "2026-11-12T00:00:00Z"
+            };
             put(
                 &mut s,
                 1,
                 Host::CodexDesktop,
                 &format!(
-                    "2026-11-12T00:00:00Z warning [AppServerConnection] mcp_server_startup_status_updated server=example status=failed threadId={n}"
+                    "{stamp} warning [AppServerConnection] mcp_server_startup_status_updated server=example status=failed threadId={n}"
                 ),
             );
         }
         assert_eq!(s.events.len(), MAX_EVENTS);
         assert_eq!(s.issues.len(), MAX_ISSUES);
+        assert_eq!(s.undated_issues.len(), MAX_ISSUES / 2);
         assert_eq!(s.servers.len(), MAX_ISSUES);
         assert_eq!(s.counts.evicted_events, 100);
         assert!(s.snapshot().json().unwrap().len() <= 64 * 1024);

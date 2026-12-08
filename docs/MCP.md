@@ -34,10 +34,12 @@ lookups tested on the installed desktop version.
 
 ## What developers can investigate
 
-The diagnostic reader shows reported failures, their server and execution scope, a live
-timeline, source freshness, and recognition limits. Matching affirmative evidence
-can mark a group recovered; another execution's success cannot clear it. Repeated
-failures increment observation counts, not an invented count of outages.
+The diagnostic reader shows reported failures, their server and execution
+scope, a live timeline, source freshness and recognition limits. For startup
+failures and unexpected closes, recovery requires a **Ready** event from
+the same client, server and run. Look for the first Ready strictly after
+the last failure in the group. A tied timestamp or an undated failure
+leaves the order unproven. Repeated failures increase the observation count.
 
 Use client/server filters to narrow the overview. Timeline search, category, and
 time filters query up to 2,000 retained events, with 100 per page. Pause holds the
