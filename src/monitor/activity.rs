@@ -1,5 +1,7 @@
 //! Project accepted domain observations, never raw lines or invocation inputs.
 use super::frame::{Cue, Frame, MAX_NOTES, Measure, Note, Row};
+#[cfg(feature = "web")]
+use super::frame::{Investigation, RunEvidence};
 use crate::{
     activity::{
         model::{Facts, Item},
@@ -156,7 +158,7 @@ impl Batch {
                 }
                 row.notes.push(Note {
                     #[cfg(feature = "web")]
-                    investigation: Some(Box::new(super::frame::Investigation::Tool {
+                    investigation: Some(Box::new(Investigation::Tool {
                         host: status,
                         verdict,
                         first_ms: i.received_ms,
@@ -213,6 +215,8 @@ impl Batch {
         let metrics = servers(events.iter().copied());
         let index: HashMap<_, _> = events.iter().map(|i| (i.id, *i)).collect();
         let mut witnesses = HashMap::new();
+        #[cfg(feature = "web")]
+        let mut outcomes = HashMap::new();
         let mut unresolved = false;
         let mut uncertain = false;
         let mut failed_scopes = HashSet::new();
@@ -226,21 +230,42 @@ impl Batch {
             if let Some(scope) = &last.scope_ref {
                 failed_scopes.insert(scope);
             }
-            match group.recovery {
+            let _recovery = match group.recovery {
                 Recovery::Ready(id)
-                    if index[&id].occurred_ms > last.occurred_ms && last.server.is_some() =>
+                    if index[&id].occurred_ms > last.occurred_ms
+                        && last.server.is_some()
+                        && server != "unknown-server" =>
                 {
                     witnesses.insert(id, last);
+                    Recovery::Ready(id)
                 }
-                Recovery::NoReadyObserved => unresolved = true,
-                _ => uncertain = true,
+                Recovery::NoReadyObserved => {
+                    unresolved = true;
+                    Recovery::NoReadyObserved
+                }
+                _ => {
+                    uncertain = true;
+                    Recovery::Indeterminate
+                }
+            };
+            // Report the collector's group decision on both sides of a match,
+            // even if one end falls outside the bounded preview list.
+            #[cfg(feature = "web")]
+            for id in &group.failures {
+                outcomes.insert(*id, (last, _recovery));
             }
         }
         let mut count = 0;
         let mut ready = false;
         let mut recovered = false;
         for (rank, i) in events.into_iter().enumerate() {
-            let Some(Facts::Mcp { kind, phase, .. }) = i.facts else {
+            let Some(Facts::Mcp {
+                kind,
+                phase,
+                reason: _reason,
+                ..
+            }) = i.facts
+            else {
                 continue;
             };
             let failure = kind.is_failure();
@@ -285,7 +310,21 @@ impl Batch {
                 }
                 row.notes.push(Note {
                     #[cfg(feature = "web")]
-                    investigation: None,
+                    investigation: Some(Box::new(Investigation::Server {
+                        client: i.client,
+                        scope: i.scope_ref.clone(),
+                        occurred_ms: i.occurred_ms,
+                        event: kind.label(),
+                        reason: _reason.map(|r| r.label()),
+                        advice: _reason.map(|r| r.advice()),
+                        recovery: match outcomes.get(&i.id) {
+                            Some((failed, Recovery::Ready(id))) => Some(matched(failed, index[id])),
+                            Some((_, Recovery::NoReadyObserved)) => Some(RunEvidence::Unresolved),
+                            Some((_, Recovery::Indeterminate)) => Some(RunEvidence::Indeterminate),
+                            None if other => Some(RunEvidence::OtherRun),
+                            None => witness.map(|failed| matched(failed, i)),
+                        },
+                    })),
                     id: i.id,
                     mark: position(at, i.received_ms),
                     received_ms: Some(i.received_ms),
@@ -320,6 +359,16 @@ impl Batch {
             "Ready is an observation, not a probe".into(),
         ];
         row
+    }
+}
+
+#[cfg(feature = "web")]
+fn matched(failure: &Item, ready: &Item) -> RunEvidence {
+    RunEvidence::Matched {
+        failure: failure.id.to_string(),
+        failure_ms: failure.occurred_ms.unwrap(),
+        ready: ready.id.to_string(),
+        ready_ms: ready.occurred_ms.unwrap(),
     }
 }
 

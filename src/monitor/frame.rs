@@ -85,6 +85,30 @@ pub enum Investigation {
         gap: bool,
         scope: Option<String>,
     },
+    Server {
+        client: &'static str,
+        scope: Option<String>,
+        occurred_ms: Option<i64>,
+        event: &'static str,
+        reason: Option<&'static str>,
+        advice: Option<&'static str>,
+        recovery: Option<RunEvidence>,
+    },
+}
+
+#[cfg(feature = "web")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RunEvidence {
+    Matched {
+        failure: String,
+        failure_ms: i64,
+        ready: String,
+        ready_ms: i64,
+    },
+    OtherRun,
+    Unresolved,
+    Indeterminate,
 }
 
 // A complete, already classified preview can supply an HTTP summary. Never

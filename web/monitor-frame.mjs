@@ -13,12 +13,31 @@ function counts(data, ...keys) {
   for (const key of keys) counter(data[key], key);
 }
 
-function validateInvestigation(note, measure) {
+function validateInvestigation(note, row) {
   const e = note.investigation;
   if (e === undefined) return; // Older monitor frames only supplied text.
   check(e && (e.scope === null || string(e.scope)), 'execution scope');
+  if (e.kind === 'server') {
+    check(row.measure.Server && string(e.client) && time(e.occurred_ms) && string(e.event)
+      && [e.reason, e.advice].every(x => x === null || string(x)), 'server evidence');
+    const r = e.recovery;
+    if (r === null) return;
+    check(r && ['matched','unresolved','indeterminate','other_run'].includes(r.state), 'recovery');
+    if (r.state === 'matched') {
+      counts(r, 'failure', 'ready');
+      check(e.scope && r.failure !== r.ready && time(r.failure_ms) && time(r.ready_ms)
+        && r.failure_ms !== null && r.ready_ms !== null && r.ready_ms > r.failure_ms
+        && (note.failed || note.id === r.ready), 'recovery order');
+      for (const n of row.notes) {
+        if (n?.id !== r.failure && n?.id !== r.ready) continue;
+        check(n.investigation?.scope === e.scope && n.failed === (n.id === r.failure)
+          && n.investigation.occurred_ms === (n.failed ? r.failure_ms : r.ready_ms), 'recovery witness');
+      }
+    }
+    return;
+  }
   const v = e.verdict;
-  check(measure.Calls && e.kind === 'tool' && v
+  check(row.measure.Calls && e.kind === 'tool' && v
     && ['running','completed','failed','cancelled','denied','incomplete','conflict'].includes(e.host)
     && time(e.first_ms) && e.first_ms !== null && time(e.result_ms)
     && boolean(e.start_observed) && boolean(e.gap)
@@ -73,7 +92,7 @@ function validateRow(row) {
       && (note.mark === null || (uint(note.mark) && note.mark < 30
         && row.marks[note.mark][note.failed ? 'errors' : 'records'] !== '0')), 'preview');
     counts(note, 'id');
-    validateInvestigation(note, m);
+    validateInvestigation(note, row);
   }
 }
 

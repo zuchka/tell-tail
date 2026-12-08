@@ -145,6 +145,37 @@ mod tests {
     }
 
     #[test]
+    fn recovery_keeps_both_record_ids_and_requires_unambiguous_order_and_scope() {
+        let mut b = crate::monitor::fixture::batch();
+        let evidence = |b: &crate::monitor::activity::Batch| {
+            let f = b.project(b.since_ms + 60_000);
+            let v: Value = serde_json::from_slice(&encode(&f, 1).unwrap()).unwrap();
+            v["rows"][1]["notes"].clone()
+        };
+        let rows = evidence(&b);
+        let pair = &rows[2]["investigation"]["recovery"];
+        assert_eq!(pair["failure"], "9");
+        assert_eq!(pair["ready"], "11");
+        assert_eq!(pair, &rows[0]["investigation"]["recovery"]);
+        assert_eq!(rows[1]["investigation"]["recovery"]["state"], "other_run");
+        b.items[10].occurred_ms = b.items[8].occurred_ms;
+        assert_eq!(
+            evidence(&b)[2]["investigation"]["recovery"]["state"],
+            "indeterminate"
+        );
+        b.items.pop();
+        assert_eq!(
+            evidence(&b)[1]["investigation"]["recovery"]["state"],
+            "unresolved"
+        );
+        b.items[8].scope_ref = None;
+        assert_eq!(
+            evidence(&b)[1]["investigation"]["recovery"]["state"],
+            "indeterminate"
+        );
+    }
+
+    #[test]
     fn browser_matches_the_terminal_minute_without_rounding_counters() {
         let mut f = crate::monitor::fixture::four();
         // Stabilize randomly generated log session IDs for the shared fixture.
