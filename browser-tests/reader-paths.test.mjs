@@ -242,6 +242,9 @@ test('one execution · the comparison and Inspect export the same pinned records
   assert.ok(await failed.evaluate(el => el === document.activeElement));
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 
+  // Unload the live monitor before auditing offline requests. Its polling
+  // continues while frozen, even when the original server has stopped.
+  await page.goto('about:blank');
   await server.close();
   const offline = await openIncident(file);
   t.after(() => offline.close());
