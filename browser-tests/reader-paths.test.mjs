@@ -28,7 +28,7 @@ function observe(page, server) {
   const requests = [];
   page.context().on('request', r => {
     const url = new URL(r.url());
-    if (url.origin !== new URL(server.url).origin || r.method() !== 'GET') {
+    if (url.origin !== new URL(server.url).origin || r.method() !== 'GET' || url.searchParams.has('input')) {
       requests.push(r.method() + ' ' + url.href);
     } else if (url.pathname.startsWith('/api/') || r.isNavigationRequest()) {
       requests.push(url.pathname);
@@ -266,3 +266,56 @@ test('MCP only · both bookmarks and Inspect verify the same run without an Acti
   assert.ok(await selected.evaluate(el => el === document.activeElement));
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
+
+for (const replay of [false,true]) {
+  test((replay ? 'trace replay' : 'AI collector') + ' · find a failed call from an unselected monitor', async t => {
+    const args = replay ? ['--trace-replay','tests/fixtures/tool-trace/lifecycle.ndjson'] : ['--demo'];
+    const {page,server} = await launch(t, () => monitorDesktop(args), 360);
+    const reads = observe(page,server);
+    const failure = replay ? 'tool_error' : 'execution_failed';
+    await page.goto(server.url + (replay ? '' : '?view=tools'));
+    const row = page.locator(`.event-row[data-outcome="${failure}"]`);
+    await row.click();
+    const id = await row.getAttribute('data-id');
+    const detail = page.locator('#detail-content');
+    await detail.getByText('Synthetic replay',{exact:true}).waitFor();
+    const title = await page.locator('#detail-title').innerText();
+    const time = await detail.locator('dt').getByText('Source time',{exact:true}).locator('+ dd').innerText();
+    assert.match(time,/ UTC$/);
+    assert.ok(reads.includes('/api/activity/events'));
+    assert.ok(reads.every(p => ['/','/api/log-sources','/api/activity/events','/api/activity/snapshot','/api/activity/items',
+      '/api/activity/sources','/api/activity/bins','/api/activity/item/'+id].includes(p)),reads.join(', '));
+
+    reads.length = 0;
+    const path = replay ? 'monitor' : 'monitor?source=999';
+    await page.goto(server.url + path);
+    const empty = page.locator(replay ? '#empty' : '#missing');
+    await empty.waitFor();
+    const find = page.locator('#find-open');
+    await find.click();
+    await page.locator('#find-category').selectOption('tools');
+    // Replay is received at startup. Its receipt can fall on either side of
+    // the frozen second boundary, regardless of the fixture's source time.
+    if (replay) await page.getByLabel('Activity range').selectOption('retained');
+    const detailRead = page.waitForRequest(r => new URL(r.url()).pathname === '/api/activity/item/'+id);
+    const hit = page.locator(`.find-hit[data-id="${id}"]`);
+    await hit.click();
+    const query = new URL((await detailRead).url()).searchParams;
+    assert.ok(query.has('epoch') && query.has('as_of'));
+    assert.equal(query.get('category'),'tools');
+    assert.equal(query.has('since'),!replay);
+    const result = page.locator('#find-detail');
+    await result.getByRole('heading',{name:title,exact:true}).waitFor();
+    await result.getByText('Synthetic replay',{exact:true}).waitFor();
+    assert.equal(await result.locator('dt').getByText('Source time',{exact:true}).locator('+ dd').innerText(),time);
+    assert.doesNotMatch(await result.innerText(),/PRIVATE_/);
+    assert.deepEqual([...new Set(reads)], ['/monitor','/api/monitor/browser','/api/activity/items','/api/activity/item/'+id]);
+    await page.keyboard.press('Escape');
+    assert.ok(await hit.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await find.evaluate(el => el === document.activeElement));
+    assert.ok(await empty.isVisible());
+    assert.equal(page.url(),server.url + path);
+    assert.equal(await page.locator('#state').innerText(),'Frozen');
+  });
+}
