@@ -17,10 +17,9 @@ use navigation::{Navigation, Review};
 use ratatui::{
     Frame, Terminal,
     backend::CrosstermBackend,
-    layout::{Constraint, Layout},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Cell, Paragraph, Row, Sparkline, Table},
+    widgets::{Block, Paragraph},
 };
 use std::{
     cell::RefCell,
@@ -177,20 +176,6 @@ pub fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool) {
     draw_review(frame, s, frozen, help, &Review::default());
 }
 
-fn panel<'a>(title: impl Into<Line<'a>>) -> Block<'a> {
-    Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().fg(theme::TEXT).bg(theme::SURFACE))
-        .border_style(Style::default().fg(theme::BORDER))
-        .title_style(
-            Style::default()
-                .fg(theme::TEXT)
-                .add_modifier(Modifier::BOLD),
-        )
-        .title(title.into())
-}
-
 fn activity_summary(s: &Snapshot) -> String {
     let age = |value: Option<f64>| {
         value.map_or_else(|| "none observed".into(), |v| format!("{v:.1}s ago"))
@@ -226,314 +211,54 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
         monitor::draw(frame, s, frozen, help, review);
         return;
     }
-    if area.width < 60 || area.height < 18 {
-        frame.render_widget(
-            Paragraph::new(vec![
-                Line::from(vec![
-                    Span::styled(
-                        "tell-tail",
-                        Style::default()
-                            .fg(theme::BRAND)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        format!(" · {:?}", s.state),
-                        Style::default().fg(theme::state(s.state)),
-                    ),
-                ]),
-                Line::raw(format!(
-                    "{} records · {} bytes",
-                    s.totals.records, s.bytes_read
-                )),
-                Line::from(vec![
-                    Span::styled(
-                        format!("warn {}", percent(s.window.warning_ratio)),
-                        Style::default().fg(theme::WARNING),
-                    ),
-                    Span::raw(" · "),
-                    Span::styled(
-                        format!("error {}", percent(s.window.error_ratio)),
-                        Style::default().fg(theme::INCIDENT),
-                    ),
-                ]),
-                Line::styled(
-                    format!("Unknown: {}", s.totals.levels.get(Level::Unknown)),
-                    Style::default().fg(theme::INFO),
-                ),
-                Line::raw(format!("Parse failures: {}", s.totals.parse_failures)),
-                Line::raw(format!(
-                    "Severity recognized: {} (window)",
-                    percent(s.window.counts.recognized_ratio())
-                )),
-                Line::raw(activity_summary(s)),
-                Line::styled(
-                    "Resize to 48 × 14 for monitor",
-                    Style::default().fg(theme::MUTED),
-                ),
-                Line::styled("q quit · space freeze", Style::default().fg(theme::MUTED)),
-            ]),
-            area,
-        );
-        return;
-    }
-    let review_height = if area.height >= 20 {
-        area.height - 17
-    } else {
-        0
-    };
-    let regions = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(3),
-        Constraint::Min(10),
-        Constraint::Length(review_height),
-        Constraint::Length(3),
-    ])
-    .split(area);
-    let header = Line::from(vec![
-        Span::styled(
-            " ≡↶ ",
-            Style::default()
-                .fg(theme::BRAND)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            "tell-tail",
-            Style::default()
-                .fg(theme::TEXT)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("  {:?}", s.state),
-            Style::default().fg(theme::state(s.state)),
-        ),
-        Span::styled(
-            if frozen { " · DISPLAY FROZEN" } else { "" },
-            Style::default()
-                .fg(theme::MUTED)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" · {}s · ", s.window.configured_seconds),
-            Style::default().fg(theme::MUTED),
-        ),
-        Span::raw(s.source.escape_debug().to_string()),
-    ]);
-    frame.render_widget(Paragraph::new(header), regions[0]);
-    let cards = Layout::horizontal([Constraint::Percentage(25); 4]).split(regions[1]);
-    for (index, title, value, color) in [
-        (
-            0,
-            " Entries / sec ",
-            format!("{:.0}", s.window.records_per_second),
-            theme::BRAND,
-        ),
-        (
-            1,
-            " MiB / sec ",
-            format!("{:.2}", s.window.bytes_per_second / 1_048_576.0),
-            theme::TEXT,
-        ),
-        (
-            2,
-            " Warnings ",
-            percent(s.window.warning_ratio),
-            theme::WARNING,
-        ),
-        (
-            3,
-            " Errors + fatal ",
-            percent(s.window.error_ratio),
-            theme::INCIDENT,
-        ),
-    ] {
-        frame.render_widget(
-            Paragraph::new(value)
-                .style(Style::default().fg(color).add_modifier(Modifier::BOLD))
-                .block(panel(title)),
-            cards[index],
-        );
-    }
-    let overview =
-        Layout::horizontal([Constraint::Min(16), Constraint::Length(43)]).split(regions[2]);
-    let history_start = s
-        .history
-        .len()
-        .saturating_sub(usize::from(overview[0].width.saturating_sub(2)));
-    let charts = Layout::vertical([
-        Constraint::Min(4),
-        Constraint::Length(3),
-        Constraint::Length(3),
-    ])
-    .split(overview[0]);
     frame.render_widget(
-        Sparkline::default()
-            .data(&s.history[history_start..])
-            .style(Style::default().fg(theme::BRAND))
-            .block(panel(" Throughput · entries/s ")),
-        charts[0],
-    );
-    let warnings: Vec<_> = s
-        .severity_history
-        .iter()
-        .skip(history_start)
-        .map(|p| p.warn)
-        .collect();
-    let errors: Vec<_> = s
-        .severity_history
-        .iter()
-        .skip(history_start)
-        .map(|p| p.error)
-        .collect();
-    // Use the same scale for both severity plots; zero stays visually empty.
-    let severity_max = warnings
-        .iter()
-        .chain(&errors)
-        .copied()
-        .max()
-        .unwrap_or(0)
-        .max(1);
-    for (index, name, data, color) in [
-        (1, "Warn/s", &warnings, theme::WARNING),
-        (2, "Err+fatal/s", &errors, theme::INCIDENT),
-    ] {
-        let latest = data.last().map_or_else(|| "—".into(), u64::to_string);
-        frame.render_widget(
-            Sparkline::default()
-                .data(data)
-                .max(severity_max)
-                .style(Style::default().fg(color))
-                .block(panel(format!(" {name} {latest} "))),
-            charts[index],
-        );
-    }
-    let rows = Level::ALL.into_iter().map(|level| {
-        let count = s.window.counts.levels.get(level);
-        let ratio =
-            (s.window.counts.records != 0).then(|| count as f64 / s.window.counts.records as f64);
-        Row::new(vec![
-            Cell::from(level.name().to_uppercase()),
-            Cell::from(count.to_string()),
-            Cell::from(percent(ratio)),
-            Cell::from(s.totals.levels.get(level).to_string()),
-        ])
-        .style(Style::default().fg(theme::severity(level)))
-    });
-    let table = Table::new(
-        rows,
-        [
-            Constraint::Length(9),
-            Constraint::Min(8),
-            Constraint::Length(9),
-            Constraint::Min(8),
-        ],
-    )
-    .header(
-        Row::new(["Level", "Window", "Share", "Session"]).style(
-            Style::default()
-                .fg(theme::MUTED)
-                .bg(theme::SUBTLE)
-                .add_modifier(Modifier::BOLD),
-        ),
-    )
-    .block(panel(format!(
-        " Severity · {} recognized ",
-        percent(s.window.counts.recognized_ratio())
-    )));
-    frame.render_widget(table, overview[1]);
-    let entries = review.entries(s);
-    let offset = review.offset.min(entries.len().saturating_sub(1));
-    let visible = usize::from(regions[3].height.saturating_sub(2));
-    let title = format!(
-        " Recent {} · {}/{} · newest first ",
-        if review.fatal_only {
-            "fatals"
-        } else {
-            "errors + fatal"
-        },
-        (offset + visible).min(entries.len()),
-        entries.len(),
-    );
-    let mut lines: Vec<Line> = entries
-        .iter()
-        .skip(offset)
-        .take(visible)
-        .map(|entry| {
-            let prefix = format!(
-                "{:>6.1}s {:5} ",
-                entry.elapsed_seconds,
-                entry.level.name().to_uppercase()
-            );
-            let width =
-                usize::from(regions[3].width.saturating_sub(2)).saturating_sub(prefix.len());
-            let mut preview = Line::from(entry.preview.to_string());
-            let clipped = preview.width() > width || entry.truncated;
-            if clipped {
-                let mut value = String::new();
-                for ch in entry.preview.chars() {
-                    let next = format!("{value}{ch}");
-                    if Line::from(next.as_str()).width() >= width {
-                        break;
-                    }
-                    value.push(ch);
-                }
-                value.push('…');
-                preview = Line::from(value);
-            }
+        Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(prefix, Style::default().fg(theme::severity(entry.level))),
-                Span::raw(preview.to_string()),
-            ])
-        })
-        .collect();
-    if review.expired {
-        lines = vec![Line::raw("Selection expired · Home for latest")];
-    } else if entries.is_empty() {
-        lines.push(Line::styled(
-            if s.totals.records == 0 {
-                waiting_hint(s)
-            } else if review.fatal_only {
-                "No fatal records captured. f shows errors too."
-            } else {
-                "No errors or fatal records captured."
-            },
-            Style::default().fg(theme::MUTED),
-        ));
-    }
-    frame.render_widget(Paragraph::new(lines).block(panel(title)), regions[3]);
-    let backlog = s
-        .backlog_bytes
-        .map(|b| format!("{b} B"))
-        .unwrap_or_else(|| "unknown".into());
-    let footer = if help {
-        let p = s.parsing.unwrap_or_default();
-        format!(
-            "q quit · space freeze (ingestion continues) · ↑↓ review · f fatal · ? closes help\nSession recognized: text {} · JSON {} · logfmt {} · profile {} · Apple {} · syslog {}\n{}",
-            p.recognized[0],
-            p.recognized[1],
-            p.recognized[2],
-            p.recognized[3],
-            p.recognized[4],
-            p.recognized[5],
-            p.hint()
-        )
-    } else {
-        format!(
-            " {} · Session: {} records · {:.2} MiB · {:.1}s\n Parse failures: {} · oversized: {} · pending: {} B · skipped: {} B · Backlog: {}\n q quit · space freeze · ↑↓ review · f fatal · ? help",
-            activity_summary(s),
-            s.totals.records,
-            s.bytes_read as f64 / 1_048_576.0,
-            s.elapsed_seconds,
-            s.totals.parse_failures,
-            s.totals.oversized_records,
-            s.pending_bytes,
-            s.skipped_bytes,
-            backlog,
-        )
-    };
-    frame.render_widget(
-        Paragraph::new(footer).style(Style::default().fg(theme::MUTED)),
-        regions[4],
+                Span::styled(
+                    "tell-tail",
+                    Style::default()
+                        .fg(theme::BRAND)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!(" · {:?}", s.state),
+                    Style::default().fg(theme::state(s.state)),
+                ),
+            ]),
+            Line::raw(format!(
+                "{} records · {} bytes",
+                s.totals.records, s.bytes_read
+            )),
+            Line::from(vec![
+                Span::styled(
+                    format!("warn {}", percent(s.window.warning_ratio)),
+                    Style::default().fg(theme::WARNING),
+                ),
+                Span::raw(" · "),
+                Span::styled(
+                    format!("error {}", percent(s.window.error_ratio)),
+                    Style::default().fg(theme::INCIDENT),
+                ),
+            ]),
+            Line::styled(
+                format!("Unknown: {}", s.totals.levels.get(Level::Unknown)),
+                Style::default().fg(theme::INFO),
+            ),
+            Line::raw(format!("Parse failures: {}", s.totals.parse_failures)),
+            Line::raw(format!(
+                "Severity recognized: {} (window)",
+                percent(s.window.counts.recognized_ratio())
+            )),
+            Line::raw(activity_summary(s)),
+            Line::styled(
+                "Resize to 48 × 14 for monitor",
+                Style::default().fg(theme::MUTED),
+            ),
+            Line::styled("q quit · space freeze", Style::default().fg(theme::MUTED)),
+        ]),
+        area,
     );
+    monitor::no_color(frame);
 }
 
 #[cfg(test)]
