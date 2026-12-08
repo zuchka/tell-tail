@@ -133,3 +133,10 @@ in builds with the picker. The demo uses synthetic data.
 <a id="development"></a><a id="license"></a>
 
 [Build and test](docs/DEVELOPMENT.md#build-and-test) · [MIT license](LICENSE) · Created and maintained by [Matt Abrams](https://github.com/zuchka).
+
+### Coding agents in this checkout
+
+Run `tell-tail .` to select files and agent sources together. New sources
+start unchecked. **s** reopens the list. On macOS the picker can configure
+the shared Codex CLI and Desktop exporter after review. See the
+[client checks](docs/VALIDATION-AGENTS.md) for versions and limits.

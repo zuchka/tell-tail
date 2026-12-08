@@ -250,3 +250,7 @@ and reported instead of being overwritten.
 
 Press **v** on a configured agent to test local delivery. The result also
 shows whether that agent has sent a tool result since the collector started.
+
+Codex CLI and Desktop can share one exporter in the same configuration
+home. Choosing Codex keeps its all-chats scope. A custom `CODEX_HOME`
+selects the client configuration to review.

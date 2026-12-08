@@ -67,3 +67,7 @@ Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eig
 ## 3.4 · Check authenticated delivery separately from real client results
 
 `cargo test --locked --lib tool_trace::receiver` passed three tests. An authenticated probe on a real socket left the batch count, store, last receipt and result map empty. The picker reads last results separately. Next, verify real CLI exports with mock inference.
+
+## 4.1 · Exercise isolated Codex CLI exports against a loopback mock model
+
+Verified with Codex CLI 0.171.0-alpha.13.2 on macOS arm64. `python scripts/check_agent_clients.py codex` passed both configuration homes and inspection choices. One shell call, reported duration and success, no private text in the list, inspected input and exit 0 verified. `python scripts/check_attached_terminal.py` and five `cargo test --locked --lib -- service::preferences setup_config` tests passed. Interactive CLI and simultaneous Desktop delivery remain unverified. Next, verify Claude binary logs before enabling them.

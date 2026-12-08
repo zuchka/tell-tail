@@ -200,3 +200,7 @@ collector to clear private in-memory revisions. Files in project Watch
 remain session-owned. Uninstall checks the owned client files before
 removing credentials. A managed destination or modified file blocks
 automatic replacement.
+
+For a shared Codex home, restart clients using that home after exporter
+changes. Check for an actual tool result after restart. An interactive
+session using another home may have a different destination.

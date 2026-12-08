@@ -50,3 +50,7 @@ Silence proves nothing about recovery. If Tell-Tail can’t match the run or ord
 
 [Find unreliable tools →](reliability.md) [Check missing signals →](doctor.md)
 { .next }
+
+The development picker uses one Codex exporter for CLI and Desktop when
+they share a home. Passive server diagnostics are independent of tool
+results. A matching tool name alone cannot identify the originating chat.

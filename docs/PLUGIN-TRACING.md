@@ -391,3 +391,15 @@ authenticated HTTP. Each event is limited to 16 KiB and shares the existing
 connection, queue and deadline limits. A malformed event is rejected as a
 unit. The original Codex protobuf endpoints and credentials remain valid.
 Only a real accepted completion advances the agent's last-result time.
+
+### Development client checks
+
+| Client and host | Verified capture | Remaining checks |
+| --- | --- | --- |
+| Codex CLI 0.171.0-alpha.13.2 on macOS 27 arm64 | Local mock model with a real read-only shell call, binary OTLP, duration, metadata-only and inspected command, exit 0, alternate home | Interactive terminal and concurrent Desktop sessions |
+| Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service |
+
+Both clients can use the same Codex exporter. A result without surface
+evidence appears once under Codex, across all chats. A separate Desktop
+exporter is unnecessary. The [contributor probe](../scripts/check_agent_clients.py)
+uses temporary configuration and no model account.
