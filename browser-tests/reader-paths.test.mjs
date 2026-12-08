@@ -3,7 +3,7 @@ import {appendFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {chromium, monitor, monitorDesktop, openIncident} from './helpers.mjs';
+import {chromium, monitor, monitorDesktop, monitorMcp, openIncident} from './helpers.mjs';
 
 async function launch(t, start, width) {
   const dir = await mkdtemp(join(tmpdir(), 'tt-readers-'));
@@ -218,4 +218,51 @@ test('one execution · the comparison and Inspect export the same pinned records
   await page.getByRole('heading',{name:/Record .*list/}).waitFor();
   assert.ok(local.every(p => p === '/' || p === base || p === base+'/evidence'
     || /^\/api\/activity\/item\/\d+$/.test(p)),local.join(', '));
+});
+
+test('MCP only · both bookmarks and Inspect verify the same run without an Activity store', async t => {
+  const {page,server,dir} = await launch(t, async dir => {
+    await writeFile(join(dir,'desktop.log'),'');
+    return monitorMcp(['--source','codex-desktop','--log-dir',dir]);
+  },360);
+  const reads = observe(page,server);
+  const event = (sec,status,run) => `2026-12-07T10:42:0${sec}Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status=${status} threadId=PRIVATE_${run} hostId=local\n`;
+  await page.goto(server.url+'mcp?view=timeline');
+  await page.locator('#source-count').getByText('1',{exact:true}).waitFor();
+  const file = join(dir,'desktop.log');
+  await appendFile(file,event(1,'failed','A') + event(1,'ready','A') + event(2,'ready','B'));
+  await page.locator('#event-count').getByText('3',{exact:true}).waitFor();
+  await page.locator('#issues-tab').click();
+  await page.locator('#issues').getByText('Recovery not observed',{exact:true}).waitFor();
+  const failure = await page.locator('#issues button').getAttribute('data-event');
+  await page.locator('#issues button').click();
+  await page.locator('#detail-fields').getByText(/byte 0/).waitFor();
+  await page.keyboard.press('Escape');
+  await appendFile(file,event(3,'ready','A'));
+  await page.locator('#issues').getByText(/^Recovery observed/).waitFor();
+  await page.goto(server.url+'activity');
+  await page.locator('#timeline tr').nth(3).waitFor();
+  const ready = await page.locator('#timeline button').first().getAttribute('data-event');
+  await page.locator('#issues-tab').click();
+  await page.locator('#issues').getByText(/^Recovery observed/).waitFor();
+  assert.equal(await page.locator('#issues button').getAttribute('data-event'),failure);
+  assert.ok(reads.every(path => ['/mcp','/activity','/api/mcp/events','/api/mcp/history','/api/mcp/snapshot',
+    '/api/mcp/event/'+failure,'/api/traces/events','/api/traces/calls'].includes(path)),reads.join(', '));
+
+  reads.length = 0;
+  await page.locator('.tt-monitor').click();
+  // The fourth event has pushed the original failure out of the three previews.
+  const selected = page.locator('#notes button').filter({hasText:'Recovered after 2s'});
+  await selected.click();
+  const facts = await page.locator('#facts').innerText();
+  assert.ok(facts.includes('Failure #'+failure+' at') && facts.includes('Ready #'+ready+' at'),facts);
+  assert.match(facts,/Recovered after 2s/);
+  assert.match(facts,/Excluded from this recovery check/);
+  assert.doesNotMatch(facts,/PRIVATE_/);
+  assert.equal(await page.locator('#server-search').getAttribute('href'),'/mcp?view=timeline');
+  assert.equal(await page.locator('#find-open').isVisible(),false);
+  assert.deepEqual([...new Set(reads)],['/monitor','/api/monitor/browser']);
+  await page.locator('#back').click();
+  assert.ok(await selected.evaluate(el => el === document.activeElement));
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
