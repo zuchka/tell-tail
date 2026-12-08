@@ -144,3 +144,7 @@ All eleven `python scripts/check_project_terminal.py` cases passed against the d
 ## 8.1b · Show tool duration while inspecting a mixed project in the terminal
 
 Eighteen `cargo test --locked --lib -- monitor::activity tui::monitor::multi` checks passed. The mixed_agents PTY case passed first at 48 × 14 and then 80 × 24. Codex and Pi remained distinct beside two files, a frozen Pi call showed 30 ms, Back stayed frozen, Space resumed and the selected file showed the intervening error. A stopped collector left Pi historical and Codex offline after resume. Next, wide and narrow Chromium.
+
+## 8.1 · Exercise authenticated mixed-agent Watch across desktop and mobile widths
+
+`node --test browser-tests/agents.test.mjs` passed Chromium 1280 and 360 px with two real files, Codex and Pi, live updates during selection, Back, resume and private canaries. `cargo test --locked --lib -- panel_filters_full_retention providers_isolate_native_ids` passed. Default clippy passed. The separate native panel browser test requires a desktop-panel binary and will be rerun with that build during integration.

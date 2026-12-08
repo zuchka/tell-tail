@@ -404,7 +404,7 @@ smoke result or label exactly what is still fixture-only.
 
 ## Step 8 · Finish the shared experience and verify it
 
-- [ ] **8.1 — Inspect mixed sources.** Run two files and two different agents
+- [x] **8.1 — Inspect mixed sources.** Run two files and two different agents
   in one monitor. Confirm stable ordering, units, timestamps, independent
   quiet/offline states and selected evidence. Test one file and four mixed
   sources at 48 × 14, then 80 × 24, then wide browser and 360 px. Exercise
