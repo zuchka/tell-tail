@@ -26,6 +26,41 @@ async function apply(page,by) {
 }
 async function back(page) {await page.goBack();await page.locator('#results h2').waitFor();}
 
+test('restoring a comparison page discards an older decoded response and opens one stream', async t=>{
+  const server=await monitorDesktop(['--demo']);
+  t.after(()=>server.close());
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.addInitScript(()=>{
+    const json=Response.prototype.json;
+    Response.prototype.json=async function(){
+      const data=await json.call(this);
+      if(!window.release && this.url.includes('/api/activity/reliability?')){
+        await new Promise(resolve=>{window.release=resolve;});
+        data.total=99999;
+      }
+      return data;
+    };
+    window.streams=0;
+    window.EventSource=class extends EventSource {
+      constructor(...args){super(...args);window.streams++;}
+    };
+  });
+  await page.goto(server.url+'activity/reliability?range=all');
+  await page.waitForFunction(()=>window.release);
+  await page.evaluate(()=>{
+    window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+    window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+  });
+  await page.locator('#results h2').waitFor();
+  await page.evaluate(()=>window.release());
+  assert.equal(await page.locator('#results h2').count(),1);
+  assert.doesNotMatch(await page.locator('#results').textContent(),/99999/);
+  assert.equal(await page.evaluate(()=>window.streams),1);
+});
+
 test('tools and transport totals drill to the worked calls, missing verdicts and ranked witnesses',async t=>{
   const server=await monitorDesktop(['--trace-replay','tests/fixtures/tool-trace/reliability.ndjson']);
   t.after(()=>server.close());
