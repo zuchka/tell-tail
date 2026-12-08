@@ -95,7 +95,7 @@ Show the exception beside its source. A quiet source can be completely normal. A
 - Keep `tell-tail app.log` and `my-app 2>&1 | tell-tail` as the primary introduction. Keep `tell-tail app.log --output web --open` working. In source builds, `tell-tail app.log --open` is the short browser form. Both renderers use the same measurements. Consuming piped stdin does not imply forwarding raw bytes on stdout.
 - Preserve `desktop`, `ai` and `mcp` as ways to select initial inputs. Preserve existing redirected output, explicit formats, exit codes and one-shot behavior. Add explicit terminal rendering for agent inputs before changing any interactive defaults. Keep existing URLs as compatible links to the same scope and evidence.
 - A standalone launch owns its inputs. A terminal-only file monitor must work offline without a service or listening port. For a running managed collector, offer an explicit read-only attachment from the terminal. A browser or panel can already be served by that collector. Reuse the same followers and the same measurements. Closing a viewer detaches it. Stopping an owned foreground run retains its familiar lifecycle.
-- Choose **Add source** to combine inputs in that monitor. Start with the existing managed collector plus selected application files. Extend standalone sessions deliberately. Do not scan for other processes, silently merge independent monitors, persist a transient pipe, enable an exporter or broaden a chat’s scope on navigation.
+- Press **a** in live terminal Watch or choose **Sources → Add log file** in the browser. For mixed agent and file inputs, add files to the agent collector. Do not scan for other processes, silently merge independent monitors, persist a transient pipe, enable an exporter or broaden a chat’s scope on navigation.
 - No input in an interactive terminal should offer a short example, a file choice and an explicit connection to an existing collector. Redirected stdin still wins. With an empty file, show “Waiting for new lines” and the current start position. With incomplete tracing, distinguish passive diagnostics from missing tool results.
 
 ### One story for the demo and the docs
@@ -167,22 +167,26 @@ Use the [six-developer check](#layout-test) for the proposed wording as well as 
 
 - **Implemented in source.** A bare interactive launch shows examples that fit a 48 × 14 pane. Full help starts with the file, pipe and demo. Web builds also show the browser command. Redirected input still wins.
 - **Implemented in source.** With a file and automatic output, `--open` selects web output. The explicit form still works. Stdin and the log demo use `--output web --open`. Tests cover conflicting formats, one-shot scans, CLI-only builds and literal filenames like `./ai`.
-- Give the monitor one **Sources** control. Show the inputs already in this session, their state and how to add an allowed input. Put setup, access and persistence beside the affected source. The chat panel still requires an explicit desktop switch. A standalone session must explain when a separate collector is needed.
+- **Implemented in Phase 8.** [Sources](LOG-SOURCES.md) shows the current inputs and what the session saves. A path is enough to add a file. The original input belongs to the launch command. A standalone session explains when a separate collector is needed. The chat panel still requires an explicit desktop switch.
 
 ### 2. Retire the directory of dashboards
 
-The [managed AI monitor](../web/monitor.html) can show nine links in **More**. The same tool results are also reachable via **Tool details**. Move each action to the place where someone would first want it.
+**Phase 8 · Verified locally, December 7, 2026.** The [browser monitor](../web/monitor.html) puts collector setup and desktop counts in **Sources**. Standalone and MCP-only sessions have no **More** menu. MCP diagnostics has a direct link on MCP-only collectors. AI collectors keep seven investigation and history links in two groups, down from nine links and a duplicate tool shortcut.
 
-| Current destination | Proposed home |
+The [file investigation](../browser-tests/monitor.test.mjs) pinned the first error in a real file with two malformed lines. **Measurements and parsing** stayed at four records and 50% recognition while a fifth record appeared in the live charts tab. Closing that tab preserved the error, Back restored the frozen selection and Go live showed the fifth record.
+
+[Source tests](../browser-tests/monitor-sources.test.mjs) covered stdin ending during Inspect, two tabs, a missing file, paused totals, persistence, the 16-file limit and unavailable settings. [Navigation tests](../browser-tests/entry.test.mjs) covered missing readers, setup and the remaining destinations at 360 px. All 97 browser tests and the separate chat panel test passed. Rust passed 326 tests with one opt-in native lifecycle test ignored. Formatting, Clippy and both local guide builds passed. The hosted pins remain unchanged.
+
+| Destination | Current home or remaining work |
 | --- | --- |
-| Sources and trace setup, desktop counts, doctor | Sources → selected reader → coverage or setup |
-| Log charts and parsing details | Inspect a file → measurements and parsing |
+| Trace setup, desktop counts, doctor | Available in Sources beside reader state and access issues |
+| Log charts and parsing details | Inspect a file → Measurements and parsing. Live charts open separately to preserve the frozen view. |
 | Activity timeline, tool calls and Problems | Inspect the selected interval → nearby events, with an explicit filter for failures or all sources |
 | MCP diagnostics | Inspect a server → failed start, matching ready event and other runs |
 | Reliability and export | Select a count → contributing records → save this selection |
 | Saved history and unmatched imports | Time selector → saved evidence, with the scope and retention shown |
 
-Start with log charts. Prove that a user can inspect an error, check parsing and return to that frozen error. Then migrate tool calls and MCP. Keep **More** as a temporary fallback until every destination has a tested replacement, including an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+Next, run the [layout test](#layout-test) before extending the file pattern to tool calls and MCP. Keep **More** as a temporary fallback until every destination has a tested replacement, including an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
