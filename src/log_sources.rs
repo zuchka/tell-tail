@@ -144,12 +144,25 @@ pub(crate) struct MonitorInput {
     pub publication: Option<PublishedSnapshot>,
 }
 
+struct RegistryLock(File);
+
+impl Drop for RegistryLock {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the file description open until exec.
+        // Release our lock explicitly so that a new collector can start now.
+        let _ = rustix::io::retry_on_intr(|| {
+            rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock)
+        });
+    }
+}
+
 pub struct Manager {
     primary: Option<PathBuf>,
     path: Option<PathBuf>,
-    _lock: Option<File>,
     next_id: u64,
     sources: Vec<Source>,
+    // Fields drop in declaration order. Keep the lock until every reader has joined.
+    _lock: Option<RegistryLock>,
 }
 impl Manager {
     /// The launch reader is owned by the CLI, outside the editable registry.
@@ -187,7 +200,7 @@ impl Manager {
                 .map_err(|_| {
                     io::Error::other("Source registry is already in use by another collector")
                 })?;
-            lock = Some(file);
+            lock = Some(RegistryLock(file));
             match crate::platform::open_regular(path) {
                 Ok(file) => {
                     let mut bytes = vec![];
@@ -215,9 +228,9 @@ impl Manager {
         Ok(Self {
             primary: None,
             path,
-            _lock: lock,
             next_id: registry.next_id,
             sources: registry.sources.into_iter().map(Source::start).collect(),
+            _lock: lock,
         })
     }
     fn persist(&self, sources: Vec<Saved>, next_id: u64) -> io::Result<()> {
@@ -421,6 +434,24 @@ mod tests {
         m.action(id, "remove").unwrap();
         assert!(m.monitor_inputs().is_empty());
     }
+    #[test]
+    fn registry_reopens_while_an_unrelated_child_still_has_the_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sources.json");
+        let open = || Manager::open(Some(path.clone()));
+        let owner = open().unwrap();
+        // A dup shares the open file description, just like a child between
+        // fork and exec. Keep it alive without relying on scheduler timing.
+        let inherited = owner._lock.as_ref().unwrap().0.try_clone().unwrap();
+        assert!(open().is_err());
+        drop(owner);
+        let next = open().unwrap();
+        drop(inherited);
+        assert!(open().is_err());
+        drop(next);
+        assert!(open().is_ok());
+    }
+
     #[test]
     fn registry_preserves_settings_pause_and_source_identity_without_file_mutation() {
         let dir = tempfile::tempdir().unwrap();
