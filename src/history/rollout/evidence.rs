@@ -94,6 +94,7 @@ impl Evidence {
             .filter(|n| *n <= 86_400_000);
         let duration = f.duration_ms.or(elapsed);
         Domain::Tool {
+            origin: Default::default(),
             replay: false,
             tool: self.tool.clone(),
             server: self.server.clone(),

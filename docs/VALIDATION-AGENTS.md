@@ -23,3 +23,7 @@ was on another revision. No publication workflow was run for this work.
 ## 1.2 · Namespace call and parent identities by agent and surface
 
 `cargo test --locked --lib -- tool_trace::store tool_trace::correlate tool_trace::model` passed 15 fixture tests. Duplicate, missing, late, denied, cancelled, conflicting and shared native IDs covered. Next, carry provenance through projection and archive.
+
+## 1.3 · Project distinct agents through Watch, history and incident replay
+
+`cargo test --locked --lib -- monitor:: history:: incident:: activity::` passed 88 tests. `node --test browser-tests/tool-facts.test.mjs` passed both checks. Six fixture agents with one tool name kept distinct rows and incident clients. Capture adapters are still planned at this interval. Next, scope evidence by verified project.

@@ -82,18 +82,19 @@ pub fn call(call: &Call, replay: bool) -> Item {
         terminal_phase: call.terminal_phase,
     });
     item.workspace = call.workspace.clone();
+    item.origin = Some(call.origin);
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
     item.client = if replay {
         "synthetic_replay"
     } else {
-        "codex_exporter"
+        call.origin.agent.client()
     };
     item.source = "tool_telemetry";
     item.adapter = if replay {
         "normalized_fixture_v1"
     } else {
-        "codex-otlp-tool-result-v1"
+        call.origin.adapter()
     };
     item.plugin = call.plugin.clone();
     item.server = call.server.clone();

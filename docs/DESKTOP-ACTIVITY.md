@@ -590,3 +590,10 @@ invocations and explicit parent links are scoped to an agent and source
 epoch. Native IDs stay private. A missing invocation cannot prove a distinct
 call, and a missing parent cannot prove nesting. A denial has no execution
 outcome. A completed host call can still report a tool or process failure.
+
+Watch keeps the existing Codex row and groups other tool calls by agent
+before counting results. The development format reserves distinct sources
+for Claude Code, Pi, Cursor editor, Grok Build and OpenCode. See the
+[validation record](VALIDATION-AGENTS.md) for adapter availability.
+Historical Codex rollouts and normalized replay keep their own client
+filters. The Codex panel excludes other agents even in its wider view.

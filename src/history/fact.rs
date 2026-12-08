@@ -1,5 +1,6 @@
 //! The archive wire format is an allowlist. Never serialize an Activity item or an inspection.
 use super::Keys;
+use crate::tool_trace::agent::{Agent, Origin};
 #[cfg(any(feature = "web", test))]
 use crate::{
     activity::{
@@ -55,6 +56,26 @@ impl Keys {
             )
         }) {
             return None;
+        }
+        if o.origin.agent != Agent::Codex {
+            let scope = self.digest(
+                "agent-execution-v1",
+                &[
+                    o.origin.agent.client().as_bytes(),
+                    if replay { o.source.as_bytes() } else { b"live" },
+                    if replay {
+                        o.source_epoch.as_bytes()
+                    } else {
+                        b""
+                    },
+                    o.execution_id.as_bytes(),
+                ],
+            );
+            return Some(CallKey {
+                generation: self.generation.clone(),
+                call: self.digest("tool-call-v1", &[scope.as_bytes(), call.as_bytes()]),
+                scope,
+            });
         }
         if !replay {
             return Some(self.native_call_key(&o.execution_id, call));
@@ -126,6 +147,8 @@ pub(crate) struct Fact {
 pub(crate) enum Domain {
     #[serde(rename = "tool-result-v1", alias = "Tool")]
     Tool {
+        #[serde(default)]
+        origin: Origin,
         replay: bool,
         tool: String,
         server: Option<String>,
@@ -203,6 +226,7 @@ impl Fact {
             historical: c.historical,
             scope: key.map(|k| k.scope.clone()),
             domain: Domain::Tool {
+                origin: c.origin,
                 replay,
                 tool: saved_label("tool", &c.tool),
                 server: c.server.as_deref().map(|s| saved_label("server", s)),
@@ -264,6 +288,7 @@ impl Fact {
         };
         let mut i = match domain {
             Domain::Tool {
+                origin,
                 replay,
                 tool,
                 server,
@@ -285,7 +310,7 @@ impl Fact {
                 gap_ms,
             } => project::call(
                 &Call {
-                    origin: Default::default(),
+                    origin: *origin,
                     invocation: None,
                     parent: None,
                     workspace: self.workspace.clone(),
@@ -376,7 +401,11 @@ impl Fact {
         // Preserve the stored adapter revision even if the live projection advances.
         i.adapter = match self.domain {
             Domain::Tool { replay: true, .. } => "normalized_fixture_v1",
-            Domain::Tool { replay: false, .. } => "codex-otlp-tool-result-v1",
+            Domain::Tool {
+                replay: false,
+                origin,
+                ..
+            } => origin.adapter(),
             Domain::Mcp { .. } => "mcp-log-v1",
         };
         if let Some(r) = &self.rollout {

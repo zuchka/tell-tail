@@ -2,6 +2,7 @@
 use super::frame::{Cue, Frame, MAX_NOTES, Measure, Note, Row};
 #[cfg(feature = "web")]
 use super::frame::{Investigation, RunEvidence};
+use crate::tool_trace::agent::Agent;
 use crate::{
     activity::{
         model::{Facts, Item},
@@ -46,7 +47,7 @@ impl Batch {
     pub fn project(&self, at: i64) -> Frame {
         let mut f = Frame::new(self.epoch.clone(), at);
         f.demo = self.demo;
-        let mut calls = BTreeMap::new();
+        let mut agents = BTreeMap::<Agent, BTreeMap<u64, &Item>>::new();
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for i in &self.items {
             if (i.historical && !self.demo) || i.received_ms > at {
@@ -54,6 +55,9 @@ impl Batch {
             }
             match i.facts {
                 Some(Facts::Tool { call_id, .. }) => {
+                    let calls = agents
+                        .entry(i.origin.unwrap_or_default().agent)
+                        .or_default();
                     if calls
                         .get(&call_id)
                         .is_none_or(|old: &&Item| old.revision < i.revision)
@@ -71,8 +75,8 @@ impl Batch {
                 _ => (),
             }
         }
-        if !calls.is_empty() {
-            f.push(self.tools(calls.into_values().collect(), at));
+        for (agent, calls) in agents {
+            f.push(self.tools(agent, calls.into_values().collect(), at));
         }
         for ((client, adapter, server), events) in groups {
             let key = format!("mcp:{client}:{adapter}:{server}");
@@ -81,8 +85,8 @@ impl Batch {
         f
     }
 
-    fn tools(&self, mut items: Vec<&Item>, at: i64) -> Row {
-        let mut row = self.row("tools:codex".into(), "Codex".into(), at);
+    fn tools(&self, agent: Agent, mut items: Vec<&Item>, at: i64) -> Row {
+        let mut row = self.row(agent.key().into(), agent.label().into(), at);
         let receipt = |i: &&Item| i.watch_receipt(at);
         items.sort_by_key(|i| std::cmp::Reverse((receipt(i), i.id)));
         row.last_ms = items.first().map(receipt);
@@ -378,5 +382,51 @@ fn known(value: Option<bool>) -> &'static str {
         Some(true) => "yes",
         Some(false) => "no",
         None => "unknown",
+    }
+}
+
+#[cfg(test)]
+mod agent_tests {
+    use super::*;
+    use crate::tool_trace::{model::Observation, store::Store};
+
+    #[test]
+    fn same_tool_and_ids_keep_their_agent_through_watch_and_exports() {
+        let mut store = Store::default();
+        let mut items = vec![];
+        for agent in Agent::ALL {
+            let mut o = Observation::parse(br#"{"schema_version":1,"source":"x","source_epoch":"e","execution_id":"PRIVATE","call_id":"PRIVATE","tool":"read","phase":"completed"}"#).unwrap();
+            o.origin.agent = agent;
+            let c = store.accept(o, 1000, false).unwrap().unwrap();
+            let mut item = crate::activity::project::call(&c, false);
+            item.id = c.id;
+            item.revision = c.revision;
+            assert_eq!(item.client, agent.client());
+            #[cfg(feature = "web")]
+            {
+                let rows = crate::incident::record::normalize(&[&item]).unwrap();
+                assert_eq!(rows[0].item().unwrap().client, agent.client());
+                assert!(!serde_json::to_string(&rows).unwrap().contains("PRIVATE"));
+            }
+            items.push(item);
+        }
+        let frame = Batch {
+            items,
+            epoch: "fixture".into(),
+            sequence: 6,
+            since_ms: 0,
+            partial: false,
+            demo: false,
+        }
+        .project(3000);
+        assert_eq!(
+            frame
+                .rows
+                .iter()
+                .map(|r| r.key.as_str())
+                .collect::<Vec<_>>(),
+            Agent::ALL.map(Agent::key)
+        );
+        assert!(frame.rows.iter().all(|r| r.notes.len() == 1));
     }
 }

@@ -174,7 +174,7 @@ the work into smaller commits if any checklist item spans unrelated concerns.
   invocation and parent. Preserve old serialized inputs. Raw IDs stay internal.
   Test two clients reusing identical IDs, duplicate delivery, missing IDs,
   out-of-order completion, cancellation, denial, failure and unknown success.
-- [ ] **1.3 — Remove hard-coded Codex attribution.** Inspect
+- [x] **1.3 — Remove hard-coded Codex attribution.** Inspect
   [activity projection](../src/activity/project.rs),
   [monitor rows](../src/monitor/activity.rs), [scope filters](../src/monitor/scope.rs)
   and [history facts](../src/history/fact.rs). Preserve the existing Codex row

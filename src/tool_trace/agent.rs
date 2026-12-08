@@ -43,3 +43,61 @@ pub struct Origin {
     pub surface: Option<Surface>,
     pub method: Method,
 }
+
+impl Agent {
+    pub const ALL: [Self; 6] = [
+        Self::Codex,
+        Self::ClaudeCode,
+        Self::Pi,
+        Self::CursorEditor,
+        Self::CursorTerminal,
+        Self::OpenCode,
+    ];
+
+    pub fn client(self) -> &'static str {
+        match self {
+            Self::Codex => "codex_exporter",
+            Self::ClaudeCode => "claude_code",
+            Self::Pi => "pi",
+            Self::CursorEditor => "cursor_editor",
+            Self::CursorTerminal => "cursor_terminal",
+            Self::OpenCode => "opencode",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Codex => "tools:codex",
+            Self::ClaudeCode => "tools:claude_code",
+            Self::Pi => "tools:pi",
+            Self::CursorEditor => "tools:cursor_editor",
+            Self::CursorTerminal => "tools:cursor_terminal",
+            Self::OpenCode => "tools:opencode",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Codex => "Codex",
+            Self::ClaudeCode => "Claude Code",
+            Self::Pi => "Pi",
+            Self::CursorEditor => "Cursor",
+            Self::CursorTerminal => "Grok Build",
+            Self::OpenCode => "OpenCode",
+        }
+    }
+}
+
+impl Origin {
+    pub fn adapter(self) -> &'static str {
+        match self.agent {
+            Agent::Codex => "codex-otlp-tool-result-v1",
+            Agent::ClaudeCode => "claude-code-otlp-v1",
+            Agent::Pi if self.method == Method::Session => "pi-session-v1",
+            Agent::Pi => "pi-extension-v1",
+            Agent::CursorEditor => "cursor-editor-hook-v1",
+            Agent::CursorTerminal => "cursor-terminal-hook-v1",
+            Agent::OpenCode => "opencode-service-v1",
+        }
+    }
+}

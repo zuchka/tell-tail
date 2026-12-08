@@ -56,6 +56,8 @@ pub enum Facts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::tool_trace::agent::Origin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rollout: Option<crate::history::rollout::Evidence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::history::workspace::Workspace>,
@@ -139,6 +141,7 @@ impl Item {
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {
             workspace: None,
+            origin: None,
             rollout: None,
             facts: None,
             inspection: None,
