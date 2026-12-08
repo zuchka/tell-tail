@@ -127,7 +127,7 @@ pub fn run_files(
                         &nav.review,
                     );
                 }
-                session.overlay(frame, multi.is_some());
+                session.overlay(frame);
             })?
             .area;
         if current.snapshot.state.is_final() {
@@ -162,7 +162,7 @@ pub(crate) fn run_sources(
         session.prepend_files(&mut live);
         terminal.draw(|frame| {
             session.draw(frame, &live);
-            session.overlay(frame, true);
+            session.overlay(frame);
         })?;
         if let Some(key) = session.poll(&signals.requested)? {
             session.handle(key, Some(&live), !read_only);

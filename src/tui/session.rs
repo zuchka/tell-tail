@@ -57,16 +57,11 @@ impl Session {
     }
 
     pub fn draw(&mut self, frame: &mut ratatui::Frame, live: &Frame) {
-        self.viewer.sync(live);
         self.viewer.draw(frame, live);
     }
 
-    pub fn overlay(&self, frame: &mut ratatui::Frame, multi: bool) {
-        let mut area = frame.area();
-        if multi {
-            area.width = area.width.min(48);
-            area.height = area.height.min(14);
-        }
+    pub fn overlay(&self, frame: &mut ratatui::Frame) {
+        let area = frame.area();
         let text = if let Some((action, value)) = &self.prompt {
             let prefix = if *action == 'a' { "Add file" } else { "Rename" };
             let mut tail = value.as_str();

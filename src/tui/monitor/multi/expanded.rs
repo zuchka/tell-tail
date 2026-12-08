@@ -36,6 +36,7 @@ impl Viewer {
     }
 
     pub(super) fn expanded(&self, row: &Row, at: i64, lines: &mut Vec<Line<'static>>) {
+        let width = usize::from(self.area.width);
         let age = row
             .last_ms
             .filter(|t| *t <= at)
@@ -54,7 +55,7 @@ impl Viewer {
                     s => s,
                 };
                 lines.extend(reading_lines(
-                    48,
+                    width,
                     clip(&row.label, 26, false),
                     state,
                     readout(row).3,
@@ -78,12 +79,12 @@ impl Viewer {
             _ => {
                 let (activity, status, count, color) = readout(row);
                 lines.push(pair(
-                    48,
+                    width,
                     Line::from(vec!["  ".into(), bold(clip(&row.label, 26, false))]),
                     Line::styled(format!("{status}  "), color),
                 ));
                 lines.push(pair(
-                    48,
+                    width,
                     Line::from(bold(format!("  {activity}"))),
                     Line::from(dim(format!("{}  ", super::super::age(age)))),
                 ));
@@ -91,14 +92,15 @@ impl Viewer {
                 ("Recent observations".into(), " Review  ")
             }
         };
-        lines.push(rule(48));
+        lines.push(rule(width));
         let mut chart = strip(row);
         chart.push_span(dim("    2s / mark"));
         lines.push(chart);
         lines.push(Line::from(dim(
             "  −60s         −30s          now    ! error",
         )));
-        lines.push(rule(48));
+        lines.resize(usize::from(self.area.height) - 7, Line::default());
+        lines.push(rule(width));
         let notes = self.notes(row);
         if let Some(i) = self.chosen_index(row) {
             let pos = if notes.len() > 3 {
@@ -107,7 +109,7 @@ impl Viewer {
                 String::new()
             };
             lines.push(pair(
-                48,
+                width,
                 Line::from(bold(format!("  {title}"))),
                 Line::from(dim(pos)),
             ));
@@ -122,8 +124,8 @@ impl Viewer {
         } else {
             lines.push(Line::from(bold("  Selection expired · Home for latest")));
         }
-        lines.resize(12, Line::default());
-        lines.push(rule(48));
-        lines.push(self.footer(action));
+        lines.resize(usize::from(self.area.height) - 2, Line::default());
+        lines.push(rule(width));
+        lines.push(self.footer(action, width));
     }
 }

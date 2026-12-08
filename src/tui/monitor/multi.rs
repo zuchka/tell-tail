@@ -1,4 +1,4 @@
-//! Four two-line sources and a fixed two-line evidence dock.
+//! Stable source order and a fixed evidence dock, shared by local and attached sessions.
 use super::{
     bold, clip, clock, count, dim, error_count, glyph, inspect::wrap, no_color, pair, records,
     rule, theme,
@@ -22,6 +22,7 @@ const VISIBLE: usize = 4;
 pub(in crate::tui) struct Viewer {
     pub pin: Option<Frame>,
     pub focus: Option<String>,
+    area: Rect,
     index: usize,
     start: usize,
     detail: Option<usize>,
@@ -94,7 +95,9 @@ impl Viewer {
                 };
                 let notes = self.notes(row);
                 let last = notes.len().saturating_sub(1);
-                let max = self.detail_lines(row).len().saturating_sub(9);
+                let page = usize::from(self.area.height.saturating_sub(5)).max(1);
+                let max = self.detail_lines(row).len().saturating_sub(page);
+                self.offset = self.offset.min(max);
                 let i = self.detail.unwrap();
                 match key {
                     KeyCode::Left | KeyCode::Right => {
@@ -107,8 +110,8 @@ impl Viewer {
                     }
                     KeyCode::Up => self.offset = self.offset.saturating_sub(1),
                     KeyCode::Down => self.offset = (self.offset + 1).min(max),
-                    KeyCode::PageUp => self.offset = self.offset.saturating_sub(9),
-                    KeyCode::PageDown => self.offset = (self.offset + 9).min(max),
+                    KeyCode::PageUp => self.offset = self.offset.saturating_sub(page),
+                    KeyCode::PageDown => self.offset = (self.offset + page).min(max),
                     KeyCode::End => self.offset = max,
                     KeyCode::Home => self.offset = 0,
                     _ => (),
@@ -150,7 +153,7 @@ impl Viewer {
 
     fn detail_lines(&self, row: &Row) -> Vec<Line<'static>> {
         let mut lines = vec![];
-        let mut add = |s: &str, c| wrap(&mut lines, s, 48, c);
+        let mut add = |s: &str, c| wrap(&mut lines, s, self.area.width.max(48), c);
         if let Some(note) = self.notes(row).get(self.detail.unwrap_or_default()) {
             if let Some(ms) = note.received_ms {
                 add(
@@ -190,7 +193,7 @@ impl Viewer {
         lines
     }
 
-    fn header(&self, live: &Frame) -> Line<'static> {
+    fn header(&self, live: &Frame, width: usize) -> Line<'static> {
         let f = self.displayed(live);
         let notice = f.rows.get(self.index).and_then(|p| {
             self.pin.as_ref()?;
@@ -219,7 +222,7 @@ impl Viewer {
             dim(clock(f.at_ms as f64 / 1000.))
         };
         pair(
-            48,
+            width,
             Line::from(vec![
                 Span::styled(
                     "tell-tail",
@@ -241,16 +244,16 @@ impl Viewer {
     }
 
     fn watch(&self, f: &Frame, lines: &mut Vec<Line<'static>>) {
-        lines.push(Line::from(dim(
-            "  Source       Activity    Status           Last",
-        )));
-        let names: Vec<_> = f.rows.iter().map(|r| clip(&r.label, 12, false)).collect();
+        let width = usize::from(self.area.width);
+        lines.push(pair(
+            width,
+            Line::from(dim("  Source       Activity    Status")),
+            Line::from(dim("Last")),
+        ));
+        let names = names(f, 12);
         for (i, row) in f.rows.iter().enumerate().skip(self.start).take(VISIBLE) {
             let selected = i == self.index;
-            let mut name = names[i].clone();
-            if names.iter().filter(|s| **s == name).count() > 1 {
-                name = format!("{} #{}", clip(&name, 8, false), i + 1);
-            }
+            let name = names[i].clone();
             let (activity, status, volume, color) = readout(row);
             let mut line = Line::from(vec![
                 Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
@@ -264,19 +267,12 @@ impl Viewer {
             line.push_span(clip(&activity, 11, false));
             line.push_span(" ".repeat(27 - line.width()));
             line.push_span(Span::styled(clip(&status, 14, false), color));
-            let age = row.last_ms.filter(|t| *t <= f.at_ms).map_or_else(
-                || "—".into(),
-                |t| {
-                    let s = f.at_ms.saturating_sub(t) / 1000;
-                    if s >= 86400 {
-                        format!("{}d", s / 86400)
-                    } else {
-                        format!("{s}s")
-                    }
-                },
+            let mut top = pair(width, line, Line::from(dim(last(row, f.at_ms))));
+            let mut bottom = pair(
+                width,
+                strip(row),
+                Line::from(dim(clip(&volume, width - 33, false))),
             );
-            let mut top = pair(48, line, Line::from(dim(clip(&age, 6, false))));
-            let mut bottom = pair(48, strip(row), Line::from(dim(clip(&volume, 15, false))));
             if selected {
                 let style = Style::default().bg(theme::SUBTLE);
                 top = top.style(style);
@@ -284,7 +280,7 @@ impl Viewer {
             }
             lines.extend([top, bottom]);
         }
-        lines.resize(10, Line::default());
+        lines.resize(usize::from(self.area.height) - 4, Line::default());
         let tail = if f.rows.len() > VISIBLE || f.omitted > 0 {
             let position = format!(
                 " {}/{}{} ",
@@ -298,11 +294,11 @@ impl Viewer {
             );
             format!(
                 "{}{}",
-                "─".repeat(19usize.saturating_sub(position.len())),
+                "─".repeat((width - 29).saturating_sub(position.len())),
                 position
             )
         } else {
-            "─".repeat(19)
+            "─".repeat(width - 29)
         };
         lines.push(Line::from(vec![
             Span::styled("─".repeat(16), theme::BORDER),
@@ -317,12 +313,12 @@ impl Viewer {
                 Line::from(dim("  ? Help · q Quit")),
             ]);
         }
-        lines.push(self.footer(" Focus   "));
+        lines.push(self.footer(" Focus   ", width));
     }
 
-    fn footer(&self, action: &'static str) -> Line<'static> {
+    fn footer(&self, action: &'static str, width: usize) -> Line<'static> {
         pair(
-            48,
+            width,
             Line::from(vec![
                 Span::styled("↑↓", theme::BRAND),
                 dim(action),
@@ -418,15 +414,18 @@ impl Viewer {
         top
     }
 
-    pub fn draw(&self, frame: &mut ratatui::Frame, live: &Frame) {
+    pub fn draw(&mut self, frame: &mut ratatui::Frame, live: &Frame) {
         let area = frame.area();
         frame.render_widget(
             Block::default().style(Style::default().bg(theme::CANVAS).fg(theme::TEXT)),
             area,
         );
-        let area = Rect::new(area.x, area.y, area.width.min(48), area.height.min(14));
+        self.area = area;
+        self.sync(live);
+        let width = usize::from(area.width);
+        let height = usize::from(area.height);
         let f = self.displayed(live);
-        let mut lines = vec![self.header(live)];
+        let mut lines = vec![self.header(live, width)];
         if area.width < 48 || area.height < 14 {
             lines.extend([
                 Line::from(dim(format!("  {} sources", f.rows.len()))),
@@ -458,9 +457,13 @@ impl Viewer {
                 ]
                 .map(Line::from),
             );
+            let footer = lines.pop().unwrap();
+            lines.resize(height - 1, Line::default());
+            lines.push(footer);
         } else if let Some(i) = self.detail
             && let Some(row) = f.rows.get(self.index)
         {
+            let page = height - 5;
             let count = self.notes(row).len();
             let pos = if count > 0 {
                 format!("{}/{}  ", i + 1, count)
@@ -468,23 +471,27 @@ impl Viewer {
                 String::new()
             };
             lines.push(pair(
-                48,
-                Line::from(vec![bold("  Inspect  "), dim(clip(&row.label, 26, false))]),
+                width,
+                Line::from(vec![
+                    bold("  Inspect  "),
+                    dim(clip(&row.label, width - 22, false)),
+                ]),
                 Line::from(dim(pos)),
             ));
-            lines.push(rule(48));
+            lines.push(rule(width));
             let body = self.detail_lines(row);
             let len = body.len();
-            lines.extend(body.into_iter().skip(self.offset).take(9));
-            lines.resize(12, Line::default());
-            lines.push(rule(48));
+            let offset = self.offset.min(len.saturating_sub(page));
+            lines.extend(body.into_iter().skip(offset).take(page));
+            lines.resize(height - 2, Line::default());
+            lines.push(rule(width));
             lines.push(pair(
-                48,
+                width,
                 Line::styled(
                     format!(
                         "Esc Back  ← →  ↑↓ {}–{}/{}",
-                        self.offset + 1,
-                        (self.offset + 9).min(len),
+                        offset + 1,
+                        (offset + page).min(len),
                         len
                     ),
                     theme::BRAND,
@@ -494,13 +501,13 @@ impl Viewer {
         } else if let [row] = f.rows.as_slice() {
             self.expanded(row, f.at_ms, &mut lines);
             frame.buffer_mut().set_style(
-                Rect::new(area.x, area.y + 8, 48, 4),
+                Rect::new(area.x, area.bottom() - 6, area.width, 4),
                 Style::default().bg(theme::SURFACE),
             );
         } else {
             self.watch(f, &mut lines);
             frame.buffer_mut().set_style(
-                Rect::new(area.x, area.y + 11, 48, 2),
+                Rect::new(area.x, area.bottom() - 3, area.width, 2),
                 Style::default().bg(theme::SURFACE),
             );
         }
@@ -509,6 +516,37 @@ impl Viewer {
         }
         frame.render_widget(Paragraph::new(lines), area);
         no_color(frame);
+    }
+}
+
+fn names(f: &Frame, width: usize) -> Vec<String> {
+    let labels: Vec<_> = f
+        .rows
+        .iter()
+        .map(|r| clip(&r.label, width, false))
+        .collect();
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            if labels.iter().filter(|s| *s == label).count() > 1 {
+                format!("{} #{}", clip(label, width - 4, false), i + 1)
+            } else {
+                label.clone()
+            }
+        })
+        .collect()
+}
+
+fn last(row: &Row, at: i64) -> String {
+    let Some(t) = row.last_ms.filter(|t| *t <= at) else {
+        return "—".into();
+    };
+    let s = at.saturating_sub(t) / 1000;
+    if s >= 86400 {
+        clip(&format!("{}d", s / 86400), 6, false)
+    } else {
+        format!("{s}s")
     }
 }
 
