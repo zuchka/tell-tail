@@ -1,11 +1,10 @@
 import { clock, el, outcomes, scopes, sourceNames } from './activity-format.mjs';
 import { title } from './activity-feed.mjs';
-import { toolFacts } from './monitor-inspect.mjs';
+import { activityToolFields, exactTime } from './tool-facts.mjs';
 import { drawStrip } from './time-strip.mjs';
 
 const $ = id => document.getElementById('find-' + id);
 const names = {tools:'Tools', mcp:'MCP', desktop:'Desktop', connections:'Connections'};
-const exact = ms => ms == null ? 'Unknown' : new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC');
 const concise = {opened_observed:'Opened', closed_observed:'Closed', ready_observed:'Ready', start_observed:'Start'};
 const label = row => concise[row.outcome] || outcomes[row.outcome] || 'Observed';
 const tone = row => row.severity === 'error' ? 'bad' : '';
@@ -40,19 +39,16 @@ function matchStrip(marks, pin, end, row) {
 
 function evidence(item) {
   const fields = el('dl', 'inspect-fields');
-  const field = (key, value) => fields.append(el('dt', '', key), el('dd', '', value));
-  const tool = item.facts?.domain === 'tool' && item.reliability_verdict;
-  if (!tool) field('Received', exact(item.watch_ms));
-  field('Source time', exact(item.occurred_ms));
+  const field = (key, value, tone) => fields.append(el('dt', '', key), el('dd', tone, value));
+  const tool = activityToolFields(item);
+  if (!tool) field('Received', exactTime(item.watch_ms));
+  field('Source time', exactTime(item.occurred_ms));
   field('Source', sourceNames[item.source] || item.source);
   field('Scope', scopes[item.scope] || 'Unknown');
   if (item.client === 'synthetic_replay') field('Origin', 'Synthetic replay');
   else if (item.historical) field('Origin', 'Read at startup');
   if (tool) {
-    toolFacts(fields, {plugin:item.plugin, host:item.facts.status, verdict:item.reliability_verdict,
-      first_ms:item.received_ms, result_ms:item.terminal_received_ms ?? null,
-      start_observed:item.start_observed, duration_ms:item.duration_ms, duration_basis:item.duration_basis,
-      gap:item.gap_observed}, exact);
+    for (const [label, value, tone] of tool) field(label, value, tone);
   } else {
     field('Log level', item.source_level);
     if (item.attempt != null) field('Retry count', item.attempt);

@@ -109,6 +109,45 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
   assert.equal(await page.locator('#state').innerText(), 'Frozen');
 });
 
+test('Inspect, Find and the timeline agree on failed and unknown tool verdicts', async t => {
+  const {page, server} = await launch(t, 1024, true);
+  const timeline = await page.context().browser().newPage();
+  timeline.setDefaultTimeout(8000);
+  const privateReads = [];
+  for (const p of [page,timeline]) p.on('request', r => {
+    const url = new URL(r.url());
+    if (url.searchParams.has('input') || url.pathname.endsWith('/turn')) privateReads.push(url.href);
+  });
+  await timeline.goto(server.url + 'activity');
+  await page.locator('#summary').getByText(/4 results/).waitFor();
+  const fields = async target => {
+    await target.locator('dt').first().waitFor();
+    return target.locator('dt').evaluateAll(nodes => Object.fromEntries(
+      nodes.map(n => [n.textContent,n.nextElementSibling.textContent])));
+  };
+  for (const [tool, execution] of [['status','Reported failure'], ['list','Unknown']]) {
+    await page.locator('#notes button').filter({hasText:tool}).click();
+    const id = (await page.locator('#when').innerText()).match(/#(\d+)$/)[1];
+    const watch = await fields(page.locator('#facts'));
+    assert.equal(watch.Execution, execution);
+    await page.keyboard.press('/');
+    await page.locator('#find-category').selectOption('tools');
+    await page.locator(`.find-hit[data-id="${id}"]`).click();
+    const find = await fields(page.locator('#find-detail'));
+    await timeline.locator(`.event-row[data-id="${id}"]`).click();
+    const detail = await fields(timeline.locator('#detail-content'));
+    for (const [key, value] of Object.entries(watch)) {
+      // Inspect omits the date on the frozen minute.
+      assert.ok(find[key].endsWith(value), key);
+      assert.equal(detail[key], find[key], key);
+    }
+    await timeline.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('#back').click();
+  }
+  assert.deepEqual(privateReads, []);
+});
+
 test('widening after a narrow page change previews a result from the visible page', async t => {
   const {page} = await launch(t, 360, true);
   await page.locator('#summary').getByText(/4 results/).waitFor();
