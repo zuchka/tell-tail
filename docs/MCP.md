@@ -4,8 +4,9 @@
 In a source build, select a failed server event in Watch. Inspect shows
 the reason when known and checks for a later Ready from the same run.
 Open **Source details → MCP diagnostics** for the timeline. If a server
-is missing, use **MCP diagnostics** from Watch or **Activity
-timeline → Tools & MCP → MCP diagnostics** on an AI collector.
+is missing, use **MCP diagnostics** from Watch on an MCP collector. On an AI
+collector, choose **Find activity → Full timeline (live, new tab) → Tools & MCP
+→ MCP diagnostics**.
 Open **Sources** for desktop counts and trace setup.
 To practice without reading desktop logs, run `tell-tail mcp --demo --open`.
 
