@@ -45,7 +45,7 @@ impl Picker {
         selected.retain(|s| match s {
             Source::File(p) => resolve(root, p).is_ok(),
             Source::Desktop(_) => true,
-            Source::CodexTools => false,
+            Source::CodexTools => true,
         });
         for source in &selected {
             if !rows.contains(source) {
@@ -301,6 +301,14 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     };
     let paths = files(&root, &sources)?;
     let session = Session::project(&paths)?;
+    if sources.contains(&Source::CodexTools) {
+        return desktop::managed(&sources, |read| {
+            if save {
+                settings.save(&sources)?;
+            }
+            super::watch_sources(&signals, session, read)
+        });
+    }
     let mut desktop = desktop::Desktop::start(&sources, &signals)?;
     if save {
         settings.save(&sources)?;

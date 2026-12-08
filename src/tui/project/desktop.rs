@@ -17,11 +17,26 @@ pub(super) fn candidates() -> Vec<Source> {
         return vec![];
     };
     let found = discovery::discover(&discovery::defaults(&PathBuf::from(home)));
-    [Host::CodexDesktop, Host::ClaudeDesktop]
+    let mut sources: Vec<_> = [Host::CodexDesktop, Host::ClaudeDesktop]
         .into_iter()
         .filter(|host| found.candidates.iter().any(|c| c.host == *host))
         .map(Source::Desktop)
-        .collect()
+        .collect();
+    if port().is_some() {
+        sources.insert(0, Source::CodexTools);
+    }
+    sources
+}
+
+pub(super) fn port() -> Option<u16> {
+    #[cfg(feature = "web")]
+    {
+        crate::tool_trace::service::project_port()
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        None
+    }
 }
 
 pub(super) struct Desktop {
@@ -89,4 +104,70 @@ impl Desktop {
         }
         Ok(frame)
     }
+}
+
+pub(super) fn managed(
+    sources: &[Source],
+    watch: impl FnOnce(&dyn Fn() -> io::Result<Frame>) -> io::Result<i32>,
+) -> io::Result<i32> {
+    use crate::monitor::scope::AgentScope;
+    let port = port().ok_or_else(|| io::Error::other(
+        "Codex tools unavailable. Run tell-tail tracing status or tell-tail . --choose to change sources."))?;
+    #[cfg(feature = "web")]
+    let setup = crate::tool_trace::service::snapshot(port).ok_or_else(|| {
+        io::Error::other(
+            "Codex receiver offline. Check tell-tail tracing status or run tell-tail . --choose.",
+        )
+    })?["status"]
+        == "waiting_for_exporter";
+    #[cfg(not(feature = "web"))]
+    let setup = false;
+    let scope = AgentScope {
+        codex_mcp: sources.contains(&Source::Desktop(Host::CodexDesktop)),
+        claude_mcp: sources.contains(&Source::Desktop(Host::ClaudeDesktop)),
+    };
+    super::super::attach::with_reader(port, Some(scope), |read| {
+        watch(&|| {
+            let mut f = read()?;
+            // The project owns live file readers. Never align new file data
+            // with a stale remote clock or present stale agent rows as live.
+            if f.connection.is_some() {
+                f.rows.clear();
+                f.at_ms = now_ms();
+            }
+            if !f.rows.iter().any(|r| r.key == "tools:codex") {
+                let (status, hint) = if f.connection.is_some() {
+                    ("Offline", "Check tell-tail tracing status")
+                } else if setup {
+                    ("No results", "Restart Codex once after first setup")
+                } else {
+                    ("No results", "Waiting for a Codex tool result")
+                };
+                let mut row = Row::empty("tools:codex".into(), "Codex".into(), status, f.at_ms);
+                row.context = vec![hint.into(), "Desktop-wide · all chats".into()];
+                f.push(row);
+            }
+            for host in [Host::CodexDesktop, Host::ClaudeDesktop] {
+                let prefix = format!("mcp:{}:", host.client_id());
+                if sources.contains(&Source::Desktop(host))
+                    && !f.rows.iter().any(|r| r.key.starts_with(&prefix))
+                {
+                    let mut row = Row::empty(
+                        prefix,
+                        format!("{} MCP", host.label().trim_end_matches(" Desktop")),
+                        if f.connection.is_some() {
+                            "Offline"
+                        } else {
+                            "No events"
+                        },
+                        f.at_ms,
+                    );
+                    row.context
+                        .push("No MCP events available · all chats".into());
+                    f.push(row);
+                }
+            }
+            Ok(f)
+        })
+    })
 }

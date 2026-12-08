@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Project setup and resume in a real terminal with a disposable home."""
 from pathlib import Path
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -85,8 +86,44 @@ def desktop(home):
         t.quit()
 
 
+def managed(home):
+    from check_attached_terminal import collector, result, manage, event
+    root = home / "project"
+    root.mkdir()
+    log = root / "local.log"
+    log.touch()
+    with collector(home) as (child, port, trace):
+        app = home / "Library/Application Support/Tell-Tail"
+        app.mkdir(parents=True)
+        (app / "install.json").write_text(json.dumps({
+            "web_port": port, "trace_port": trace, "config": str(home / "config.toml")}))
+        plist = home / "Library/LaunchAgents/ing.ding.tell-tail.tracing.plist"
+        plist.parent.mkdir()
+        plist.touch()
+        manage(port, "", {"name": "unselected", "path": str(home / "api.log")})
+        with Pane(home, "project") as t:
+            t.expect("[ ] Codex tools", "all chats", "1 selected")
+            t.expect("2 selected", key=b" ")
+            t.expect("LIVE", "local.log", "Codex", key=b"\r", absent=["unselected"])
+            result(home, trace, 1, 1)
+            event(home, 21, "other", "ready")
+            append(log, "ERROR mixed-example")
+            t.expect("1 failed", "mixed-example", absent=["unselected", "docs MCP"])
+            t.expect("FROZEN", "Host", key=b"\x1b[B\r")
+            t.quit()
+        assert child.poll() is None
+        with Pane(home, "project") as t:
+            t.expect("LIVE", "local.log", "Codex", "1 failed", absent=["Project sources", "unselected", "docs MCP"])
+            child.terminate()
+            child.wait(timeout=4)
+            t.expect("Disconnected", "Offline")
+            append(log, "ERROR still-following")
+            t.expect("still-following")
+            t.quit()
+
+
 if __name__ == "__main__":
-    for check in [project, empty] + ([desktop] if sys.platform == "darwin" else []):
+    for check in [project, empty] + ([desktop, managed] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["XDG_CONFIG_HOME"] = str(Path(tmp) / ".config")
             check(Path(tmp))
