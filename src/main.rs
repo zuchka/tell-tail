@@ -234,7 +234,9 @@ fn main() {
             std::process::exit(2);
         })
     } else {
-        Args::parse()
+        let mut args = Args::parse();
+        args.resolve_file_output();
+        args
     };
     if let Err(message) = args.validate() {
         eprintln!("tell-tail: {message}");

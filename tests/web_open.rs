@@ -24,7 +24,9 @@ impl Drop for Opened {
 
 #[test]
 fn browser_handoff_is_literal_nonfatal_and_never_delays_server_shutdown() {
-    for mode in ["success", "failure", "running", "missing"] {
+    for mode in [
+        "success", "failure", "running", "missing", "file", "literal",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("arguments");
         let pid = dir.path().join("pid");
@@ -36,7 +38,7 @@ fn browser_handoff_is_literal_nonfatal_and_never_delays_server_shutdown() {
             };
             let opener = dir.path().join(program);
             let behavior = match mode {
-                "success" => "exit 0",
+                "success" | "file" | "literal" => "exit 0",
                 "failure" => "exit 7",
                 _ => "printf '%s' \"$$\" > \"$OPEN_PID\"\nexec /bin/sleep 30",
             };
@@ -47,8 +49,17 @@ fn browser_handoff_is_literal_nonfatal_and_never_delays_server_shutdown() {
             .unwrap();
             fs::set_permissions(&opener, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        let args = match mode {
+            "file" => vec!["app.log", "--open"],
+            "literal" => vec!["./ai", "--open", "--output", "auto", "--web-port", "0"],
+            _ => vec!["--output", "web", "--open"],
+        };
+        if matches!(mode, "file" | "literal") {
+            fs::write(dir.path().join(args[0]), "INFO ready\n").unwrap();
+        }
         let child = Command::new(env!("CARGO_BIN_EXE_tell-tail"))
-            .args(["--output", "web", "--open"])
+            .current_dir(dir.path())
+            .args(args)
             .env("PATH", dir.path())
             .env("OPEN_LOG", &log)
             .env("OPEN_PID", &pid)

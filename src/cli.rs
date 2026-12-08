@@ -148,7 +148,7 @@ pub struct MonitorOptions {
     #[cfg(feature = "web")]
     #[arg(long)]
     pub web_port: Option<u16>,
-    /// Open Watch in the default browser (web output).
+    /// Open Watch in the browser. With a file, this implies web output.
     #[cfg(feature = "web")]
     #[arg(long)]
     pub open: bool,
@@ -226,6 +226,15 @@ impl DesktopArgs {
 }
 
 impl Args {
+    /// A file can opt into the same browser shortcut as desktop. A pipe
+    /// still requires explicit web output so its EOF contract stays clear.
+    pub fn resolve_file_output(&mut self) {
+        #[cfg(feature = "web")]
+        if self.open && self.output == Output::Auto && self.path().is_some() {
+            self.output = Output::Web;
+        }
+    }
+
     pub fn input_format(&self) -> Format {
         if self.apple_unified {
             Format::AppleUnified
