@@ -71,7 +71,11 @@ def desktop(home):
         file.touch()
     with Pane(home, "project") as t:
         t.expect("[ ] Codex Desktop MCP", "[ ] Claude Desktop MCP", "all chats", "2 selected")
-        t.expect("3 selected", key=b" ")
+        t.expect("Codex tools · all chats · set up")
+        t.expect("Enable Codex tool results?", "login service", "y Enable now", key=b" ")
+        t.expect("2 selected", "Project sources", key=b"\x1b")
+        assert not (home / "Library/LaunchAgents").exists()
+        t.expect("3 selected", key=b"\x1b[B ")
         t.expect("LIVE", "Codex MCP", "app.log", "worker.log", "No events", key=b"\r")
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         append(claude, f"{stamp} [info] [excluded] Initializing server...")

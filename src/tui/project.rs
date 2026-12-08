@@ -31,6 +31,8 @@ struct Picker {
     partial: bool,
     prompt: Option<String>,
     message: String,
+    configured: bool,
+    confirming: bool,
 }
 
 impl Picker {
@@ -39,13 +41,13 @@ impl Picker {
         let mut rows: Vec<_> = found.files.into_iter().map(Source::File).collect();
         let mut selected =
             saved.unwrap_or_else(|| rows.iter().take(MAX_SOURCES).cloned().collect());
-        let agents = desktop::candidates();
+        let (agents, configured) = desktop::candidates();
         // Keep desktop-wide options visible even in projects with many logs.
         rows.splice(0..0, agents);
         selected.retain(|s| match s {
             Source::File(p) => resolve(root, p).is_ok(),
             Source::Desktop(_) => true,
-            Source::CodexTools => true,
+            Source::CodexTools => configured,
         });
         for source in &selected {
             if !rows.contains(source) {
@@ -59,6 +61,8 @@ impl Picker {
             partial: found.partial,
             prompt: None,
             message: String::new(),
+            configured,
+            confirming: false,
         })
     }
 
@@ -66,6 +70,10 @@ impl Picker {
         let Some(s) = self.rows.get(self.cursor) else {
             return Ok(());
         };
+        if *s == Source::CodexTools && !self.configured {
+            self.confirming = true;
+            return Ok(());
+        }
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
         } else {
@@ -139,6 +147,7 @@ impl Picker {
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
+                Source::CodexTools if !self.configured => "Codex tools · all chats · set up".into(),
                 Source::CodexTools => "Codex tools · all chats".into(),
             };
             let line = Line::from(vec![
@@ -186,6 +195,23 @@ impl Picker {
                 theme::BRAND,
             ));
         }
+        if self.confirming {
+            lines = vec![
+                Line::styled("tell-tail  /  Enable Codex tool results?", theme::BRAND),
+                Line::default(),
+                Line::from("Send result metadata from all Codex chats"),
+                Line::from("to Tell-Tail on this Mac. This changes your"),
+                Line::from("Codex exporter and starts a login service."),
+                Line::default(),
+                Line::from("Capture stays on after you quit Watch."),
+                Line::from("Restart Codex once after setup."),
+                Line::default(),
+                Line::styled("To stop, run tell-tail tracing disable", theme::MUTED),
+                Line::styled("and restart Codex.", theme::MUTED),
+                Line::default(),
+                Line::styled("y Enable now   Esc Cancel", theme::BRAND),
+            ];
+        }
         if width < 48 || height < 14 {
             lines = vec![Line::from("Resize to 48 × 14 · q Quit")];
         }
@@ -223,6 +249,22 @@ impl Picker {
                 continue;
             }
             self.message.clear();
+            if self.confirming {
+                self.confirming = false;
+                if key.code == KeyCode::Char('y') {
+                    self.message = "Enabling local capture…".into();
+                    terminal.draw(|f| self.draw(f, root))?;
+                    match desktop::enable() {
+                        Ok(()) => {
+                            self.configured = true;
+                            self.selected.push(Source::CodexTools);
+                            self.message = "Enabled. Restart Codex once for results.".into();
+                        }
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+                continue;
+            }
             if let Some(mut value) = self.prompt.take() {
                 match key.code {
                     KeyCode::Esc => continue,
@@ -288,6 +330,7 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     let saved = settings.load()?;
     let (sources, save) = if !choose
         && let Some(sources) = &saved
+        && (!sources.contains(&Source::CodexTools) || desktop::port().is_some())
         && files(&root, sources).is_ok()
     {
         (sources.clone(), false)

@@ -12,9 +12,9 @@ use crate::{
 use clap::Parser;
 use std::{io, path::PathBuf};
 
-pub(super) fn candidates() -> Vec<Source> {
+pub(super) fn candidates() -> (Vec<Source>, bool) {
     let Some(home) = std::env::var_os("HOME") else {
-        return vec![];
+        return (vec![], false);
     };
     let found = discovery::discover(&discovery::defaults(&PathBuf::from(home)));
     let mut sources: Vec<_> = [Host::CodexDesktop, Host::ClaudeDesktop]
@@ -22,10 +22,29 @@ pub(super) fn candidates() -> Vec<Source> {
         .filter(|host| found.candidates.iter().any(|c| c.host == *host))
         .map(Source::Desktop)
         .collect();
-    if port().is_some() {
+    let configured = port().is_some();
+    if configured
+        || (cfg!(all(feature = "web", target_os = "macos"))
+            && sources.contains(&Source::Desktop(Host::CodexDesktop)))
+    {
         sources.insert(0, Source::CodexTools);
     }
-    sources
+    (sources, configured)
+}
+
+/// Only invoked by the explicit confirmation in the terminal. Use the
+/// installed lifecycle command so ownership, rollback and lock checks apply.
+pub(super) fn enable() -> io::Result<()> {
+    let result = std::process::Command::new(std::env::current_exe()?)
+        .args(["tracing", "enable"])
+        .output()?;
+    if result.status.success() && port().is_some() {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Setup failed. Check tell-tail tracing status",
+        ))
+    }
 }
 
 pub(super) fn port() -> Option<u16> {
