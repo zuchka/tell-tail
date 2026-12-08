@@ -18,7 +18,7 @@ tell-tail app.log --open
 
 The primary input is one file or stdin. Source builds can follow
 [additional files in the terminal](#several-sources-at-48--14) or add them
-from **Manage sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
+from **Sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
 `--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
 end unless `--from start` is supplied. Reading existing content may produce a
 large initial throughput spike because history uses the time of processing.
@@ -379,8 +379,8 @@ similar at the record level. Inspect the input state and underlying process.
 | --- | --- | --- |
 | Freeze/resume displayed metrics | Space | Freeze or Go live, or press Space |
 | Review recent errors | For one input, ↑/↓, PgUp/PgDn and Home/End move the live selection. Enter pins the view. | Select a preview or a strip mark to Inspect. Esc returns frozen. |
-| Show only fatal previews | `f` | Log diagnostics → Fatal only |
-| Show/hide terminal help | `?`; Escape closes help | Source details and Log diagnostics explain coverage |
+| Show only fatal previews | `f` | Live charts and exact totals → Fatal only |
+| Show/hide terminal help | `?`, Escape closes help | Inspect → Measurements and parsing explains file coverage |
 | Stop monitoring | `q` or Ctrl+C | Ctrl+C in the launching terminal; closing a tab leaves monitoring running |
 
 Freeze does not pause ingestion, counts, or configured alert evaluation. Resuming

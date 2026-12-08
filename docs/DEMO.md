@@ -60,7 +60,7 @@ printf 'INFO ready\nERROR upstream timeout\n' >> "$dir/api.log"
 
 Select the timeout in Watch. Append another line while Inspect is open.
 **Back** returns to the frozen view. **Go live** shows the new activity.
-Choose **Manage sources → Add log file** and enter the absolute path to
+Choose **Sources → Add log file** and enter the absolute path to
 `worker.log`. Append one line to that file and keep writing to `api.log`.
 The worker's last receipt grows older while its follower remains connected.
 
@@ -73,8 +73,9 @@ explains those distinctions and the terminal commands.
 
 ## What happens during each cycle
 
-In browser Watch, open **Log diagnostics** for the charts and parsing
-breakdowns described below. The rolling percentages in the table use
+In browser Watch, choose **Inspect → Measurements and parsing**. Select
+**Live charts and exact totals** for the charts and parsing breakdowns
+described below. The rolling percentages in the table use
 `--window 5`.
 
 The default mixed-format cycle repeats every 40 seconds while the process runs:
@@ -127,7 +128,7 @@ session hints remain. No automatic profile switch happens midway through a demo.
 
 ## Look closer at the numbers
 
-Run the demo again with `--window 5`. Open **Log diagnostics** in the browser
+Run the demo again with `--window 5`. Open **Live charts and exact totals** as above
 or press Enter and then End in terminal Inspect. Check which rules recognized
 text, JSON, logfmt and syslog. During the warning phase, look for numeric and
 conflicting severity hints. Unknown levels and malformed records have separate

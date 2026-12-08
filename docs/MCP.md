@@ -2,8 +2,9 @@
 
 [Install Tell-Tail](COMMANDS.md#install-and-try-it) and run `tell-tail mcp --open`.
 In a source build, select a server in Watch to inspect its observations.
-Use **More** for server diagnostics. To practice without reading desktop
-logs, run `tell-tail mcp --demo --open`.
+Choose **MCP diagnostics** for the timeline. On an AI collector, the same
+link is under **More**. Open **Sources** for desktop counts and trace setup.
+To practice without reading desktop logs, run `tell-tail mcp --demo --open`.
 
 Automatic client discovery is supported on macOS. On Linux use an explicit
 supported log directory or the synthetic demo; see the source limits below.

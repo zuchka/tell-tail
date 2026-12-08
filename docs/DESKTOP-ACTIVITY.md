@@ -15,12 +15,12 @@ limits, native migration evidence and live capture results.
 
 In source builds, **Watch** opens with available tool results and server
 observations. A passive collector can show desktop log counts while it waits for
-those inputs. Choose **More → Sources and trace setup** to check coverage or
-**More → Activity timeline** for individual events. **Manage sources** adds a
+those inputs. Choose **Sources → Coverage and trace setup** to check collection
+or **More → Activity timeline** for individual events. **Sources → Add log file** adds a
 file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
 switch.
 
-**More → Desktop log counts** opens `/logs` for the aggregate from the existing
+**Sources → Desktop log counts** opens `/logs` for the aggregate from the existing
 followers. The counts use complete record contents and source-reported severity.
 The activity timeline applies its own event semantics. An ordinary warning-level
 connection closure can count as a warning without becoming a Problem.

@@ -154,8 +154,9 @@ launches, use `--output web --open`. Omit `--open` with `--output web` to
 print the loopback URL on stderr without launching a browser.
 
 The source build opens [Watch](WEB-DASHBOARD.md#live-monitor) at `/`.
-Choose **Log diagnostics** for charts, parsing coverage, exact totals and
-previews at `/logs`. The embedded interface works offline. Freezing holds
+Choose **Inspect → Measurements and parsing** for the frozen counts.
+**Live charts and exact totals** opens `/logs` in a separate tab for the
+selected input. The embedded interface works offline. Freezing holds
 the display while collection continues. Hidden tabs release their stream
 and reconnect when shown.
 
