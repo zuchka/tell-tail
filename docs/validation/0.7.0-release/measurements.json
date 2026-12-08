@@ -1,0 +1,235 @@
+{
+  "version": "0.7.0",
+  "source_commit": "025084159f2cd17ee7b75c8e2b41120669e6a3ed",
+  "workflows": {
+    "ci": "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
+    "native": "https://github.com/zuchka/tell-tail/actions/runs/48182049558"
+  },
+  "ci": {
+    "ubuntu-24.04": {
+      "rust_tests": {
+        "default": {
+          "passed": 386,
+          "failed": 0,
+          "ignored": 1
+        },
+        "no_default": {
+          "passed": 297,
+          "failed": 0,
+          "ignored": 1
+        },
+        "snapshot_notifications": {
+          "passed": 303,
+          "failed": 0,
+          "ignored": 1
+        }
+      },
+      "package": {
+        "package": "tell-tail-0.7.0",
+        "files": 461,
+        "bytes": 3266101,
+        "sha256": "9490162199756a3aa126d9a99cf922bf9affa1d67c0d07af51e46461b7ca168c",
+        "allow_dirty": false,
+        "publish_dry_run": "passed",
+        "clean_install_smoke": "passed",
+        "offline_install": true,
+        "installed_web_smoke": "passed",
+        "installed_dashboard_assets": "passed",
+        "installed_mcp_and_opener_failure": "passed"
+      },
+      "terminal_freshness": {
+        "samples": 25,
+        "p95_seconds": 0.20565880800006653,
+        "max_seconds": 0.2058530620000738,
+        "shutdown_seconds": 0.21238220099996852,
+        "input": "one record per visible acknowledgment",
+        "geometry": "100x26"
+      },
+      "input_checks": {
+        "stdin": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.0176894219999895,
+          "mode": "json",
+          "peak_sampled_rss_mib": 11.51171875,
+          "shutdown_observed_seconds": 0.01752340899997762,
+          "terminal_actions": 0,
+          "resource_samples": 3,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.025446658999953797,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": 0.012227535247802734,
+          "report_sha256": "ed94a58912fd494b6b7242250652e5757fcc083c99e4a95cfdfd02b7f6d3db16"
+        },
+        "tui": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.0357178739999426,
+          "mode": "tui",
+          "peak_sampled_rss_mib": 12.421875,
+          "shutdown_observed_seconds": 0.03478920500003824,
+          "terminal_actions": 0,
+          "resource_samples": 3,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.025237359000016113,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": null,
+          "report_sha256": "a84d5ddec1ebcfe6d511235c3a0f861501d7b4125bc8b33cfc8020743c583a4c"
+        },
+        "rotation": {
+          "records": 100,
+          "bytes": 23399,
+          "seconds": 4.085920259999966,
+          "mode": "prometheus",
+          "peak_sampled_rss_mib": 6.171875,
+          "shutdown_observed_seconds": 0.03380039199998919,
+          "terminal_actions": 0,
+          "resource_samples": 5,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.02522844800000712,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": 0.028568506240844727,
+          "report_sha256": "b3753ae59912a2eb6fd87525b1e31e9f2ba777c05a56130aa8be30665673b9ee"
+        }
+      }
+    },
+    "macos-15": {
+      "rust_tests": {
+        "default": {
+          "passed": 387,
+          "failed": 0,
+          "ignored": 2
+        },
+        "no_default": {
+          "passed": 297,
+          "failed": 0,
+          "ignored": 1
+        },
+        "snapshot_notifications": {
+          "passed": 303,
+          "failed": 0,
+          "ignored": 1
+        }
+      },
+      "package": {
+        "package": "tell-tail-0.7.0",
+        "files": 461,
+        "bytes": 3266101,
+        "sha256": "9490162199756a3aa126d9a99cf922bf9affa1d67c0d07af51e46461b7ca168c",
+        "allow_dirty": false,
+        "publish_dry_run": "passed",
+        "clean_install_smoke": "passed",
+        "offline_install": true,
+        "installed_web_smoke": "passed",
+        "installed_dashboard_assets": "passed",
+        "installed_mcp_and_opener_failure": "passed"
+      },
+      "terminal_freshness": {
+        "samples": 25,
+        "p95_seconds": 0.38887920899992423,
+        "max_seconds": 0.4324035829999957,
+        "shutdown_seconds": 0.3208761250000407,
+        "input": "one record per visible acknowledgment",
+        "geometry": "100x26"
+      },
+      "input_checks": {
+        "stdin": {
+          "records": 3000,
+          "bytes": 32128080,
+          "seconds": 3.230174374999933,
+          "mode": "json",
+          "peak_sampled_rss_mib": 6.359375,
+          "shutdown_observed_seconds": 0.12080445799995232,
+          "terminal_actions": 0,
+          "resource_samples": 3,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.20540809631347656,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": 0.06990313529968262,
+          "report_sha256": "b1050b77dc4774b9cc65e4fc41e90f3202a5bae350293b42f378d49dc4fc32fa"
+        },
+        "tui": {
+          "records": 2900,
+          "bytes": 31057144,
+          "seconds": 3.285230083999977,
+          "mode": "tui",
+          "peak_sampled_rss_mib": 7.375,
+          "shutdown_observed_seconds": 0.2284023330000764,
+          "terminal_actions": 0,
+          "resource_samples": 4,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.2237532138824463,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": null,
+          "report_sha256": "02d2adb4d8f09cf3eeb1dc2af0ab16ab3a23f51e8bd0e0532a00f4d7aba150eb"
+        },
+        "rotation": {
+          "records": 100,
+          "bytes": 23399,
+          "seconds": 4.40989295899999,
+          "mode": "prometheus",
+          "peak_sampled_rss_mib": 3.28125,
+          "shutdown_observed_seconds": 0.1863341659999378,
+          "terminal_actions": 0,
+          "resource_samples": 5,
+          "rss_10minute_medians_mib": [],
+          "max_observation_gap_seconds": 0.1705637499999284,
+          "sample_interval_seconds": 1,
+          "max_snapshot_age_seconds": 0.1992800235748291,
+          "report_sha256": "1cab5dd2d95c6242d5a7e83ee3396de43078b3f8433f88561e322898b7bb9c59"
+        }
+      }
+    },
+    "browser": {
+      "host": "ubuntu-24.04",
+      "passed": 147,
+      "failed": 0,
+      "skipped": 0,
+      "job": "https://github.com/zuchka/tell-tail/actions/runs/48182049512/job/147887319276"
+    }
+  },
+  "native_candidate_archives": [
+    {
+      "target": "aarch64-apple-darwin",
+      "name": "tell-tail-0.7.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "0b5033084878ed1fd2cb7f1eab8f96cfeb6ffeb6f663aae16d8361b438cec598",
+      "size": 4657107
+    },
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "name": "tell-tail-0.7.0-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "de74e778d921d1eed051919a8ba45543c62d80d366948c6b1f8fc2b82a0d2428",
+      "size": 4770758
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "name": "tell-tail-0.7.0-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "ac9bd2509f9c86907d6074d5a96c4468f67ea867cfac1eeecd76712e89964e24",
+      "size": 5105135
+    }
+  ],
+  "dependency_audit": {
+    "database": "35cac1c5054654c38bccc4e77818412dd03f1f3d",
+    "vulnerabilities": 0,
+    "informational_advisories": [
+      "RUSTSEC-2026-0486",
+      "RUSTSEC-2026-0386"
+    ],
+    "report_sha256": "64a135ade852ba2f8b24613b8523f2dfb093220576407551ce2f9f8a0bf8d935",
+    "review": "dependency-review.md",
+    "yanked": [
+      {
+        "name": "serde",
+        "version": "1.0.229"
+      },
+      {
+        "name": "serde_core",
+        "version": "1.0.229"
+      },
+      {
+        "name": "serde_derive",
+        "version": "1.0.229"
+      }
+    ]
+  }
+}
