@@ -41,6 +41,7 @@ The picker accepts `--choose` and terminal output (`auto` or `tui`). For
 `--from start`, custom parsing, scripts, redirected output or a browser,
 pass a file or stream instead.
 
+Press **Space** to select each file or agent. New sources start unchecked.
 Press **s** in live project Watch to rescan and change the saved sources.
 On macOS the default build also lets you [manage capture and history](WORKSPACES.md#what-do-the-three-settings-do)
 without running individual setup commands. The `--choose` option in
@@ -52,7 +53,7 @@ without running individual setup commands. The `--choose` option in
 
 | Command | Purpose |
 | --- | --- |
-| `tell-tail .` | [Choose project logs and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. |
+| `tell-tail .` | [Choose project logs, agents and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. |
 | `tell-tail . --choose` | Open the picker immediately, even with a saved list. |
 | `tell-tail app.log` | Follow new records. Add `--from start` to include existing ones. |
 | `my-app 2>&1 \| tell-tail` | Measure stdout and stderr. Tell-Tail consumes the stream and emits reports. |

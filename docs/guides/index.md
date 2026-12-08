@@ -13,9 +13,9 @@ hide: [toc]
 tell-tail .
 ```
 
-Use **↑/↓** and **Space** to choose logs. On macOS, you can also select desktop activity, review Codex capture and choose whether to save history. Press **Enter** to save and watch. If a change applies across chats, review it and press **y** to confirm.
+Use **↑/↓** and **Space** to select logs and coding agents together. Press **Enter** to remember them. On a Mac, review any changes to tool timing, command inspection or saved activity and press **y** to confirm. The picker handles setup. Reload the named client if prompted.
 
-The next `tell-tail .` opens the saved project. Press **s** in live Watch to change the list or rescan. [Try two logs and Codex together](sources.md).
+The next `tell-tail .` opens the saved project. Press **s** in live Watch to change the list or rescan. [Try two logs, Codex and Pi together](sources.md).
 
 For one file, run `tell-tail app.log`. Watch waits for new lines. Add `--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
 

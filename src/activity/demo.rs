@@ -23,6 +23,9 @@ pub fn seed(traces: &Shared) {
             .store
             .accept(
                 Observation {
+                    project: Default::default(),
+                    origin: Default::default(),
+                    parent_call_id: None,
                     workspace: None,
                     inspection: None,
                     schema_version: 1,

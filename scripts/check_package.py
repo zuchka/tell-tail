@@ -158,9 +158,11 @@ def main():
                            or '/browser-tests/' in name or '__pycache__' in name for name in names)
             assert package_name + '/LICENSE' in names
             assert package_name + '/Cargo.lock' in names
-            # The README shares one capture with the hosted guide bundle.
+            # The README shares two captures with the hosted guide bundle.
             guides = [name for name in names if name.startswith(package_name + '/docs/guides/')]
-            assert guides == [package_name + '/docs/guides/screens/terminal.png'], guides
+            assert sorted(guides) == [package_name + '/docs/guides/screens/' + image
+                                      for image in ['agent-picker.png', 'terminal.png']], guides
+            assert package_name + '/src/tool_trace/service/pi.ts' in names
             assert package_name + '/src/web/mod.rs' in names
             assert package_name + '/tests/fixtures/output/empty-web-v1.json' in names
             for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs',

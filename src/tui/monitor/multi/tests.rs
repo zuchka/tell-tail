@@ -533,3 +533,38 @@ fn wide_duplicate_labels_and_large_counts_leave_the_last_column_visible() {
     }
     assert_eq!(b[(15, 3)].symbol(), "▆");
 }
+
+#[test]
+fn agent_decisions_remain_distinct_from_failed_execution() {
+    use crate::tool_trace::{agent::Agent, model::Observation, store::Store};
+    for (phase, label) in [("denied", "Denied"), ("cancelled", "Cancelled")] {
+        let mut o = Observation::parse(
+            serde_json::to_string(&serde_json::json!({
+                "schema_version":1, "source":"test", "source_epoch":"e", "execution_id":"s",
+                "call_id":"id", "tool":"Write", "phase":phase
+            }))
+            .unwrap()
+            .as_bytes(),
+        )
+        .unwrap();
+        o.origin.agent = Agent::ClaudeCode;
+        let call = Store::default().accept(o, 1000, false).unwrap().unwrap();
+        let frame = crate::monitor::activity::Batch {
+            items: vec![crate::activity::project::call(&call, false)],
+            epoch: "test".into(),
+            sequence: 1,
+            since_ms: 0,
+            partial: false,
+            demo: false,
+        }
+        .project(3000);
+        let row = &frame.rows[0];
+        assert_eq!(row.status, format!("1 {phase}"));
+        assert!(!row.notes[0].failed);
+        assert!(matches!(row.measure, Measure::Calls { failed: 0, .. }));
+        assert_eq!(
+            Viewer::default().evidence(row, frame.at_ms).items[0].result,
+            label
+        );
+    }
+}

@@ -29,14 +29,31 @@ struct Trace {
 impl Trace {
     fn read(v: Value) -> Option<(Self, bool)> {
         let clock = v.get("last_result_ms").is_some();
-        let t: Self = serde_json::from_value(v).ok()?;
+        let shared = v["receiver_version"] == 1;
+        let latest = v["agent_results"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| {
+                serde_json::from_value::<crate::tool_trace::agent::Agent>(Value::String(
+                    (*key).clone(),
+                ))
+                .is_ok()
+            })
+            .filter_map(|(_, time)| time.as_i64())
+            .max();
+        let mut t: Self = serde_json::from_value(v).ok()?;
+        if shared {
+            t.last_result_ms = t.last_result_ms.max(latest);
+        }
         (t.schema_version == 1
             && t.kind == "trace_source"
-            && matches!(
-                t.adapter.as_str(),
-                "codex-otlp-tool-result-v1" | "normalized_fixture_v1"
-            ))
-        .then_some((t, clock))
+            && (shared
+                || matches!(
+                    t.adapter.as_str(),
+                    "codex-otlp-tool-result-v1" | "normalized_fixture_v1"
+                )))
+        .then_some((t, clock || (shared && latest.is_some())))
     }
 }
 
@@ -182,11 +199,11 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
     let (s, f, a) = if rejected {
         (Degraded, why, remedy)
     } else if t.last_received_ms.is_some() {
-        (Ok, "The receiver accepted an OTLP batch.", NONE)
+        (Ok, "The receiver accepted a telemetry batch.", NONE)
     } else {
         (
             Waiting,
-            "The receiver has never accepted an OTLP batch.",
+            "The receiver has never accepted a telemetry batch.",
             "Run a tool in the configured client.",
         )
     };
@@ -223,7 +240,7 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
         ),
         Some(_) => (
             Ok,
-            "The live collector accepted a recognizable Codex tool result.",
+            "The live collector accepted a recognizable tool result.",
             NONE,
         ),
         None if t.ignored_records.parse::<u64>().unwrap_or(0) > 0 => (
@@ -233,7 +250,7 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
         ),
         None => (
             Waiting,
-            "No recognizable Codex tool result has been received.",
+            "No recognizable tool result has been received.",
             "Run a tool in the configured client and check again.",
         ),
     };
@@ -246,4 +263,28 @@ pub(super) fn inspect(r: &mut Report, target: Option<Target>) -> Option<u16> {
         a,
     );
     target.map(|p| p.web)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Trace;
+    #[test]
+    fn shared_receipts_do_not_depend_on_codex_or_a_batch_clock() {
+        let mut snapshot = serde_json::json!({
+            "schema_version":1,"kind":"trace_source","receiver_version":1,"adapter":"shared",
+            "status":"receiving","enabled":true,"ignored_records":"0","last_received_ms":200,
+            "last_result_ms":null, "agent_results":{"unknown":300}
+        });
+        assert_eq!(
+            Trace::read(snapshot.clone()).unwrap().0.last_result_ms,
+            None
+        );
+        snapshot["agent_results"]["pi"] = 100.into();
+        assert_eq!(
+            Trace::read(snapshot.clone()).unwrap().0.last_result_ms,
+            Some(100)
+        );
+        snapshot["receiver_version"] = 0.into();
+        assert!(Trace::read(snapshot).is_none());
+    }
 }

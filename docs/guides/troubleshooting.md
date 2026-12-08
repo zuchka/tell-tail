@@ -40,5 +40,45 @@ Select the failed server event in Watch. Check the client, server and run in Ins
 
 A restart can invalidate an in-memory selection. Saved bookmarks also expire when records age out or are purged. Refresh for the remaining records. To preserve a specific result independently of retention, [save an incident](incidents.md).
 
+### Check local agent delivery
+
+In the macOS picker, focus a configured exporter or live observer and press **v**. “Delivery OK”
+confirms the local receiver accepted its credential. Look for the separate
+last-result age or “waiting for first result”. The check contributes no
+tool calls or saved activity. Restart the named client if prompted, then
+use a tool and check again. If delivery is unavailable, open **s** to
+review the current setup. A policy lock leaves other sources usable.
+
+### Cursor hooks show no results
+
+The macOS picker offers experimental user-level result hooks. The editor
+adapter has fixture coverage only. Reload the editor after review. A
+permission hook can block an action if its response is malformed, so
+Tell-Tail subscribes only to passive completion and failure events. It
+returns no instructions, even on delivery failure. A multi-root workspace
+without a unique match cannot be shown as this project. The observer
+ignores supplied transcript paths, error text, model parameters and output.
+A changed or incompatible hook file stays untouched.
+
+The Grok Build adapter uses a separate user-level file and handles
+completion, failure and permission-denied notifications. A terminal reading
+a compatible editor file also supplies a Grok environment marker. The editor
+observer ignores that invocation. A missing tool ID stays uncorrelated.
+Subagent lifecycle notifications alone do not identify individual calls.
+Optional inspection allows bounded command previews and explicit parent
+tool links where supplied. Legacy Cursor terminal support and actual
+delivery from both clients remain unverified. Follow the client's own
+trust prompts for your project. Tell-Tail never grants trust.
+
+### Repair a stopped local collector
+
+In live Watch press **s**, then **r** on a Mac with an owned collector.
+Review the restart with **Enter** and confirm with **y**. The restart
+clears live evidence, preserves the receiver credential and leaves the
+archive alone. Press **v** on a configured exporter or observer to check
+local delivery. A healthy receiver can still be waiting for its first
+real result. If another tool owns the settings, leave them alone and
+keep watching the files. A manual edit can prevent automatic repair.
+
 [Diagnose missing telemetry →](doctor.md) [Find less common issues →](operations.md#diagnosing-unexpected-results)
 { .next }

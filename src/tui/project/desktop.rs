@@ -91,12 +91,16 @@ impl Desktop {
     }
 }
 
-pub(super) fn receiver() -> Option<(u16, bool)> {
+pub(super) fn receiver() -> Option<(u16, bool, bool)> {
     #[cfg(feature = "web")]
     {
         let port = crate::tool_trace::service::project_port()?;
         let health = crate::tool_trace::service::snapshot(port)?;
-        Some((port, health["status"] == "waiting_for_exporter"))
+        Some((
+            port,
+            health["status"] == "waiting_for_exporter",
+            health["agent_scope"] == 2,
+        ))
     }
     #[cfg(not(feature = "web"))]
     {
@@ -104,25 +108,51 @@ pub(super) fn receiver() -> Option<(u16, bool)> {
     }
 }
 
-pub(super) fn offline(at: i64) -> Row {
-    let mut row = Row::empty("tools:codex".into(), "Codex".into(), "Offline", at);
-    row.context = vec![
-        "Local collector unavailable".into(),
-        "s Settings, then Enter to reconnect".into(),
-    ];
-    row
+use crate::{monitor::scope::AgentScope, project::scope::Project, tool_trace::agent::Agent};
+
+pub(super) fn fill(f: &mut Frame, scope: AgentScope, connected: bool, setup: bool) {
+    for a in Agent::ALL {
+        if scope.includes(a) && !f.rows.iter().any(|r| r.key == a.key()) {
+            let (status, hint) = if !connected || f.connection.is_some() {
+                ("Offline", "s Settings, then Enter to reconnect")
+            } else if setup && a == Agent::Codex {
+                ("No results", "Restart Codex once after first setup")
+            } else {
+                ("No results", "Waiting for a tool result")
+            };
+            let mut row = Row::empty(a.key().into(), a.label().into(), status, f.at_ms);
+            row.context = vec![
+                hint.into(),
+                if a == Agent::Codex {
+                    "Desktop-wide · all chats"
+                } else {
+                    "Check scope in Settings"
+                }
+                .into(),
+            ];
+            f.push(row);
+        }
+    }
+    f.rows.sort_by_key(|r| {
+        Agent::ALL
+            .iter()
+            .position(|a| a.key() == r.key)
+            .unwrap_or(Agent::ALL.len())
+    });
 }
 
 pub(super) fn managed(
-    (port, setup): (u16, bool),
+    (port, setup, modern): (u16, bool, bool),
+    root: Project,
     sources: &[Source],
     signals: &Signals,
     watch: impl FnOnce(&mut dyn FnMut() -> io::Result<Frame>) -> io::Result<i32>,
 ) -> io::Result<i32> {
-    use crate::monitor::scope::AgentScope;
-    let scope = AgentScope {
-        codex_mcp: sources.contains(&Source::Desktop(Host::CodexDesktop)),
-        claude_mcp: false,
+    let requested = AgentScope::selected(sources, root);
+    let scope = if modern {
+        requested
+    } else {
+        requested.legacy()
     };
     // The managed LaunchAgent follows only Codex. Claude remains a
     // session-owned follower, including during a collector disconnect.
@@ -140,18 +170,8 @@ pub(super) fn managed(
                 f.rows.clear();
                 f.at_ms = now_ms();
             }
-            if !f.rows.iter().any(|r| r.key == "tools:codex") {
-                let (status, hint) = if f.connection.is_some() {
-                    ("Offline", "s Settings, then Enter to reconnect")
-                } else if setup {
-                    ("No results", "Restart Codex once after first setup")
-                } else {
-                    ("No results", "Waiting for a Codex tool result")
-                };
-                let mut row = Row::empty("tools:codex".into(), "Codex".into(), status, f.at_ms);
-                row.context = vec![hint.into(), "Desktop-wide · all chats".into()];
-                f.push(row);
-            }
+            fill(&mut f, scope, true, setup);
+            fill(&mut f, requested, modern, false);
             let prefix = format!("mcp:{}:", Host::CodexDesktop.client_id());
             if scope.codex_mcp && !f.rows.iter().any(|r| r.key.starts_with(&prefix)) {
                 let mut row = Row::empty(

@@ -10,6 +10,11 @@ The default limits are seven days and 100 MiB. The picker preserves your custom 
 
 For a field preview, custom limits or scripted setup, see the [history commands](desktop-activity.md#saved-reliability-history).
 
+When you first enable history with a managed collector, the picker waits
+up to two seconds for the archive writer to start. If the writer stays
+unavailable, the setting remains on. You can keep watching with **Enter**.
+Calls received before the writer starts may be missing.
+
 ## Revisit a count
 
 In the browser monitor on an agent collector, open **Last 60s → Saved history**. You can do this even when the current source is missing. The monitor shows the capture setting, retention limits and saved snapshot. Opening it leaves capture unchanged.
@@ -52,6 +57,37 @@ A verified match with a live exporter result counts once under **All sources**. 
 [Worktrees and import options](desktop-activity.md#workspace-context-and-codex-cli-history)
 
 Uncheck **Remember activity** in the picker and confirm to stop saving new records. Existing history remains subject to retention.
+
+## What the project readers keep
+
+The single history preference covers summaries received by the shared
+collector. The file followers and OpenCode reader keep their evidence
+in memory. Choosing a directory never archives its log lines, imported
+transcripts or OpenCode commands.
+
+**Pi saved sessions** belong to Pi. Watch labels previously saved results
+historical and counts only newly observed results in the live strip. The
+project reader keeps offsets and summaries in memory and never starts
+another history writer. Closing Watch leaves Pi's own session files alone.
+
+With Pi live monitoring and **Remember activity** enabled, the shared
+collector can retain summaries from the extension. This never imports
+older Pi transcripts into the archive.
+
+When both Pi paths are selected and a live grant exists, Watch forwards
+only newly observed, project-matched results to the same local receiver.
+The receiver matches the session and tool call, even if the message was
+saved later. A fork with a different session ID stays separate. A missing
+execution duration stays unknown. A branch parent never establishes a
+tool relationship.
+
+The history and incident formats retain agent and capture method. Older
+tool summaries without agent metadata still read as Codex. The same
+native ID in another agent or session remains a different call. Restarting
+a receiver does not change a live call's archive key. Stored identities
+are keyed locally, and incident exports replace them with bundle-local
+references. The diagnostics capability list describes possible sources.
+It does not mean any particular client is sending results.
 
 [Save an offline investigation →](incidents.md) [Review storage and privacy →](privacy.md)
 { .next }

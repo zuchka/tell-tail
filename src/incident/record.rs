@@ -63,6 +63,7 @@ impl Names {
                 terminal_phase,
                 ..
             } => Domain::Tool {
+                origin: i.origin.unwrap_or_default(),
                 replay: i.client == "synthetic_replay",
                 tool: self.label(&i.subject),
                 server: i.server.as_deref().map(|s| self.label(s)),

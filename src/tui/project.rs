@@ -1,5 +1,6 @@
 //! Choose on first run or reopen the picker from live project Watch.
 mod desktop;
+mod local;
 mod options;
 use super::{
     monitor::{clip, no_color},
@@ -8,7 +9,7 @@ use super::{
     theme,
 };
 use crate::{
-    file_policy::{MAX_PATH_BYTES, MAX_SOURCES},
+    file_policy::MAX_PATH_BYTES,
     monitor::frame::Frame,
     platform::StdoutWriter,
     project::{
@@ -17,8 +18,12 @@ use crate::{
     },
     runtime::Signals,
 };
+use crate::{
+    project::{agents, settings::Scope},
+    tool_trace::agent::Agent,
+};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use options::{Options, option_count};
+use options::Options;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -35,15 +40,42 @@ struct Picker {
     message: String,
     options: Options,
     confirming: bool,
+    review_top: usize,
 }
 
 impl Picker {
     fn new(root: &Path, saved: Option<Vec<Source>>) -> io::Result<Self> {
         let found = discover(root)?;
         let mut rows: Vec<_> = found.files.into_iter().map(Source::File).collect();
-        let mut selected =
-            saved.unwrap_or_else(|| rows.iter().take(MAX_SOURCES).cloned().collect());
-        let options = Options::read();
+        let mut selected = saved.unwrap_or_default();
+        let inventory = agents::discover(root);
+        for candidate in &inventory.candidates {
+            let agent = candidate.agent;
+            if agent != Agent::Codex {
+                let scope = selected
+                    .iter()
+                    .find_map(|s| match s {
+                        Source::Agent {
+                            agent: a, scope, ..
+                        } if *a == agent => Some(*scope),
+                        _ => None,
+                    })
+                    .unwrap_or(if agent == Agent::ClaudeCode {
+                        Scope::All
+                    } else {
+                        Scope::Project
+                    });
+                let inspect = selected
+                    .iter()
+                    .any(|s| matches!(s,Source::Agent{agent:a,inspect:true,..} if *a==agent));
+                rows.push(Source::Agent {
+                    agent,
+                    scope,
+                    inspect,
+                });
+            }
+        }
+        let options = Options::for_project(root, &inventory);
         let mut agents = desktop::candidates();
         if options.tools() {
             agents.insert(0, Source::CodexTools);
@@ -52,31 +84,46 @@ impl Picker {
         rows.splice(0..0, agents);
         selected.retain(|s| match s {
             Source::File(p) => resolve(root, p).is_ok(),
-            Source::Desktop(_) => true,
-            Source::CodexTools => options.tools(),
+            Source::Desktop(_) | Source::Agent { .. } | Source::CodexTools => true,
         });
         for source in &selected {
             if !rows.contains(source) {
                 rows.push(source.clone());
             }
         }
-        let cursor = if rows.is_empty() { 0 } else { option_count() };
+        let cursor = if rows.is_empty() { 0 } else { options.len() };
         Ok(Self {
             rows,
             selected,
             cursor,
-            partial: found.partial,
+            partial: found.partial || inventory.partial,
             prompt: None,
             message: String::new(),
             options,
             confirming: false,
+            review_top: 0,
         })
     }
 
     fn toggle(&mut self, root: &Path) -> io::Result<()> {
-        if self.cursor < option_count() {
+        if self.cursor < self.options.len() {
+            let agent = self.options.focused_agent(self.cursor);
+            let previous = agent.is_some_and(|a| self.options.enabled(a));
             let before = self.options.tools();
             self.options.toggle(self.cursor)?;
+            if let Some(a) = agent
+                && a != Agent::Codex
+                && previous != self.options.enabled(a)
+                && let Some(row) = self
+                    .rows
+                    .iter()
+                    .find(|s| matches!(s,Source::Agent{agent,..} if *agent==a))
+            {
+                self.selected.retain(|s| s != row);
+                if self.options.enabled(a) {
+                    self.selected.push(row.clone())
+                }
+            }
             if before != self.options.tools() {
                 self.sync_tools();
                 if self.options.tools() {
@@ -85,11 +132,16 @@ impl Picker {
             }
             return Ok(());
         }
-        let Some(s) = self.rows.get(self.cursor - option_count()) else {
+        let Some(s) = self.rows.get(self.cursor - self.options.len()) else {
             return Ok(());
         };
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
+        } else if let Source::Agent { agent, .. } = s {
+            if !matches!(agent, Agent::Pi | Agent::OpenCode) {
+                self.options.select(*agent)?;
+            }
+            self.selected.push(s.clone());
         } else {
             let mut next = self.selected.clone();
             next.push(s.clone());
@@ -108,7 +160,7 @@ impl Picker {
         }
         self.cursor = self
             .cursor
-            .min((option_count() + self.rows.len()).saturating_sub(1));
+            .min((self.options.len() + self.rows.len()).saturating_sub(1));
     }
 
     fn show_tools(&self) -> bool {
@@ -127,7 +179,7 @@ impl Picker {
             files(root, &next)?;
             self.selected = next;
         }
-        self.cursor = option_count()
+        self.cursor = self.options.len()
             + self
                 .rows
                 .iter()
@@ -147,8 +199,8 @@ impl Picker {
             frame.render_widget(Paragraph::new("Resize to 48 × 14 · q Quit"), area);
             return;
         }
-        let capacity = Self::capacity(height);
-        let start = (self.cursor + 1).saturating_sub(option_count() + capacity);
+        let capacity = self.capacity(height);
+        let start = (self.cursor + 1).saturating_sub(capacity);
         let title = root
             .file_name()
             .unwrap_or(root.as_os_str())
@@ -168,7 +220,7 @@ impl Picker {
                 theme::MUTED,
             ),
         ])];
-        if option_count() > 0 {
+        if self.options.len() > 0 {
             lines.extend(self.options.rows(width, self.cursor));
         }
         let count = format!(
@@ -178,13 +230,23 @@ impl Picker {
             if self.partial { " · partial" } else { "" }
         );
         lines.push(Line::styled(count, theme::INFO));
-        for (i, source) in self.rows.iter().enumerate().skip(start).take(capacity) {
-            let focus = self.cursor == option_count() + i;
+        for (i, source) in self.rows.iter().enumerate() {
+            let focus = self.cursor == self.options.len() + i;
             let checked = self.selected.contains(source);
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
                 Source::CodexTools => "Show Codex tools here · all chats".into(),
+                Source::Agent {
+                    agent,
+                    scope,
+                    inspect,
+                } => format!(
+                    "{} · {}{}",
+                    agent.label(),
+                    scope.label(),
+                    if *inspect { " · commands on" } else { "" }
+                ),
             };
             let line = Line::from(vec![
                 Span::styled(if focus { "› " } else { "  " }, theme::BRAND),
@@ -200,8 +262,16 @@ impl Picker {
                 line
             });
         }
-        if self.rows.is_empty() {
+        if !self.rows.iter().any(|s| matches!(s, Source::File(_))) {
             lines.push(Line::from("No logs found. Press a to enter a path."));
+        }
+        let focused = 1
+            + usize::from(self.options.len() > 0)
+            + self.cursor
+            + usize::from(self.cursor >= self.options.len());
+        let scroll = (focused + 5).saturating_sub(height).min(start + 1);
+        if scroll > 0 {
+            lines.drain(1..=scroll);
         }
         lines.resize(height.saturating_sub(4), Line::default());
         lines.push(Line::styled("─".repeat(width), theme::BORDER));
@@ -221,12 +291,26 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    if self.cursor == option_count()
+                    if let Some(Source::Agent { agent, .. }) =
+                        self.rows.get(self.cursor.wrapping_sub(self.options.len()))
+                    {
+                        if self.options.pending(self.show_tools()) {
+                            "Enter reviews changes · Now shows saved state"
+                        } else if *agent == Agent::OpenCode {
+                            "OpenCode v2 · i Inspect private commands"
+                        } else if *agent == Agent::Pi {
+                            "Read this project’s saved Pi sessions"
+                        } else if self.options.available(*agent) {
+                            "Space selects here · v checks local delivery"
+                        } else {
+                            "Managed or unsupported · left unchanged"
+                        }
+                    } else if self.cursor == self.options.len()
                         && self.rows.first() == Some(&Source::CodexTools)
                         && !self.options.pending(self.show_tools())
                     {
                         "Show or hide calls here. Capture stays on."
-                    } else if option_count() > 0 {
+                    } else if self.options.len() > 0 {
                         self.options.hint(self.cursor, self.show_tools())
                     } else {
                         "Use Space to choose files for this project"
@@ -234,7 +318,13 @@ impl Picker {
                     theme::MUTED,
                 )
             });
-            lines.push(Line::from("↑↓ Move   Space Toggle   a Add file   c Clear"));
+            lines.push(Line::from(
+                if cfg!(all(feature = "web", target_os = "macos")) {
+                    "↑↓ Space  a Add file  c Clear  v Check  r Repair"
+                } else {
+                    "↑↓ Space Toggle  a Add file  c Clear"
+                },
+            ));
             lines.push(Line::styled(
                 if self.options.pending(self.show_tools()) {
                     "Enter Review changes   Esc Cancel   q Quit"
@@ -246,6 +336,17 @@ impl Picker {
         }
         if self.confirming {
             lines = self.options.review(self.show_tools());
+            if lines.len() > height {
+                let offset = self.review_top.min(lines.len() - height + 1);
+                let footer = lines.pop().unwrap();
+                lines.drain(1..1 + offset);
+                lines.truncate(height - 2);
+                lines.push(Line::styled(
+                    "↑↓ Review all changes · Home / End",
+                    theme::MUTED,
+                ));
+                lines.push(footer);
+            }
         }
         frame.render_widget(
             Paragraph::new(lines).style(Style::default().bg(theme::CANVAS).fg(theme::TEXT)),
@@ -254,8 +355,8 @@ impl Picker {
         no_color(frame);
     }
 
-    fn capacity(height: usize) -> usize {
-        height.saturating_sub(6 + option_count() + usize::from(option_count() > 0))
+    fn capacity(&self, height: usize) -> usize {
+        height.saturating_sub(7)
     }
 
     fn choose(
@@ -298,12 +399,27 @@ impl Picker {
             if self.confirming {
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('n') => self.confirming = false,
+                    KeyCode::Up => self.review_top = self.review_top.saturating_sub(1),
+                    KeyCode::Home => self.review_top = 0,
+                    KeyCode::End | KeyCode::Down => {
+                        let max = self
+                            .options
+                            .review(self.show_tools())
+                            .len()
+                            .saturating_sub(usize::from(size.height))
+                            .saturating_add(1);
+                        self.review_top = if key.code == KeyCode::End {
+                            max
+                        } else {
+                            (self.review_top + 1).min(max)
+                        };
+                    }
                     KeyCode::Char('y') => {
                         self.confirming = false;
                         self.message = "Applying settings…".into();
                         terminal.draw(|f| self.draw(f, root))?;
                         let result = self.options.apply(self.show_tools());
-                        self.options = Options::read();
+                        self.options = Options::for_project(root, &agents::discover(root));
                         self.sync_tools();
                         match result {
                             Ok(()) if !self.selected.is_empty() => return Ok(Some(true)),
@@ -339,19 +455,58 @@ impl Picker {
                 self.prompt = Some(value);
                 continue;
             }
-            let last = (option_count() + self.rows.len()).saturating_sub(1);
+            let last = (self.options.len() + self.rows.len()).saturating_sub(1);
             match key.code {
                 KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
                 KeyCode::Down => self.cursor = (self.cursor + 1).min(last),
                 KeyCode::Home => self.cursor = 0,
                 KeyCode::End => self.cursor = last,
                 KeyCode::PageDown => {
-                    self.cursor = (self.cursor + Self::capacity(usize::from(size.height))).min(last)
+                    self.cursor = (self.cursor + self.capacity(usize::from(size.height))).min(last)
                 }
                 KeyCode::PageUp => {
                     self.cursor = self
                         .cursor
-                        .saturating_sub(Self::capacity(usize::from(size.height)))
+                        .saturating_sub(self.capacity(usize::from(size.height)))
+                }
+                #[cfg(feature = "web")]
+                KeyCode::Char('r') => self.message = self.options.repair().into(),
+                #[cfg(feature = "web")]
+                KeyCode::Char('v') => {
+                    let agent = self.options.focused_agent(self.cursor).or_else(|| {
+                        match self.rows.get(self.cursor.wrapping_sub(self.options.len())) {
+                            Some(Source::Agent { agent, .. }) => Some(*agent),
+                            Some(Source::CodexTools) => Some(Agent::Codex),
+                            _ => None,
+                        }
+                    });
+                    self.message = agent.map_or_else(
+                        || "Focus an agent to verify delivery".into(),
+                        crate::tool_trace::service::shared::check,
+                    );
+                }
+                KeyCode::Char('i') => {
+                    if let Some(
+                        row @ Source::Agent {
+                            agent: Agent::OpenCode,
+                            ..
+                        },
+                    ) = self
+                        .rows
+                        .get_mut(self.cursor.wrapping_sub(self.options.len()))
+                    {
+                        self.selected.retain(|s| s != row);
+                        if let Source::Agent { inspect, .. } = row {
+                            *inspect = !*inspect;
+                            self.message = if *inspect {
+                                "Private commands in local Inspect · i Off"
+                            } else {
+                                "Command inspection off"
+                            }
+                            .into();
+                        }
+                        self.selected.push(row.clone());
+                    }
                 }
                 KeyCode::Char('a') => self.prompt = Some(String::new()),
                 KeyCode::Char('c') => self.selected.clear(),
@@ -367,10 +522,12 @@ impl Picker {
                     if pending && !save {
                         self.message = "Review changes with Enter or undo with Space".into();
                     } else if pending && self.selected.is_empty() {
+                        self.review_top = 0;
                         self.confirming = true;
                     } else if let Err(e) = files(root, &self.selected) {
                         self.message = e.to_string();
                     } else if pending {
+                        self.review_top = 0;
                         self.confirming = true;
                     } else {
                         return Ok(Some(save));
@@ -448,14 +605,51 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
     let signals = Signals::install()?;
     let sources = editor.sources;
     let paths = files(editor.root, sources)?;
-    let session = Session::project(&paths)?;
-    let tools = sources.contains(&Source::CodexTools);
-    if tools && let Some(receiver) = desktop::receiver() {
-        return desktop::managed(receiver, sources, &signals, |read| {
+    let mut session = Session::project(&paths)?;
+    let root = crate::project::scope::Project::at(editor.root)
+        .ok_or_else(|| io::Error::other("Project moved"))?;
+    let scope = crate::monitor::scope::AgentScope::selected(sources, root);
+    let mut local = vec![];
+    if scope.includes(Agent::Pi) {
+        local.push(local::Local::pi(root)?)
+    }
+    if scope.includes(Agent::OpenCode) {
+        let inspect = sources.iter().any(|s| {
+            matches!(
+                s,
+                Source::Agent {
+                    agent: Agent::OpenCode,
+                    inspect: true,
+                    ..
+                }
+            )
+        });
+        local.push(local::Local::opencode(editor.root, root, inspect)?)
+    }
+    let tools = Agent::ALL.into_iter().any(|a| scope.includes(a));
+    if tools
+        && let Some(receiver) = desktop::receiver()
+        && (receiver.2 || scope.includes(Agent::Codex))
+    {
+        if receiver.2 {
+            session.project_collector(receiver.0);
+        }
+        return desktop::managed(receiver, root, sources, &signals, |read| {
             if let Some(settings) = save {
                 settings.save(sources)?;
             }
-            super::watch_sources(&signals, session, read, Some(editor))
+            super::watch_sources(
+                &signals,
+                session,
+                || {
+                    let mut f = read()?;
+                    for reader in &mut local {
+                        reader.merge(&mut f)
+                    }
+                    Ok(f)
+                },
+                Some(editor),
+            )
         });
     }
     let mut desktop = desktop::Desktop::start(sources, &signals)?;
@@ -471,7 +665,10 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
                 None => Frame::new("project".into(), crate::mcp::time::now_ms()),
             };
             if tools {
-                f.push(desktop::offline(f.at_ms));
+                desktop::fill(&mut f, scope, false, false);
+                for reader in &mut local {
+                    reader.merge(&mut f)
+                }
             }
             Ok(f)
         },

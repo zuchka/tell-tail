@@ -198,4 +198,8 @@ mod tests {
     }
 }
 
+pub mod agents;
+pub(crate) mod opencode;
+pub(crate) mod pi;
+pub mod scope;
 pub mod settings;

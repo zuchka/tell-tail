@@ -255,3 +255,33 @@ These establish integration correctness, not a new transport ranking, ingestion
 overhead bound, or long-duration resource result. Historical benchmark schema 1
 measurements remain unchanged; the experiment now wraps web frames in benchmark
 schema 2 and reports both versions.
+
+### Trace provenance
+
+Development trace call records add `origin` with an agent, optional surface
+and capture method. Legacy normalized observations default to the Codex
+exporter convention. Correlation labels are opaque and local to the collector.
+The first receipt and the terminal receipt can be different. Source-reported
+duration takes precedence over a difference of ordered source timestamps.
+Missing timing stays unknown and a reported zero remains zero. These
+additions leave the log snapshot wire format unchanged.
+
+A project-scoped reader admits only matching local evidence before indexing
+or counting it. Project tokens are internal. A client's workspace list
+alone cannot identify one of several roots. Missing or remote context stays
+unattributed. Selecting a source never changes the scope of an old archive.
+
+The project attachment advertises `agent_scope: 2` in the receiver snapshot.
+The original `tools` selection always requests Codex only. A v2 subset
+carries explicit agent and project masks and an opaque local root token.
+The collector filters before computing row counts and notes. Subset requests
+bypass the shared unfiltered frame cache. Project attachments reject an
+unavailable subset instead of falling back to desktop-wide results.
+
+A scoped activity note can advertise a private input. Its value is
+excluded from the frame. Pressing **i** in terminal Inspect requests one
+activity item with the frozen epoch, watermark and item number and the
+private input header. A stale revision, missing input or changed collector
+leaves the preview unavailable. The terminal escapes control characters
+and clears the preview on navigation. Ordinary attachments make no such
+requests.

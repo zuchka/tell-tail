@@ -143,6 +143,20 @@ fn inspect_paths(
             "The owned exporter has been removed from the client.",
             "Use tracing enable if tool capture is needed.",
         )
+    } else if super::shared::only(p) {
+        if has_exporter == Some(true) {
+            (
+                Unsupported,
+                "The Codex exporter is managed separately from this receiver.",
+                NONE,
+            )
+        } else {
+            (
+                Disabled,
+                "The shared receiver has no managed Codex exporter.",
+                NONE,
+            )
+        }
     } else if !same_home {
         (
             Broken,
@@ -250,8 +264,12 @@ mod tests {
         assert_eq!(run(true).1, ["ok", "ok", "broken"]);
         assert!(!run(false).0);
         assert_eq!(run(false).1[1], "broken");
-        fs::remove_file(&p.plist).unwrap();
+        fs::write(p.root.join("receiver-only"), "1").unwrap();
+        assert_eq!(run(true).1, ["ok", "ok", "unsupported"]);
         fs::write(&p.config, "").unwrap();
+        assert_eq!(run(true).1, ["ok", "ok", "disabled"]);
+        assert!(run(true).0);
+        fs::remove_file(&p.plist).unwrap();
         assert_eq!(run(false).1, ["ok", "disabled", "disabled"]);
     }
 }

@@ -1,5 +1,6 @@
 //! The archive wire format is an allowlist. Never serialize an Activity item or an inspection.
 use super::Keys;
+use crate::tool_trace::agent::{Agent, Origin};
 #[cfg(any(feature = "web", test))]
 use crate::{
     activity::{
@@ -55,6 +56,26 @@ impl Keys {
             )
         }) {
             return None;
+        }
+        if o.origin.agent != Agent::Codex {
+            let scope = self.digest(
+                "agent-execution-v1",
+                &[
+                    o.origin.agent.client().as_bytes(),
+                    if replay { o.source.as_bytes() } else { b"live" },
+                    if replay {
+                        o.source_epoch.as_bytes()
+                    } else {
+                        b""
+                    },
+                    o.execution_id.as_bytes(),
+                ],
+            );
+            return Some(CallKey {
+                generation: self.generation.clone(),
+                call: self.digest("tool-call-v1", &[scope.as_bytes(), call.as_bytes()]),
+                scope,
+            });
         }
         if !replay {
             return Some(self.native_call_key(&o.execution_id, call));
@@ -126,6 +147,8 @@ pub(crate) struct Fact {
 pub(crate) enum Domain {
     #[serde(rename = "tool-result-v1", alias = "Tool")]
     Tool {
+        #[serde(default)]
+        origin: Origin,
         replay: bool,
         tool: String,
         server: Option<String>,
@@ -203,6 +226,7 @@ impl Fact {
             historical: c.historical,
             scope: key.map(|k| k.scope.clone()),
             domain: Domain::Tool {
+                origin: c.origin,
                 replay,
                 tool: saved_label("tool", &c.tool),
                 server: c.server.as_deref().map(|s| saved_label("server", s)),
@@ -264,6 +288,7 @@ impl Fact {
         };
         let mut i = match domain {
             Domain::Tool {
+                origin,
                 replay,
                 tool,
                 server,
@@ -285,6 +310,10 @@ impl Fact {
                 gap_ms,
             } => project::call(
                 &Call {
+                    project: Default::default(),
+                    origin: *origin,
+                    invocation: None,
+                    parent: None,
                     workspace: self.workspace.clone(),
                     id,
                     revision,
@@ -373,7 +402,11 @@ impl Fact {
         // Preserve the stored adapter revision even if the live projection advances.
         i.adapter = match self.domain {
             Domain::Tool { replay: true, .. } => "normalized_fixture_v1",
-            Domain::Tool { replay: false, .. } => "codex-otlp-tool-result-v1",
+            Domain::Tool {
+                replay: false,
+                origin,
+                ..
+            } => origin.adapter(),
             Domain::Mcp { .. } => "mcp-log-v1",
         };
         if let Some(r) = &self.rollout {
@@ -400,6 +433,62 @@ impl Fact {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agent_archives_and_incidents_preserve_origin_without_private_context() {
+        let home = tempfile::tempdir().unwrap();
+        let mut db = crate::history::Db::open(&home.path().join("archive"), true).unwrap();
+        db.enable(3, 60).unwrap();
+        let keys = db.keys().unwrap();
+        let mut distinct = std::collections::HashSet::new();
+        for agent in Agent::ALL {
+            let mut o=Observation::parse(br#"{"schema_version":1,"source":"PRIVATE_SOURCE","source_epoch":"PRIVATE_EPOCH","execution_id":"PRIVATE_CHAT","call_id":"PRIVATE_CALL","parent_call_id":"PRIVATE_PARENT","tool":"read","phase":"completed","timestamp_ms":33}"#).unwrap();
+            o.origin.agent = agent;
+            o.inspection = Some(Arc::new(Inspection {
+                chat: Some("PRIVATE_CHAT_TITLE".into()),
+                input: Some("PRIVATE_COMMAND".into()),
+                ..Default::default()
+            }));
+            let key = keys.call_key(&o, false).unwrap();
+            assert!(distinct.insert(key.call.clone()));
+            o.source_epoch = "after_restart".into();
+            assert_eq!(keys.call_key(&o, false).unwrap(), key);
+            o.execution_id = "different_session".into();
+            assert_ne!(keys.call_key(&o, false).unwrap(), key);
+            o.execution_id = "PRIVATE_CHAT".into();
+            let call = crate::tool_trace::store::Store::default()
+                .accept(o, 100, false)
+                .unwrap()
+                .unwrap();
+            let fact = Fact::call(&call, false, Some(&key), &keys);
+            let raw = serde_json::to_string(&fact).unwrap();
+            assert!(!raw.contains("PRIVATE"));
+            let item = serde_json::from_str::<Fact>(&raw).unwrap().item(1, 1);
+            assert_eq!(item.client, agent.client());
+            #[cfg(feature = "web")]
+            {
+                let bundle = crate::incident::record::normalize(&[&item]).unwrap();
+                assert!(!serde_json::to_string(&bundle).unwrap().contains("PRIVATE"));
+                assert_eq!(bundle[0].item().unwrap().client, agent.client());
+            }
+            if agent == Agent::Codex {
+                let legacy = raw.replace(
+                    &format!(
+                        "\"origin\":{},",
+                        serde_json::to_string(&call.origin).unwrap()
+                    ),
+                    "",
+                );
+                assert!(!legacy.contains("origin"));
+                assert_eq!(
+                    serde_json::from_str::<Fact>(&legacy)
+                        .unwrap()
+                        .item(1, 1)
+                        .client,
+                    "codex_exporter"
+                );
+            }
+        }
+    }
     #[test]
     fn raw_context_and_native_identity_never_enter_the_archive_codec() {
         let t = tempfile::tempdir().unwrap();

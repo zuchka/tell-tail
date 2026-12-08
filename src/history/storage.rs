@@ -495,6 +495,7 @@ mod tests {
                     received: 4,
                     historical: true,
                     domain: Domain::Tool {
+                        origin: Default::default(),
                         replay: true,
                         tool: "fixture".into(),
                         server: None,

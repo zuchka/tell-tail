@@ -1,9 +1,11 @@
 # Tool-call tracing
 
-Run `tell-tail .` in a project on macOS and choose **Monitor tool calls and
-timing**. If Watch opens with a saved list, press **s**. Check **Show Codex
-tools here**, press **Enter**, review the changes and press **y**. Restart
-Codex when prompted. Run a tool and confirm that its name and outcome arrive.
+Run `tell-tail .` where you work. If a saved list opens, press **s**.
+Select the agents and logs you want. Press **Enter**, review changes
+to machine settings and confirm with **y**. Reload each client named in
+the review. On macOS, **v** checks the selected observer's credential
+and reports the age of its last real result separately. For the actual
+coverage of each client, see [development checks](#development-client-checks).
 
 ## What the picker configures
 
@@ -12,9 +14,15 @@ Codex when prompted. Run a tool and confirm that its name and outcome arrive.
 | **Codex Desktop MCP** or **Claude Desktop MCP** | Existing desktop logs | Server startup, connection and failure events where the client records them. No exporter is needed. |
 | **Monitor tool calls and timing** | Codex's built-in OpenTelemetry exporter sends OTLP HTTP/protobuf results to the local receiver at `/v1/logs`. | Tool names, reported outcomes and available timings across chats. |
 | **Inspect commands and nested calls** | A second signal at `/v1/traces` supplies call relationships. The collector also uses the local chat index and matching session files. | Available command inputs, chat names, nested calls and turn details in the [local inspector](#local-call-inspection). |
+| **Claude Code · All projects** | On macOS, the user settings send authenticated tool logs. | Outcomes and durations from local processes. Optional inspection looks up the matching input. |
+| **Pi · This project** | The session reader checks the working directory. The optional Mac extension also observes unsaved sessions. | Saved results and live tool updates. Earlier records stay historical. |
+| **OpenCode · This project** | Read-only attachment to a registered local v2 service. | Tool state for matching sessions, with optional command previews in terminal Inspect. |
+| **Cursor** or **Grok Build** | Experimental Mac user hooks for passive result events. | Fixture coverage only. [Hook limits](WORKSPACES.md#cursor-and-grok-build-candidates) |
 | **Remember activity for 7 days** | Tell-Tail writes selected fields to a private SQLite archive. | [Saved tool and MCP summaries](DESKTOP-ACTIVITY.md#saved-reliability-history) across collector restarts. No additional exporter. |
 
-The two Codex signals share one authenticated loopback receiver. The picker
+The two Codex signals share one authenticated loopback receiver with
+the configured Mac observers. Pi and Claude Code can use it with Codex
+disabled. Each has a separate authorization for command inspection. The picker
 starts the per-user login service and handles changes to the managed exporter.
 You need neither a separate OpenTelemetry Collector nor the chat panel to use
 the terminal. A project can hide calls with **Show Codex tools here** while
@@ -182,12 +190,12 @@ For scripted shutdown, use the installed executable.
 "$HOME/Library/Application Support/Tell-Tail/tell-tail" tracing disable
 ```
 
-Then restart Codex to unload the exporter it still holds in memory. Disable
-removes only unchanged, owned exporter settings and the LaunchAgent. It retains
-private backup/key/installation files for re-enabling. If the exporter was edited,
-it refuses to remove it; reconcile those edits before retrying. Never restore the
-whole backup over later user changes. An interrupted setup may leave `setup.lock`;
-check that setup is no longer running before removing that lock and retrying.
+Then restart Codex to unload the exporter it still holds in memory. Disable removes unchanged Codex exporter settings. Other active observers
+keep the LaunchAgent running. Private setup files remain for re-enabling.
+Tell-Tail preserves edited settings. Never restore the whole backup over
+later changes. Reopen the picker to retry interrupted setup. The current
+build can reclaim its own lock after a crash. A concurrent setup or an
+unrecognized lock from an older version blocks automatic changes.
 
 ## Upgrade, roll back, or uninstall the collector
 
@@ -212,8 +220,9 @@ Rollback swaps the current and previous executables while preserving configurati
 
 `tracing disable` remains the reversible option that retains private setup files.
 For complete collector removal, run `tracing uninstall` before removing the plugin
-in Desktop. It removes only owned exporter settings, the LaunchAgent, collector
-executables, credentials, metadata and the private setup backup. User-added files
+in Desktop. It removes the owned exporter, observer edits, LaunchAgent,
+collector executables, credentials, metadata and private setup backup.
+To remove just one observer, clear its timing setting in the picker instead. User-added files
 in the directory are preserved. Changed exporter settings block removal rather
 than being overwritten. Interrupted final cleanup can be retried. Restart Codex
 after uninstall to unload its in-memory exporter; removing the plugin alone does
@@ -376,3 +385,82 @@ no listener or client-log collector is started for this replay.
 
 The [implementation plan](PLAN-PLUGIN-TRACING.md) records the intended contracts.
 The two 24-hour soak scenarios remain optional, non-blocking background checks.
+
+### Reviewed client changes in development builds
+
+The picker stages machine settings separately from the current project's
+source list. Enter shows the review. Esc cancels without writing and **w**
+requires you to undo staged changes. Tell-Tail rechecks the original bytes
+and permissions before applying an edit. Existing destinations, ambiguous
+settings and files changed during review need a fresh review or a skip.
+A client may still need a restart or its own trust confirmation.
+
+The development receiver accepts version 1 local observer events over
+authenticated HTTP. Each event is limited to 16 KiB and shares the existing
+connection, queue and deadline limits. A malformed event is rejected as a
+unit. The original Codex protobuf endpoints and credentials remain valid.
+Only a real accepted completion advances the agent's last-result time.
+
+### Development client checks
+
+| Client and host | Verified capture | Remaining checks |
+| --- | --- | --- |
+| Codex CLI 0.171.0-alpha.13.2 on macOS 27 arm64 | Interactive CLI and `codex exec` against a mock model, real shell call, binary OTLP, timing, inspection off and on, exit 0, alternate home | Concurrent Desktop sessions |
+| Claude Code CLI 2.1.220 on macOS 27 arm64 | Parallel Read success and missing file failure, HTTP/protobuf, IDs, durations, optional paths, a denied Write and a real Agent with a child Read | Parent link unavailable in logs. Desktop Code UI unverified. |
+| Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service alongside the CLI |
+| Claude Desktop 1.24012.9, local Code runtime 2.1.209 | Bundled executable running in a disposable CLI home, authenticated chunked protobuf | Actual Code tab delivery, policy and remote hosts are unverified. Chat and Cowork are excluded. |
+| Pi 1.5.2 on macOS 27 arm64 | Live extension, saved and unsaved sessions, good and failing tools, timing, inspection, reinstall and saved/live deduplication | Explicit parent links and interruption are fixture only |
+| Cursor editor and Grok Build terminal on macOS | Fixture only. Separate hook formats, passive responses and offline delivery tested with the installed helper | Neither client was available. Verify versions, trust, tool IDs and subagent evidence independently. Legacy Cursor terminal is unverified. |
+| OpenCode 2.4.6 on macOS 27 arm64 | Authenticated service, read success and error, shell command opt-in, reconnect and opt-out | Earlier 1.19.6 lacks this service. Forks and retries are fixture tested. |
+| Linux 6.10.14 arm64 | Log plus synthetic saved Pi session in a real terminal, saved resume and scoped reader tests | OpenCode client delivery on Linux and x86_64 runtime unverified. No managed Mac capture. |
+
+Codex CLI and Desktop can use the same exporter. A result without surface
+evidence appears once under Codex, across all chats. A separate Desktop
+exporter is unnecessary. The [contributor probe](../scripts/check_agent_clients.py)
+uses temporary configuration and no model account.
+
+Claude Code CLI uses a logs-specific HTTP/protobuf destination and
+authentication header in the user settings environment. The picker enables
+telemetry and selects the OTLP log exporter. It leaves metrics and trace
+destinations alone. A global or logs-specific destination can block setup.
+The receiver requires the Claude Code service resource and matches the
+tool-use ID inside its session. It discards prompts, outputs and error
+messages. A rejected decision carries no execution verdict or timing.
+
+**Optional Claude Code inspection** checks the exact session and tool-use
+ID against the last 1 MiB of a matching local session when a result arrives.
+It checks up to 128 project folders and 256 recent lines, with at most 16
+lookups per batch. Bash commands and Read, Edit or Write paths may be
+sensitive. At most 1,536 bytes are available through the private input
+request. Missing files, late writes and unmatched IDs leave the input
+unknown. No additional trace destination or prompt logging is enabled.
+In a nested CLI run the client reported both Agent and Read. Its logs did
+not prove the relationship between them, so Inspect leaves the parent
+unknown. Conversation branch IDs do not establish tool parents.
+
+Claude Desktop 1.24012.9 included a local Code runtime 2.1.209 on the
+test Mac. Its presence is discoverable. End-to-end delivery from the Code
+tab is unverified. A result from shared settings remains labeled Claude
+Code because the CLI and Code tab cannot reliably be distinguished.
+
+The bundled runtime passed the same isolated CLI test using chunked
+HTTP/protobuf. The authenticated Claude logs route applies the same body
+limit and deadline to both HTTP transfer formats. SSH and cloud sessions
+may send to a different localhost. Tell-Tail does not relay those events.
+
+### OpenCode local service
+
+OpenCode 2.4.6 on macOS arm64 passed the real-service test with local
+mock inference. The volatile event stream signals that state changed.
+Tell-Tail reads up to eight matching sessions and twelve recent assistant
+messages per session, with a 512 KiB response limit. A fork has its own
+session ID. A retry in a new message has its own invocation. Replayed
+messages retain their prior call identity. Overflow, disconnection or a
+truncated page can leave partial coverage. Short-lived progress may be
+coalesced. A session parent alone never proves a tool parent.
+
+An inspected result with an explicit parent tool ID can link to the
+retained parent in trace detail. The link uses a local call number at
+the selected revision. A different agent, execution, scope, conflicting
+identity or missing parent cannot supply that link. Native identifiers
+and command previews stay out of ordinary responses.

@@ -120,6 +120,10 @@ fn run(args: &Args) -> io::Result<i32> {
     Ok(if signal > 1 { 128 + signal as i32 } else { 0 })
 }
 fn main() {
+    #[cfg(feature = "web")]
+    if tell_tail::tool_trace::service::hooks::observer() {
+        return;
+    }
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "incident")

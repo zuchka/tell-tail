@@ -26,6 +26,11 @@ impl<'a> Filter<'a> {
                 client,
                 None | Some(
                     "codex_exporter"
+                        | "claude_code"
+                        | "pi"
+                        | "cursor_editor"
+                        | "cursor_terminal"
+                        | "opencode"
                         | "codex_cli"
                         | "synthetic_replay"
                         | "chatgpt_codex_desktop"

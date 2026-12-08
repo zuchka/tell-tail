@@ -15,16 +15,18 @@ pub(super) fn copy_binary(source: &Path, destination: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
+pub(super) fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
     if launchctl(&["print", &paths.job()])? && !launchctl(&["bootout", &paths.job()])? {
         return Err(io::Error::other("Could not stop the managed collector"));
     }
     let until = Instant::now() + Duration::from_secs(10);
     loop {
-        if let (Ok(_intake), Ok(_dashboard)) = (
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
-        ) {
+        if !launchctl(&["print", &paths.job()])?
+            && let (Ok(_intake), Ok(_dashboard)) = (
+                TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
+                TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
+            )
+        {
             return Ok(());
         }
         if Instant::now() >= until {
@@ -34,13 +36,18 @@ fn stop(paths: &Paths, install: &Install) -> io::Result<()> {
     }
 }
 
-fn start(paths: &Paths, install: &Install) -> io::Result<()> {
+pub(super) fn start(paths: &Paths, install: &Install) -> io::Result<()> {
     let plist = paths
         .plist
         .to_str()
         .ok_or_else(|| io::Error::other("Non-UTF8 service path"))?;
-    if !launchctl(&["bootstrap", &paths.domain, plist])? {
-        return Err(io::Error::other("Could not load the managed collector"));
+    // launchd can release both sockets before retiring the previous job.
+    let retry = Instant::now() + Duration::from_secs(3);
+    while !launchctl(&["bootstrap", &paths.domain, plist])? {
+        if Instant::now() >= retry {
+            return Err(io::Error::other("Could not load the managed collector"));
+        }
+        thread::sleep(Duration::from_millis(150));
     }
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -71,8 +78,14 @@ fn replace(
     let owned_path = paths.root.join("otel.toml");
     let owned = read(&owned_path)?;
     // Validate ownership even for a disabled installation; never reconfigure a different exporter.
-    setup_config::disable(original_config.as_deref().unwrap_or(""), &owned)?;
-    let configured = setup_config::is_enabled(original_config.as_deref().unwrap_or(""), &owned);
+    let receiver_only = shared::only(paths);
+    if !receiver_only {
+        setup_config::disable(original_config.as_deref().unwrap_or(""), &owned)?;
+    }
+    let exporter = !receiver_only
+        && setup_config::is_enabled(original_config.as_deref().unwrap_or(""), &owned);
+    let observers = clients::active(&paths.root);
+    let configured = exporter || (receiver_only && observers);
     let loaded = launchctl(&["print", &paths.job()])?;
     if loaded && !configured {
         return Err(io::Error::other(
@@ -96,7 +109,7 @@ fn replace(
     } else {
         owned.clone()
     };
-    let replacement_config = if configured && links_changed {
+    let replacement_config = if exporter && links_changed {
         Some(setup_config::enable(
             original_config.as_deref().unwrap_or_default(),
             Some(&owned),
@@ -139,6 +152,11 @@ fn replace(
                 original_plist.as_deref(),
             )?;
             start(paths, &install)?;
+            if observers && snapshot(install.web_port).is_none_or(|s| s["agent_scope"] != 2) {
+                return Err(io::Error::other(
+                    "Replacement cannot serve configured agents",
+                ));
+            }
         }
         // Only an explicit setting change may update our exporter after activation.
         if read_optional(&install.config)? != original_config {
@@ -249,6 +267,7 @@ pub(super) fn rollback(paths: &Paths) -> io::Result<()> {
 }
 
 pub(super) fn uninstall(paths: &Paths) -> io::Result<()> {
+    shared::remove_clients(paths)?;
     if paths.root.join("otel.toml").exists() {
         disable(paths)?;
     } else {
@@ -270,6 +289,7 @@ pub(super) fn uninstall(paths: &Paths) -> io::Result<()> {
         "tell-tail.previous",
         "install.previous.json",
         "config.before-setup.toml",
+        "receiver-only",
         "trace.key",
         "otel.toml",
     ] {
@@ -423,10 +443,46 @@ mod tests {
         assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
         assert_eq!(fs::read(paths.root.join("trace.key")).unwrap(), key);
         enable(&paths, intake, web, None, false, &binary).unwrap();
+        // Disable only Codex while another client shares the same receiver.
+        let observer = dir.path().join("observer with spaces");
+        let plan = clients::Client::at(
+            &paths.root,
+            crate::tool_trace::agent::Agent::Pi,
+            observer.clone(),
+            intake,
+        )
+        .unwrap();
+        let changes = plan.plan(Some("fixture".into()), false).unwrap();
+        private_dir(&paths.root.join("trace.agents")).unwrap();
+        let fail = || Err(io::Error::other("history update failed"));
+        assert!(shared::apply_at(&paths, &changes, &binary, fail).is_err());
+        assert!(!observer.exists() && !clients::active(&paths.root));
+        assert!(healthy(&paths.install().unwrap()));
+        shared::apply_at(&paths, &changes, &binary, || Ok(())).unwrap();
+        disable(&paths).unwrap();
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
+        assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        // Undo a failed history change even after stopping the final observer.
+        let remove =
+            clients::removal(&paths.root, crate::tool_trace::agent::Agent::Pi, intake).unwrap();
+        assert!(shared::apply_at(&paths, &remove, &binary, fail).is_err());
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        // A service with no Codex exporter still owns a live receiver.
+        upgrade(&paths, &binary, None).unwrap();
+        rollback(&paths).unwrap();
+        assert!(shared::only(&paths) && healthy(&paths.install().unwrap()));
+        assert!(!setup_config::has_otel(&read(&paths.config).unwrap()).unwrap());
+        assert_eq!(read(&observer).unwrap(), "fixture");
+        enable(&paths, intake, web, None, false, &binary).unwrap();
+        assert!(!shared::only(&paths));
+        assert_eq!(fs::read(paths.root.join("trace.key")).unwrap(), key);
         fs::write(paths.root.join("user-file"), "keep").unwrap();
         uninstall(&paths).unwrap();
         assert!(!launchctl(&["print", &paths.job()]).unwrap());
         assert!(!paths.plist.exists());
+        assert!(!observer.exists());
         assert!(!paths.root.join("trace.key").exists());
         assert!(!paths.root.join("tell-tail").exists());
         assert_eq!(read(&paths.config).unwrap(), "# preserve\nmodel = 'test'\n");

@@ -2,7 +2,7 @@
 
 **See what’s busy, what’s gone quiet and what failed.**
 
-Follow your API and worker logs beside Codex tool results and MCP server events.
+Follow API and worker logs beside coding agent calls and MCP server events.
 Select a spike or a failure to inspect the evidence while new events keep arriving.
 
 [Install Tell-Tail](#install-and-try-it) · [Project setup](docs/WORKSPACES.md#watch-a-project) · [Troubleshooting](docs/OPERATIONS.md)
@@ -15,51 +15,37 @@ Run one command in your project directory with the [build from this checkout](#i
 tell-tail .
 ```
 
-Tell-Tail finds log files and, on macOS, supported desktop activity. Use
-**↑/↓** to move and **Space** to check what you want. Here’s a first run
-with two logs selected and Codex tool monitoring ready to turn on.
+Tell-Tail finds log files and local agents. Use **↑/↓** and **Space** to
+choose the sources you want. New sources start unchecked. This example
+follows two logs, Codex and Pi. Only Pi can show command inputs.
 
-```text
-tell-tail  /  Project sources  shop
-Codex · all chats on this Mac                Now
-› [x] Monitor tool calls and timing          Off
-  [ ] Inspect commands and nested calls      Off
-  [ ] Remember activity for 7 days           Off
-This project · 3 selected · 4 found
-  [x] Show Codex tools here · all chats
-  [ ] Codex Desktop MCP · all chats
-  [x] logs/api.log
-  [x] logs/worker.log
-────────────────────────────────────────────────
-Enter reviews changes · Now shows saved state
-↑↓ Move   Space Toggle   a Add file   c Clear
-Enter Review changes   Esc Cancel   q Quit
-```
+<img src="docs/guides/screens/agent-picker.png" width="740" alt="Project picker with two log files, Codex and Pi selected. Pi inspection is checked. Saved activity is off.">
 
-**Now** shows the current settings. The checkboxes show your choices.
-Press **Enter** to save and watch. If a change affects all chats on this
-Mac, review it and press **y** to apply. Restart Codex if prompted.
+**Now** shows the current settings. Press **Enter** to save and watch.
+If a change affects other chats or projects, review it and press **y**
+to apply. Restart or reload the named client when prompted. The macOS
+picker handles the local setup, including the shared login service.
 
-The next `tell-tail .` resumes your saved sources. Press **s** in live
-Watch to change settings or scan for new files. To try a source list
-without saving it, press **w** in the picker.
+The next `tell-tail .` resumes those sources even with history off.
+Press **s** in live Watch to find new files or agents. Hiding an agent
+here leaves it available elsewhere. Use **w** to try a list once with
+your current capture settings. Press **Enter** on an agent to inspect a
+call. When **Private input available** appears, **i** shows or hides it.
 
 ### What needs setup?
 
 | What you want | Choose in the picker |
 | --- | --- |
 | Project logs | Select files, or press **a** to add a relative path. Works offline on macOS and Linux. |
-| MCP server starts and failures | Select **Codex Desktop MCP** or **Claude Desktop MCP** when their logs are available on macOS. |
-| Codex tool results and durations | **Monitor tool calls and timing** sets up local delivery and a background service on this Mac. |
-| Commands, chat names and linked calls | **Inspect commands and nested calls** adds sensitive details when available. |
-| Tool and MCP summaries across restarts | **Remember activity for 7 days** saves a local archive, capped at 100 MiB by default. Project choices are remembered even with history off. |
+| Codex CLI and Desktop | On macOS, **Monitor tool calls and timing** covers all chats sharing the exporter. **Show Codex tools here** controls visibility. |
+| Claude Code CLI | Select **Claude Code · All projects** on macOS and restart Claude Code after confirming. Delivery from the Desktop Code tab is unverified. |
+| Pi | Select **Pi · This project** for saved results. On macOS, turn on **Pi · live extension and timing** for unsaved sessions and reload Pi. |
+| OpenCode | Select **OpenCode · This project** to attach to an existing authenticated local service. Tested with 2.4.6. Press **i** to allow command previews. |
+| Cursor editor or Grok Build terminal | Experimental macOS user hooks have fixture coverage only. Actual client delivery is unverified. |
+| MCP server starts and failures | Select **Codex Desktop MCP** or **Claude Desktop MCP** when those logs are available on macOS. These are separate from tool results. |
+| Tool and MCP summaries across restarts | **Remember activity for 7 days** saves collector summaries locally, capped at 100 MiB by default. |
 
-Codex includes the exporter. The Mac picker handles setup without additional
-commands, plugins or a separate OpenTelemetry Collector. **Show Codex tools
-here** controls this project's view. The calls come from all local Codex
-chats. Hiding them here leaves capture running.
-
-[Discovery rules and privacy](docs/WORKSPACES.md#what-is-discovered) · [Change capture settings](docs/WORKSPACES.md#what-do-the-three-settings-do)
+[Discovery and scope](docs/WORKSPACES.md#what-is-discovered) · [Client versions and limits](docs/PLUGIN-TRACING.md#development-client-checks) · [Verification record](docs/VALIDATION-AGENTS.md)
 
 ## Watch one file
 

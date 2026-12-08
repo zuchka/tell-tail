@@ -12,14 +12,15 @@ These guides describe this checkout. For an installed release, see the
 tell-tail .
 ```
 
-From a project directory, choose the files and desktop sources you want
+From a project directory, choose the files and coding agents you want
 with **↑/↓** and **Space**. Press **Enter** to remember the list. Next
 time the same command opens Watch. Press **s** while live to edit the list
-or rescan. [Walk through a project with two logs and Codex](WORKSPACES.md#watch-a-project).
+or rescan. [Walk through a project with two logs, Codex and Pi](WORKSPACES.md#watch-a-project).
 
 The macOS picker shows the current settings for tool results, command
-inspection and local history. Review changes across chats before applying
-them. [See what each setting captures](WORKSPACES.md#what-do-the-three-settings-do).
+inspection and local history. **Now** shows what is configured. Press **y**
+to apply the changes you reviewed. A client may need to reload. Your
+project remembers its list even if you leave history off. [See what each setting captures](WORKSPACES.md#what-do-the-three-settings-do).
 
 ## Follow one file or a pipe
 

@@ -2,7 +2,7 @@ export const categories = {tools:'Tool calls',mcp:'MCP',connections:'Connections
 export const outcomes = {observed:'Observed',opened_observed:'Opened observed',closed_observed:'Closed observed',retry_scheduled:'Retry scheduled',ready_observed:'Ready observed',start_observed:'Start observed',completed:'Completed',failure_reported:'Failure reported',execution_succeeded:'Execution succeeded',execution_failed:'Execution failed',command_failed:'Command exited nonzero',tool_error:'Tool reported error',cancelled:'Cancelled',denied:'Denied',incomplete:'Incomplete',conflicting_evidence:'Conflicting evidence'};
 export const scopes = {app_wide:'App-wide',unknown:'Scope unknown',server_execution:'Server execution',unlinked_execution:'Execution',named_chat:'Codex chat'};
 export const sourceNames = {desktop_logs:'Desktop log',mcp_logs:'MCP diagnostics',tool_telemetry:'Tool telemetry'};
-export const clientNames = {chatgpt_codex_desktop:'ChatGPT / Codex desktop',codex_exporter:'Codex exporter',claude_desktop:'Claude Desktop'};
+export const clientNames = {claude_code:'Claude Code',pi:'Pi',cursor_editor:'Cursor',cursor_terminal:'Grok Build',opencode:'OpenCode',chatgpt_codex_desktop:'ChatGPT / Codex desktop',codex_exporter:'Codex exporter',claude_desktop:'Claude Desktop'};
 export function sourceFields(item) {
   const origin = item.client === 'synthetic_replay' ? 'Synthetic replay'
     : item.historical ? 'Read at startup' : 'Received after collector startup';

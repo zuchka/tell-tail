@@ -4,21 +4,27 @@ use crate::loopback::response_json;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
+pub mod change;
+pub mod claude;
+pub mod clients;
 pub(crate) mod health;
+pub mod hooks;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
+pub mod pi;
 pub mod preferences;
+pub mod shared;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
@@ -223,8 +229,16 @@ fn plist(root: &Path, install: &Install, label: &str) -> String {
         .iter()
         .map(|a| format!("<string>{}</string>", xml(a)))
         .collect::<String>();
+    let extra = if label.starts_with("ing.ding.tell-tail.test.") {
+        let home = xml(&root.display().to_string());
+        format!(
+            "<key>EnvironmentVariables</key><dict><key>HOME</key><string>{home}</string><key>TELL_TAIL_HISTORY_DIR</key><string>{home}/history</string></dict>"
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>{label}</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string></dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>{extra}<key>Label</key><string>{label}</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string></dict></plist>\n"
     )
 }
 fn launchctl(args: &[&str]) -> io::Result<bool> {
@@ -261,7 +275,7 @@ pub(crate) fn project_port() -> Option<u16> {
 
 pub(crate) fn snapshot(port: u16) -> Option<serde_json::Value> {
     let value = response_json(port, "/api/traces/snapshot")?;
-    (value["adapter"] == "codex-otlp-tool-result-v1"
+    ((value["receiver_version"] == 1 || value["adapter"] == "codex-otlp-tool-result-v1")
         && value["enabled"] == true
         && matches!(
             value["status"].as_str(),
@@ -312,6 +326,28 @@ fn enable(
     }
     if launchctl(&["print", &paths.job()])? {
         let installed = paths.install()?;
+        if shared::only(paths) {
+            if installed.config != paths.config
+                || import.is_some()
+                || installed.trace_port != trace_port
+                || installed.web_port != web_port
+                || !healthy(&installed)
+                || read(&paths.plist)? != plist(&paths.root, &installed, &paths.label)
+            {
+                return Err(io::Error::other("Shared service settings changed"));
+            }
+            let old = read_optional(&paths.config)?;
+            let fragment = read(&paths.root.join("otel.toml"))?;
+            let updated =
+                setup_config::enable(old.as_deref().unwrap_or_default(), None, &fragment)?;
+            fs::create_dir_all(paths.config.parent().unwrap())?;
+            write_atomic(&paths.config, updated.as_bytes(), old.as_deref())?;
+            fs::remove_file(paths.root.join("receiver-only"))?;
+            if inspect_calls != installed.inspect_calls {
+                lifecycle::upgrade(paths, executable, Some(inspect_calls))?;
+            }
+            return Ok(());
+        }
         if inspect_calls && (!installed.inspect_calls || !installed.trace_links) {
             return Err(io::Error::other(
                 "Use tracing upgrade --inspect-calls to enable inspection on the running collector",
@@ -436,6 +472,9 @@ fn enable(
         let _ = fs::remove_file(&paths.plist);
         return Err(error);
     }
+    if shared::only(paths) {
+        fs::remove_file(paths.root.join("receiver-only"))?;
+    }
     status(paths)?;
     eprintln!(
         "Tracing installed. Restart Codex once if this endpoint/credential was not already loaded. Capture remains enabled across app restarts and starts at login. History is in memory."
@@ -452,41 +491,59 @@ fn disable(paths: &Paths) -> io::Result<()> {
             "Service definition changed since setup; preserved it",
         ));
     }
-    let owned = read(&paths.root.join("otel.toml"))?;
-    let old = read_optional(&install.config)?;
-    let updated = setup_config::disable(old.as_deref().unwrap_or(""), &owned)?;
-    if old.is_some() {
-        write_atomic(&install.config, updated.as_bytes(), old.as_deref())?;
+    if !shared::only(paths) {
+        let owned = read(&paths.root.join("otel.toml"))?;
+        let old = read_optional(&install.config)?;
+        let updated = setup_config::disable(old.as_deref().unwrap_or(""), &owned)?;
+        if old.is_some() {
+            write_atomic(&install.config, updated.as_bytes(), old.as_deref())?;
+        }
     }
-    if launchctl(&["print", &paths.job()])? && !launchctl(&["bootout", &paths.job()])? {
-        return Err(io::Error::other(
-            "Exporter settings removed, but service unload failed; retry tracing disable",
-        ));
+    if clients::active(&paths.root) {
+        if !shared::only(paths) {
+            write_atomic(&paths.root.join("receiver-only"), b"1", None)?;
+            lifecycle::stop(paths, &install)?;
+            lifecycle::start(paths, &install)?;
+        }
+        return Ok(());
     }
+    lifecycle::stop(paths, &install)?;
     if paths.plist.exists() {
         fs::remove_file(&paths.plist)?;
-    }
-    // bootout can return before the process has released its listeners.
-    // Wait for bounded shutdown so an immediate enable is reliable.
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let (Ok(_intake), Ok(_dashboard)) = (
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.trace_port)),
-            TcpListener::bind((Ipv4Addr::LOCALHOST, install.web_port)),
-        ) {
-            break;
-        }
-        if Instant::now() >= until {
-            return Err(io::Error::other(
-                "Tracing disabled, but ports are still occupied; wait for shutdown before re-enabling",
-            ));
-        }
-        thread::sleep(Duration::from_millis(100));
     }
     println!(
         "Tracing disabled. Restart Codex to unload its in-memory exporter. Private backup and credential retained for re-enabling."
     );
     Ok(())
+}
+
+// Keep older managers out with their create-new marker. The directory
+// lock is released by the kernel even on a crash. Only our versioned
+// marker is safe to reclaim after acquiring that lock.
+const LOCK_MARKER: &str = "tell-tail setup v2\n";
+fn with_setup_lock(root: &Path, apply: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let busy = || io::Error::other("Another setup is in progress · retry later");
+    let directory = fs::File::open(root)?;
+    rustix::fs::flock(
+        &directory,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .map_err(|_| busy())?;
+    let path = root.join("setup.lock");
+    match read_optional(&path)?.as_deref() {
+        Some(LOCK_MARKER) => (),
+        Some(_) => return Err(busy()),
+        None => {
+            let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+            tmp.write_all(LOCK_MARKER.as_bytes())?;
+            tmp.persist_noclobber(&path).map_err(|e| e.error)?;
+        }
+    }
+    let result = apply();
+    if read(&path).is_ok_and(|value| value == LOCK_MARKER) {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 pub fn run(args: Args) -> io::Result<()> {
@@ -530,10 +587,7 @@ pub fn run(args: Args) -> io::Result<()> {
     let uninstalling = matches!(args.command, Action::Uninstall);
     let executable = std::env::current_exe()?;
     private_dir(&paths.root)?;
-    let lock_path = paths.root.join("setup.lock");
-    let _lock = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&lock_path)
-        .map_err(|_| io::Error::other("Setup is already running or was interrupted; inspect/remove setup.lock before retrying"))?;
-    let result = match args.command {
+    let result = with_setup_lock(&paths.root, || match args.command {
         Action::Enable {
             trace_port,
             web_port,
@@ -554,9 +608,7 @@ pub fn run(args: Args) -> io::Result<()> {
         #[cfg(feature = "desktop-panel")]
         Action::Panel => unreachable!(),
         Action::Status => unreachable!(),
-    };
-    drop(_lock);
-    let _ = fs::remove_file(lock_path);
+    });
     if uninstalling && result.is_ok() {
         // Remove only an empty managed directory; preserve any unrecognized user files.
         let _ = fs::remove_dir(&paths.root);
@@ -567,6 +619,23 @@ pub fn run(args: Args) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_reclaims_only_its_own_interrupted_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("setup.lock");
+        fs::write(&path, LOCK_MARKER).unwrap();
+        with_setup_lock(root, || {
+            assert!(with_setup_lock(root, || Ok(())).is_err());
+            assert_eq!(read(&path).unwrap(), LOCK_MARKER);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!path.exists());
+        fs::write(&path, "").unwrap();
+        assert!(with_setup_lock(root, || Ok(())).is_err());
+        assert_eq!(read(&path).unwrap(), "");
+    }
     #[test]
     fn atomic_writes_are_private_and_refuse_concurrent_edits() {
         let dir = tempfile::tempdir().unwrap();

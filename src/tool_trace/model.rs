@@ -13,6 +13,7 @@ pub enum Phase {
     Failed,
     Cancelled,
     Denied,
+    TimedOut,
 }
 
 /// Input is intentionally not serializable: raw correlation identifiers must
@@ -20,6 +21,11 @@ pub enum Phase {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Observation {
+    #[serde(skip)]
+    pub project: crate::project::scope::Evidence,
+    #[serde(default)]
+    pub origin: super::agent::Origin,
+    pub parent_call_id: Option<String>,
     pub workspace: Option<crate::history::workspace::ReportedWorkspace>,
     #[serde(skip)]
     pub inspection: Option<Arc<Inspection>>,
@@ -64,7 +70,7 @@ impl Observation {
         if ![&self.source, &self.source_epoch, &self.execution_id]
             .into_iter()
             .all(|s| identifier(s))
-            || [&self.call_id, &self.event_id]
+            || [&self.call_id, &self.event_id, &self.parent_call_id]
                 .into_iter()
                 .any(|s| s.as_deref().is_some_and(|s| !identifier(s)))
             || !label(&self.tool)
@@ -120,6 +126,13 @@ pub enum DurationBasis {
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Call {
+    #[serde(skip)]
+    pub project: crate::project::scope::Evidence,
+    pub origin: super::agent::Origin,
+    #[serde(skip)]
+    pub invocation: Option<String>,
+    #[serde(skip)]
+    pub parent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::history::workspace::Workspace>,
     #[serde(skip)]

@@ -65,7 +65,7 @@ def event(root, second, run, status):
 
 
 @contextmanager
-def collector(root):
+def collector(root, inspect=True):
     (root / "desktop").mkdir()
     (root / "desktop" / "events.log").touch()
     (root / "empty-index").touch()
@@ -73,8 +73,9 @@ def collector(root):
         (root / name).touch()
     child = subprocess.Popen([BINARY, "ai", "--source=codex-desktop", "--log-dir", root / "desktop",
                               "--output=web", "--trace-port=0", "--trace-token-file", root / "key",
-                              "--inspect-chat-index", root / "empty-index", "--sources-file", root / "registry.json"],
-                             cwd=root, env={**os.environ, "HOME": str(root)}, stdout=subprocess.DEVNULL,
+                              *(["--inspect-chat-index", root / "empty-index"] if inspect else []),
+                              "--trace-config-out", root / "otel.toml", "--sources-file", root / "registry.json"],
+                             cwd=root, env={**os.environ, "HOME": str(root), "TELL_TAIL_HISTORY_DIR": str(root / "history")}, stdout=subprocess.DEVNULL,
                              stderr=subprocess.PIPE, bufsize=0)
     try:
         ports = {}

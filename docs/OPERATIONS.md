@@ -27,7 +27,7 @@ is opt-in. To preserve one investigation, [export a frozen incident](DESKTOP-ACT
 | A missing file or **Partial** scan | Press **s** to rescan. Use **a** in the picker for a relative path, including a file that hasn't been created yet. Check the [scan limits](WORKSPACES.md#what-is-discovered). |
 | My choices disappeared | **w** watches once. Edits made directly in Watch last for that session. Use **s**, edit and press **Enter** to save for this directory. Another worktree has a separate list. |
 | **Waiting** or zero records | Confirm the path and have the application write a complete new line. Project Watch starts at the end of an existing file. |
-| No desktop rows | Automatic client discovery uses supported macOS logs. A client must have written a recognized log. Linux and builds without managed capture support don't offer the three Mac settings. |
+| No desktop rows | Automatic client discovery uses supported macOS logs. A client must have written a recognized log. Linux and builds without managed capture support don't offer Mac login service management. |
 | **?** under **Now** | Tell-Tail couldn't verify the setting. Check whether another exporter owns the configuration or whether the private history store is accessible. Opening the picker leaves those settings alone. |
 | History is on but empty | A desktop collector needs to receive new activity. History stores tool and MCP summaries. Project file contents and earlier calls aren't imported by the switch. |
 
@@ -41,8 +41,11 @@ MCP startup events alone can't verify tool delivery.
 
 If the row says **Offline** or the collector disconnects, project files keep
 running. Once the collector is available, press **s** and **Enter** to
-reconnect. If the picker offers a collector update, review it first. A
-restart clears the collector's recent in-memory activity.
+reconnect. For an owned collector that is stopped or needs updating,
+press **r** in the picker, review with **Enter** and confirm with **y**.
+A restart clears recent in-memory activity. Press **v** on the configured
+client to check its delivery path and then run a real tool. **Now** can
+show **On** while a client is still waiting for reload.
 
 Run `tell-tail doctor` with Tell-Tail 0.6.0 or later to see which signals the
 collector has received. A healthy listener can still be waiting for its first
@@ -182,3 +185,52 @@ works. At 80 × 24, a single file or pipe expands into a chart and error
 table. With [several sources](MONITORING.md#several-sources-at-80--24), the
 dock follows the highlighted row. See the
 [controls and display guide](MONITORING.md#reviewing-and-controlling-the-display).
+
+### Recover a reviewed observer change
+
+In the development picker, an owned observer has a private receipt with the
+original file, exact installed bytes and format version. Treat receipts like
+the original settings. They can contain existing secrets. The credential is
+in a separate private grant. If another program edited the file, Tell-Tail
+leaves it in place and reports a conflict. Reopen **s** after resolving a
+conflicting policy or client edit. Clearing a project row only hides it.
+Disabling an unchanged observer restores the original file or removes a
+file created by Tell-Tail.
+
+A shared Mac login service can run with no Codex exporter. Removing one
+observer keeps the other grants active. Revoking access restarts the
+collector to clear private in-memory revisions. Files in project Watch
+remain session-owned. Uninstall checks the owned client files before
+removing credentials. A managed destination or modified file blocks
+automatic replacement.
+
+For a shared Codex home, restart clients using that home after exporter
+changes. Check for an actual tool result after restart. An interactive
+session using another home may have a different destination.
+
+Claude Code changes apply to fresh local processes. If an inherited OTLP
+destination or managed setting controls delivery, keep that policy and
+skip the row. Neither a project file nor a remote relay is needed.
+
+### OpenCode service discovery in this checkout
+
+The project reader uses the private XDG state registration and HTTP Basic
+authentication for an existing IPv4 loopback OpenCode v2 service. It checks
+the process ID and version against the [public info endpoint](https://opencode.ai/docs/build/api)
+and resolves the selected directory through the location API. It disables
+proxies and redirects. The registration password stays in memory. The
+reader never changes the private service configuration, stops the server
+or opens its database. OpenCode 1.19.6 lacks this discovery contract.
+
+The v2 service already provides the required tool states and timing.
+A [server plugin](https://opencode.ai/docs/build/plugins/server/) would
+install code in OpenCode's process. Its [OTLP settings](https://opencode.ai/docs/troubleshooting/)
+would affect that process across projects and could compete with existing
+destinations. This checkout enables neither fallback. Unknown versions,
+missing authentication and remote endpoints stay offline. No additional
+user setup command is required.
+
+A shared receiver can keep running with Codex disabled. An upgrade or
+rollback must still serve the remaining observers. Tell-Tail checks their
+scope protocol before accepting the replacement and restores the prior
+collector on failure. No Codex exporter is added during that transition.

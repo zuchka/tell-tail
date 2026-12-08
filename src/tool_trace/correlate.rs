@@ -25,6 +25,10 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                project: observation.project.clone(),
+                origin: observation.origin,
+                invocation: None,
+                parent: None,
                 workspace: None,
                 history_key: None,
                 inspection: observation.inspection.clone(),
@@ -60,9 +64,20 @@ impl Tracked {
     pub fn observe(&mut self, o: &Observation, received_ms: i64) -> bool {
         let before = self.call.clone();
         let c = &mut self.call;
+        if c.project != o.project {
+            c.project = Default::default();
+        }
         if c.tool != o.tool || c.server != o.server || c.plugin != o.plugin {
             c.status = Status::Conflict;
             return *c != before;
+        }
+        if o.origin.agent == super::agent::Agent::Pi {
+            if c.inspection.is_none() {
+                c.inspection = o.inspection.clone()
+            }
+            if o.origin.method == super::agent::Method::Extension {
+                c.origin = o.origin
+            }
         }
         if o.phase == Phase::Started {
             if c.start_observed && c.started_ms != o.timestamp_ms {
@@ -79,6 +94,22 @@ impl Tracked {
                 execution_success: o.execution_success,
                 tool_error: o.tool_error,
             };
+            // Pi writes the message after finalizing the tool. These clocks can
+            // differ and the saved message may omit the execution duration.
+            if o.origin.agent == super::agent::Agent::Pi
+                && let Some(old) = &self.terminal
+                && old.phase == t.phase
+                && old.tool_error == t.tool_error
+                && old.execution_success == t.execution_success
+                && (old.duration.is_none() || t.duration.is_none() || old.duration == t.duration)
+            {
+                if c.duration_ms.is_none() && t.duration.is_some() {
+                    c.duration_ms = t.duration;
+                    c.duration_basis = Some(DurationBasis::SourceReported);
+                    self.terminal = Some(t);
+                }
+                return *c != before;
+            }
             if self.terminal.as_ref().is_some_and(|old| old != &t) {
                 // Preserve the original evidence and mark disagreement explicitly.
                 c.status = Status::Conflict;
@@ -98,7 +129,7 @@ impl Tracked {
                             Status::Failed
                         }
                         Phase::Completed => Status::Completed,
-                        Phase::Failed => Status::Failed,
+                        Phase::Failed | Phase::TimedOut => Status::Failed,
                         Phase::Cancelled => Status::Cancelled,
                         Phase::Denied => Status::Denied,
                         Phase::Started => unreachable!(),
@@ -110,7 +141,10 @@ impl Tracked {
                 }
             }
         }
-        if c.duration_basis != Some(DurationBasis::SourceReported) && c.status != Status::Denied {
+        if c.origin.agent != super::agent::Agent::Pi
+            && c.duration_basis != Some(DurationBasis::SourceReported)
+            && c.status != Status::Denied
+        {
             c.duration_ms = c
                 .completed_ms
                 .zip(c.started_ms)
@@ -140,6 +174,9 @@ mod tests {
     use super::*;
     fn observation(phase: Phase, time: Option<i64>) -> Observation {
         Observation {
+            project: Default::default(),
+            origin: Default::default(),
+            parent_call_id: None,
             workspace: None,
             inspection: None,
             schema_version: 1,

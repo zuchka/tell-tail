@@ -55,6 +55,10 @@ pub enum Facts {
 /// generic attributes map, raw body, URL, path, or native conversation identifier.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
+    #[serde(skip)]
+    pub project: crate::project::scope::Evidence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::tool_trace::agent::Origin>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rollout: Option<crate::history::rollout::Evidence>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,6 +143,8 @@ impl Item {
     pub fn observation(category: Category, kind: &'static str, summary: &'static str) -> Self {
         Self {
             workspace: None,
+            project: Default::default(),
+            origin: None,
             rollout: None,
             facts: None,
             inspection: None,

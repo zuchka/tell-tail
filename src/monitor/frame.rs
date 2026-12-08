@@ -6,6 +6,7 @@ pub const MAX_BYTES: usize = 512 * 1024;
 pub const VERSION: u8 = 1;
 pub const MAX_ROWS: usize = 64;
 pub const MAX_NOTES: usize = 20;
+pub const PRIVATE_INPUT: &str = "Private input available · i Show/hide";
 
 // Paired with Frame::epoch, even when there is no projected activity row.
 #[cfg(feature = "web")]
@@ -80,6 +81,12 @@ pub struct Note {
     pub details: Vec<String>,
     pub fatal: bool,
     pub failed: bool,
+}
+
+impl Note {
+    pub fn offers_input(&self) -> bool {
+        self.details.iter().any(|d| d == PRIVATE_INPUT)
+    }
 }
 
 // The browser receives only the evidence needed to explain this preview.

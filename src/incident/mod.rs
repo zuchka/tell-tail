@@ -39,6 +39,11 @@ impl Selection {
                 matches!(
                     s,
                     "codex_exporter"
+                        | "claude_code"
+                        | "pi"
+                        | "cursor_editor"
+                        | "cursor_terminal"
+                        | "opencode"
                         | "synthetic_replay"
                         | "codex_cli"
                         | "chatgpt_codex_desktop"

@@ -48,5 +48,17 @@ The full reader also lets you compare servers. Choose **Passive MCP server**, ap
 
 Silence proves nothing about recovery. If Tell-Tail can’t match the run or order its events, recovery remains indeterminate.
 
+The development picker uses one Codex exporter for CLI and Desktop when
+they share a home. Passive server diagnostics are independent of tool
+results. A matching tool name alone cannot identify the originating chat.
+
+Claude Code tool results arrive through authenticated telemetry. **Claude
+Desktop MCP** reads existing server diagnostics independently. A successful
+server startup cannot verify that a tool executed successfully.
+
+A Desktop installation alone does not establish that the local Code tab
+is installed or exporting. SSH and cloud sessions may run on another
+machine. Local setup never installs a remote relay.
+
 [Find unreliable tools →](reliability.md) [Check missing signals →](doctor.md)
 { .next }

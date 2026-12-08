@@ -1,5 +1,7 @@
 //! Authenticated loopback OTLP HTTP/protobuf intake; no raw payload storage.
 use super::{
+    agent::Agent,
+    bridge::{self, Grant},
     live::Shared,
     otlp::{self, Batch},
 };
@@ -36,6 +38,7 @@ struct App {
     shared: Shared,
     host: String,
     token: String,
+    grants: std::path::PathBuf,
     epoch: String,
     inspect: bool,
     queue: SyncSender<Batch>,
@@ -110,6 +113,7 @@ impl Running {
         let queue_state = shared.clone();
         let queued_events = Arc::new(AtomicUsize::new(0));
         let consumer_events = queued_events.clone();
+        let grants = key_path.with_extension("agents");
         let consumer = thread::Builder::new()
             .name("tell-tail-trace-store".into())
             .spawn(move || {
@@ -117,9 +121,23 @@ impl Running {
                     if let Some(names) = names.as_mut().filter(|_| !batch.observations.is_empty()) {
                         names.refresh();
                         for observation in &mut batch.observations {
-                            if let Some(context) = &mut observation.inspection {
+                            if observation.origin.agent == Agent::Codex
+                                && let Some(context) = &mut observation.inspection
+                            {
                                 Arc::make_mut(context).chat = names.get(&observation.execution_id);
                             }
+                        }
+                    }
+                    if batch
+                        .observations
+                        .first()
+                        .is_some_and(|o| o.origin.agent == Agent::ClaudeCode)
+                        && let Ok(grant) = Grant::read(&grants, Agent::ClaudeCode)
+                        && grant.inspect
+                        && let Some(root) = grant.projects
+                    {
+                        for o in batch.observations.iter_mut().take(16) {
+                            super::claude_inspect::enrich(&root, o);
                         }
                     }
                     let count = batch.observations.len() + batch.links.len();
@@ -133,7 +151,15 @@ impl Running {
                     }
                     for o in batch.observations {
                         match s.store.accept(o, now, false) {
-                            Ok(_) => s.last_result_ms = Some(now),
+                            Ok(Some(c))
+                                if c.completion_observed && c.terminal_received_ms == Some(now) =>
+                            {
+                                s.results.insert(c.origin.agent, now);
+                                if c.origin.agent == Agent::Codex {
+                                    s.last_result_ms = Some(now)
+                                }
+                            }
+                            Ok(_) => (),
                             Err(_) => {
                                 s.rejected_records += 1;
                                 s.last_rejection = Some("invalid_observation");
@@ -154,6 +180,7 @@ impl Running {
             shared: shared.clone(),
             host: host.clone(),
             token,
+            grants: key_path.with_extension("agents"),
             epoch,
             inspect,
             queue: tx,
@@ -210,7 +237,7 @@ impl Drop for Running {
         let _ = self.join();
     }
 }
-fn request_status(req: &Request, app: &App) -> Option<StatusCode> {
+fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<StatusCode> {
     let h = req.headers();
     if req.uri().authority().is_some()
         || req.uri().scheme().is_some()
@@ -221,13 +248,19 @@ fn request_status(req: &Request, app: &App) -> Option<StatusCode> {
     if h.contains_key(header::ORIGIN) {
         return Some(StatusCode::FORBIDDEN);
     }
+    // Older local Claude runtimes stream protobuf without a length. Hyper
+    // handles framing. Keep the same byte cap and absolute deadline.
+    let chunked = req.uri().path() == "/v1/agents/claude_code/logs"
+        && !h.contains_key(header::CONTENT_LENGTH)
+        && h.get_all(header::TRANSFER_ENCODING).iter().count() == 1
+        && h[header::TRANSFER_ENCODING] == "chunked";
     for name in [
         "host",
         "content-length",
         "content-type",
         "x-tell-tail-probe-key",
     ] {
-        if h.get_all(name).iter().count() != 1 {
+        if !(chunked && name == "content-length") && h.get_all(name).iter().count() != 1 {
             return Some(StatusCode::BAD_REQUEST);
         }
     }
@@ -235,7 +268,7 @@ fn request_status(req: &Request, app: &App) -> Option<StatusCode> {
         return Some(StatusCode::FORBIDDEN);
     }
     let supplied = h["x-tell-tail-probe-key"].as_bytes();
-    let expected = app.token.as_bytes();
+    let expected = grant.map_or(&app.token, |g| &g.token).as_bytes();
     if supplied.len() != expected.len()
         || supplied
             .iter()
@@ -245,11 +278,19 @@ fn request_status(req: &Request, app: &App) -> Option<StatusCode> {
     {
         return Some(StatusCode::FORBIDDEN);
     }
-    if h.contains_key(header::TRANSFER_ENCODING)
+    if (!chunked && h.contains_key(header::TRANSFER_ENCODING))
         || h.contains_key(header::CONTENT_ENCODING)
-        || h[header::CONTENT_TYPE] != "application/x-protobuf"
+        || h[header::CONTENT_TYPE]
+            != if grant.is_some() && req.uri().path() != "/v1/agents/claude_code/logs" {
+                "application/json"
+            } else {
+                "application/x-protobuf"
+            }
     {
         return Some(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    if chunked {
+        return None;
     }
     let length = h[header::CONTENT_LENGTH]
         .to_str()
@@ -265,7 +306,32 @@ fn request_status(req: &Request, app: &App) -> Option<StatusCode> {
 }
 async fn intake(State(app): State<App>, req: Request) -> Response {
     let result = async {
-        if let Some(status) = request_status(&req, &app) {
+        let grant = if let Some(name) = req.uri().path().strip_prefix("/v1/agents/") {
+            let name = name
+                .strip_suffix("/check")
+                .or_else(|| name.strip_suffix("/logs"))
+                .or_else(|| name.strip_suffix("/session"))
+                .unwrap_or(name);
+            let Some(agent) = Agent::ALL
+                .into_iter()
+                .find(|a| *a != Agent::Codex && a.client() == name)
+            else {
+                return StatusCode::FORBIDDEN;
+            };
+            let Ok(grant) = Grant::read(&app.grants, agent) else {
+                return StatusCode::FORBIDDEN;
+            };
+            if app.host != format!("127.0.0.1:{}", grant.port) {
+                return StatusCode::FORBIDDEN;
+            }
+            Some(grant)
+        } else {
+            None
+        };
+        if grant.is_none() && app.grants.with_file_name("receiver-only").is_file() {
+            return StatusCode::FORBIDDEN;
+        }
+        if let Some(status) = request_status(&req, &app, grant.as_ref()) {
             if let Ok(mut s) = app.shared.lock() {
                 s.last_rejection = Some(match status {
                     StatusCode::PAYLOAD_TOO_LARGE => "body_limit",
@@ -276,13 +342,35 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
             }
             return status;
         }
+        if req.uri().path().ends_with("/check") {
+            return if req.headers()[header::CONTENT_LENGTH] == "0" {
+                StatusCode::OK
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+        }
+        let saved = req.uri().path() == "/v1/agents/pi/session";
+        let claude = req.uri().path() == "/v1/agents/claude_code/logs";
         let spans = req.uri().path() == "/v1/traces";
         let body =
             match tokio::time::timeout(TIMEOUT, to_bytes(req.into_body(), otlp::MAX_BODY)).await {
                 Ok(Ok(b)) => b,
                 _ => return StatusCode::BAD_REQUEST,
             };
-        let decoded = if spans {
+        let decoded = if claude {
+            otlp::claude::decode(&body, &app.epoch)
+        } else if let Some(grant) = &grant {
+            bridge::decode(&body, grant, &app.epoch).map(|mut batch| {
+                if saved {
+                    for o in &mut batch.observations {
+                        o.origin.method = super::agent::Method::Session;
+                        o.inspection = None;
+                        o.parent_call_id = None;
+                    }
+                }
+                batch
+            })
+        } else if spans {
             otlp::decode_links(&body)
         } else {
             otlp::decode_inspected(&body, &app.epoch, app.inspect)
@@ -337,7 +425,13 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
 }
 async fn serve(listener: TcpListener, app: App, stop: Arc<AtomicUsize>) -> io::Result<()> {
     let listener = tokio::net::TcpListener::from_std(listener)?;
-    let mut router = Router::new().route("/v1/logs", post(intake));
+    let mut router = Router::new()
+        .route("/v1/logs", post(intake))
+        .route("/v1/check", post(intake))
+        .route("/v1/agents/pi/session", post(intake))
+        .route("/v1/agents/claude_code/logs", post(intake))
+        .route("/v1/agents/{agent}/check", post(intake))
+        .route("/v1/agents/{agent}", post(intake));
     if app.inspect {
         router = router.route("/v1/traces", post(intake));
     }
@@ -438,6 +532,7 @@ mod saturation_tests {
             shared: shared.clone(),
             host: "127.0.0.1:4318".into(),
             token: "a".repeat(64),
+            grants: Default::default(),
             epoch: "epoch".into(),
             inspect: false,
             queue,
@@ -460,5 +555,115 @@ mod saturation_tests {
         assert_eq!(budget.load(Ordering::Relaxed), 1024);
         assert_eq!(shared.lock().unwrap().accepted_batches, 0);
         assert_eq!(shared.lock().unwrap().rejected_batches, 1);
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, sync::Mutex};
+    #[test]
+    fn only_claude_logs_admit_authenticated_chunked_protobuf() {
+        let (queue, _rx) = mpsc::sync_channel(1);
+        let app = App {
+            shared: Default::default(),
+            host: "127.0.0.1:4318".into(),
+            token: "a".repeat(64),
+            grants: Default::default(),
+            epoch: "test".into(),
+            inspect: false,
+            queue,
+            queued_events: Default::default(),
+        };
+        let grant = Grant {
+            agent: Agent::ClaudeCode,
+            port: 4318,
+            token: "b".repeat(64),
+            projects: None,
+            inspect: false,
+        };
+        let req = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header("host", &app.host)
+                .header("transfer-encoding", "chunked")
+                .header("content-type", "application/x-protobuf")
+                .header("x-tell-tail-probe-key", &grant.token)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        assert_eq!(
+            request_status(&req("/v1/agents/claude_code/logs"), &app, Some(&grant)),
+            None
+        );
+        assert!(request_status(&req("/v1/logs"), &app, None).is_some());
+    }
+    #[test]
+    fn bridge_is_authenticated_scoped_bounded_and_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test key");
+        let state = Arc::new(Mutex::new(super::super::live::State::default()));
+        let stop = Arc::new(AtomicUsize::new(0));
+        let mut running =
+            Running::start(0, &path, None, None, state.clone(), stop.clone()).unwrap();
+        let grants = path.with_extension("agents");
+        fs::create_dir(&grants).unwrap();
+        let grant = Grant {
+            projects: None,
+            agent: Agent::Pi,
+            token: "a".repeat(64),
+            inspect: false,
+            port: running.port,
+        };
+        let file = Grant::path(&grants, Agent::Pi);
+        fs::write(&file, serde_json::to_vec(&grant).unwrap()).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let client: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let send = |agent: &str, key: &str, data: &str| {
+            client
+                .post(format!(
+                    "http://127.0.0.1:{}/v1/agents/{agent}",
+                    running.port
+                ))
+                .header("x-tell-tail-probe-key", key)
+                .content_type("application/json")
+                .send(data)
+                .unwrap()
+                .status()
+                .as_u16()
+        };
+        let body = r#"{"version":1,"session":"PRIVATE","call":"PRIVATE","phase":"completed","tool":"bash","command":"PRIVATE"}"#;
+        assert_eq!(send("pi/check", &grant.token, ""), 200);
+        {
+            let s = state.lock().unwrap();
+            assert!(s.results.is_empty() && s.last_received_ms.is_none());
+            assert_eq!(s.accepted_batches, 0);
+            assert_eq!(s.store.snapshot().retained_calls, 0);
+        }
+        assert_eq!(send("pi", "wrong", body), 403);
+        assert_eq!(send("cursor_editor", &grant.token, body), 403);
+        assert_eq!(send("pi", &grant.token, "[]"), 400);
+        assert_eq!(send("pi", &grant.token, &"x".repeat(16385)), 400);
+        assert_eq!(send("pi", &grant.token, body), 200);
+        for _ in 0..100 {
+            if !state.lock().unwrap().results.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let s = state.lock().unwrap();
+        let calls = s.store.updates_after(0);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].origin.agent, Agent::Pi);
+        assert!(calls[0].inspection.is_none() && s.last_result_ms.is_none());
+        assert!(!serde_json::to_string(&calls).unwrap().contains("PRIVATE"));
+        drop(s);
+        stop.store(1, Ordering::Relaxed);
+        running.join().unwrap();
     }
 }

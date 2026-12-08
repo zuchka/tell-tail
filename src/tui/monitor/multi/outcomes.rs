@@ -77,7 +77,9 @@ impl Evidence {
                     }
                     item.context = format!("Host {}", status.to_ascii_lowercase());
                     item.detail = format!("Host {status} · call #{}", n.id);
-                    item.result = if let Some(code) = exit(n) {
+                    item.result = if matches!(status, "Denied" | "Cancelled") {
+                        status.into()
+                    } else if let Some(code) = exit(n) {
                         format!("Exit {code}")
                     } else if n.failed {
                         "Failed".into()
@@ -89,7 +91,14 @@ impl Evidence {
                         "Unknown".into()
                     };
                 }
-                self.proof = format!("{}   ·   Result metadata only", quantity(results, "result"));
+                let coverage = if row.notes.iter().any(|n| field(n, "Command · ").is_some()) {
+                    "Commands in Inspect"
+                } else if row.notes.iter().any(Note::offers_input) {
+                    "Private input on request"
+                } else {
+                    "Result metadata only"
+                };
+                self.proof = format!("{}   ·   {coverage}", quantity(results, "result"));
                 self.coverage = format!(
                     "{} · {failed} failed in {seconds}s",
                     quantity(calls, "call")

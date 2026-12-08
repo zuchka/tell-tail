@@ -194,7 +194,14 @@ async fn detail(State(app): State<App>, Path(id): Path<u64>, req: Request) -> Re
     }
     match s.store.detail(id, as_of.unwrap_or(snap.watermark)) {
         Ok(call) if p.contains_key("input") => private_input(&req, call.inspection.as_deref()),
-        Ok(call) => json(&call),
+        Ok(call) => {
+            let parent = s.store.parent_at(&call, as_of.unwrap_or(snap.watermark));
+            let mut detail = serde_json::json!(call);
+            if let Some(id) = parent {
+                detail["parent_id"] = serde_json::Value::String(id.to_string());
+            }
+            json(&detail)
+        }
         Err(e) => failure(e),
     }
 }

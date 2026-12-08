@@ -1067,6 +1067,7 @@ dependencies = [
 name = "tell-tail"
 version = "0.7.0"
 dependencies = [
+ "base64",
  "clap",
  "crossterm",
  "memchr",
