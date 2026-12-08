@@ -89,7 +89,12 @@ impl Evidence {
                         "Unknown".into()
                     };
                 }
-                self.proof = format!("{}   ·   Result metadata only", quantity(results, "result"));
+                let coverage = if row.notes.iter().any(|n| field(n, "Command · ").is_some()) {
+                    "Commands in Inspect"
+                } else {
+                    "Result metadata only"
+                };
+                self.proof = format!("{}   ·   {coverage}", quantity(results, "result"));
                 self.coverage = format!(
                     "{} · {failed} failed in {seconds}s",
                     quantity(calls, "call")

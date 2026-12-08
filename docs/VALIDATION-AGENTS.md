@@ -196,3 +196,7 @@ Checked the walkthrough against the synthetic picker capture and the packaged PT
 ## 4.4b · Verify a real Claude Code denial separately from executed failures
 
 `python scripts/check_agent_clients.py claude` passed on macOS with Claude Code CLI 2.1.220 and inspection both off and on. The isolated mock model requested two reads and one write under the client’s noninteractive permission policy. The client reported one denial and created no file. Tell-Tail showed one timed success, one timed failure and one denial with no duration or execution verdict. A safe printf was allowed by this client, so the test deliberately uses a disposable file write. Actual nested-agent linkage remains unverified.
+
+## 7.3b · Verify opted-in shell evidence against a running OpenCode service
+
+`python scripts/check_opencode.py` passed on the isolated macOS 2.4.6 service with two read attempts and a harmless shell command. Watch counted three calls and one failure without showing the command. Inspect showed the command and duration, and its coverage label now reflects that permission. Reconnect, opt-out and resume passed. All 17 `cargo test --locked --lib tui::monitor::multi` tests passed. The first assertion looked for the coverage label in Watch. The corrected probe verifies it inside Inspect.

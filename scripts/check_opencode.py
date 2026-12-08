@@ -27,6 +27,22 @@ class Local(BaseHTTPRequestHandler):
             )
             for i, file in enumerate(["demo.log", "absent.log"])
         ]
+        calls.append(
+            dict(
+                index=2,
+                id="test2",
+                type="function",
+                function=dict(
+                    name="shell",
+                    arguments=json.dumps(
+                        dict(
+                            command="printf INSPECT_TEST",
+                            description="test local command",
+                        )
+                    ),
+                ),
+            )
+        )
         text = dict(role="assistant", content="done")
         self.send_response(200)
         if not data.get("stream"):
@@ -124,7 +140,7 @@ def run(home, model):
             t.expect("Command inspection off", key=b"i")
             t.expect("0 selected", key=b"c")
             t.expect(
-                "LIVE", "OpenCode", "No results", key=b"\x1b[F \r", absent=["PRIVATE"]
+                "LIVE", "OpenCode", "No results", key=b"\x1b[Fi\r", absent=["PRIVATE"]
             )
             result = subprocess.run(
                 [
@@ -134,7 +150,7 @@ def run(home, model):
                     "json",
                     "--model",
                     "probe/coder",
-                    "Use the two local read tools",
+                    "Use the local read and shell tools",
                 ],
                 cwd=project,
                 capture_output=True,
@@ -146,13 +162,29 @@ def run(home, model):
                 for entry in map(json.loads, result.stdout.splitlines())
                 if entry["type"] == "tool_use"
             ]
-            assert sorted(states) == ["completed", "error"], states
-            t.expect("1 failed", "2 calls", absent=["PRIVATE"])
+            assert sorted(states) == ["completed", "completed", "error"], states
+            t.expect("1 failed", "3 calls", absent=["PRIVATE", "INSPECT_TEST"])
+            t.resize(104, 42)
+            t.expect("3 calls", "Last 60s", absent=["INSPECT_TEST"])
+            t.expect("FROZEN", "1/3", "Commands in Inspect", key=b"\r")
+            for i in (2, 3):
+                if "Command · printf INSPECT_TEST" in "\n".join(t.screen.display):
+                    break
+                t.expect(f"{i}/3", key=b"\x1b[C")
+            t.expect("Command · printf INSPECT_TEST", " ms", absent=["PRIVATE"])
+            t.expect("LIVE", key=b" ", absent=["INSPECT_TEST"])
             child.terminate()
             child.wait(timeout=8)
             t.expect("Offline")
             child = start()
-            t.expect("1 failed", absent=["PRIVATE"])
+            t.expect("1 failed", absent=["PRIVATE", "INSPECT_TEST"])
+            t.expect("commands on", key=b"s")
+            t.expect("Command inspection off", key=b"\x1b[Fi")
+            t.expect("LIVE", "Historical", key=b"\r", absent=["INSPECT_TEST"])
+            t.quit()
+        with Pane(home, "project") as t:
+            t.expect("LIVE", "Historical", absent=["INSPECT_TEST"])
+            t.expect("OpenCode", key=b"s", absent=["commands on"])
             t.quit()
         print(version, "service, tools and restart passed")
     finally:
