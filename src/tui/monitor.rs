@@ -16,6 +16,8 @@ use ratatui::{
 };
 
 mod chart;
+#[cfg(test)]
+mod evidence;
 mod inspect;
 pub(in crate::tui) mod multi;
 #[cfg(test)]
@@ -315,6 +317,46 @@ fn preview(
     line
 }
 
+fn finding(
+    v: &LogView<'_>,
+    review: &Review,
+    entries: &[&RecentError],
+    width: usize,
+    capacity: usize,
+) -> Line<'static> {
+    let retained = v
+        .snapshot
+        .recent_errors
+        .iter()
+        .filter(|e| v.period(e.elapsed_seconds) == Period::Covered)
+        .count();
+    let title = if review.fatal_only {
+        format!("Fatal only · {} retained", entries.len())
+    } else if v.total.errors > retained as u64 {
+        format!(
+            "{} in {}s · {retained} retained",
+            error_count(v.total.errors),
+            v.total.seconds
+        )
+    } else if v.period(entries[0].elapsed_seconds) == Period::Open {
+        "New error · current second".into()
+    } else if v.total.errors == 0 {
+        "Earlier errors · outside strip".into()
+    } else {
+        format!("{} in {}s", error_count(v.total.errors), v.total.seconds)
+    };
+    let pos = if entries.len() > capacity {
+        format!("{}/{}  ", review.offset + 1, entries.len())
+    } else {
+        String::new()
+    };
+    pair(
+        width,
+        Line::from(vec!["  ".into(), bold(title)]),
+        Line::from(dim(pos)),
+    )
+}
+
 fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
     let s = v.snapshot;
     let entries = review.entries(s);
@@ -355,38 +397,9 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
             count(s.totals.parse_failures)
         ))));
     } else {
-        let retained = s
-            .recent_errors
-            .iter()
-            .filter(|e| v.period(e.elapsed_seconds) == Period::Covered)
-            .count();
-        let title = if review.fatal_only {
-            format!("Fatal only · {} retained", entries.len())
-        } else if v.total.errors > retained as u64 {
-            format!(
-                "{} in {}s · {retained} retained",
-                error_count(v.total.errors),
-                v.total.seconds
-            )
-        } else if v.period(entries[0].elapsed_seconds) == Period::Open {
-            "New error · current second".into()
-        } else if v.total.errors == 0 {
-            "Earlier errors · outside strip".into()
-        } else {
-            format!("{} in {}s", error_count(v.total.errors), v.total.seconds)
-        };
         let selected = review.offset.min(entries.len() - 1);
         let start = selected.saturating_sub(2);
-        let pos = if entries.len() > 3 {
-            format!("{}/{}  ", selected + 1, entries.len())
-        } else {
-            String::new()
-        };
-        lines.push(pair(
-            width,
-            Line::from(vec!["  ".into(), bold(title)]),
-            Line::from(dim(pos)),
-        ));
+        lines.push(finding(v, review, &entries, width, 3));
         for (index, entry) in entries.iter().enumerate().skip(start).take(3) {
             lines.push(preview(v, entry, width, index == selected, review));
         }

@@ -1,0 +1,193 @@
+//! The standard file dock uses only the complete, sanitized errors already retained.
+use super::*;
+use crate::monitor::frame::Request;
+
+#[derive(serde::Deserialize)]
+struct Fields<'a> {
+    duration_ms: Option<u64>,
+    request_id: Option<&'a str>,
+    error: Option<&'a str>,
+}
+
+struct Http<'a> {
+    request: Request<'a>,
+    fields: Fields<'a>,
+}
+
+impl<'a> Http<'a> {
+    fn from_entry(entry: &'a RecentError) -> Option<Self> {
+        let request = Request::parse(&entry.preview, entry.truncated)?;
+        let fields: Fields = serde_json::from_str(&entry.preview).ok()?;
+        if fields
+            .request_id
+            .is_some_and(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return None;
+        }
+        Some(Self { request, fields })
+    }
+
+    fn route(&self) -> String {
+        format!("{} {}", self.request.method, self.request.path)
+    }
+
+    fn duration(&self) -> String {
+        self.fields.duration_ms.map_or_else(
+            || "—".into(),
+            |ms| {
+                if ms < 1000 {
+                    format!("{ms}ms")
+                } else {
+                    format!("{:.2}s", ms as f64 / 1000.)
+                }
+            },
+        )
+    }
+}
+
+fn column(text: &str, width: usize) -> String {
+    let mut value = clip(text, width - 1, false);
+    value.push_str(&" ".repeat(width.saturating_sub(Span::raw(&value).width())));
+    value
+}
+
+fn request_line(
+    v: &LogView<'_>,
+    review: &Review,
+    entry: &RecentError,
+    http: &Http<'_>,
+    width: usize,
+    selected: bool,
+) -> Line<'static> {
+    let tag = match v.period(entry.elapsed_seconds) {
+        Period::Open => "new",
+        Period::Older => "old",
+        Period::Covered => "",
+    };
+    let mut line = Line::from(vec![
+        Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
+        dim(column(
+            &format!("{} {tag}", receipt(v.snapshot, entry, review)),
+            14,
+        )),
+        column(&http.route(), 22).into(),
+        Span::styled(
+            column(&format!("HTTP {}", http.request.status), 15),
+            theme::INCIDENT,
+        ),
+        column(&http.duration(), 13).into(),
+        dim(clip(
+            http.fields.request_id.unwrap_or("—"),
+            width - 66,
+            false,
+        )),
+    ]);
+    if selected {
+        line.push_span(" ".repeat(width.saturating_sub(line.width())));
+        line = line.style(Style::default().bg(theme::SUBTLE));
+    }
+    line
+}
+
+// Only label a group when every error in the completed interval is accounted for.
+fn timeouts(v: &LogView<'_>, entries: &[&RecentError]) -> Option<(String, String)> {
+    if v.total.errors == 0 || entries.len() as u64 != v.total.errors {
+        return None;
+    }
+    let mut route = None;
+    for e in entries {
+        let http = Http::from_entry(e)?;
+        if v.period(e.elapsed_seconds) != Period::Covered
+            || http.fields.error != Some("upstream timeout")
+        {
+            return None;
+        }
+        let name = http.route();
+        if *route.get_or_insert_with(|| name.clone()) != name {
+            return None;
+        }
+    }
+    let n = entries.len();
+    let count = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    ]
+    .get(n)
+    .map_or_else(|| n.to_string(), |s| s.to_string());
+    Some((
+        format!("{count} upstream timeout{}", if n == 1 { "" } else { "s" }),
+        route?,
+    ))
+}
+
+pub(super) fn lines(
+    v: &LogView<'_>,
+    review: &Review,
+    width: usize,
+    capacity: usize,
+) -> Vec<Line<'static>> {
+    let entries = review.entries(v.snapshot);
+    let mut lines = Vec::new();
+    if review.expired || entries.is_empty() {
+        lines.extend(dock(v, review, width));
+    } else {
+        let selected = review.offset.min(entries.len() - 1);
+        let start = selected.saturating_sub(capacity - 1);
+        let visible = &entries[start..(start + capacity).min(entries.len())];
+        let requests = visible
+            .iter()
+            .map(|e| {
+                if e.level == crate::parse::Level::Fatal {
+                    None
+                } else {
+                    Http::from_entry(e)
+                }
+            })
+            .collect::<Option<Vec<_>>>();
+        let title = if !review.fatal_only
+            && let Some((finding, route)) = timeouts(v, &entries)
+        {
+            pair(
+                width,
+                Line::from(bold(format!("  {finding}"))),
+                Line::from(dim(format!(
+                    "{}  ",
+                    clip(&route, width - finding.len() - 6, false)
+                ))),
+            )
+        } else {
+            finding(v, review, &entries, width, capacity)
+        };
+        lines.extend([title, Line::default()]);
+        let time = if review.relative_time {
+            "Age"
+        } else {
+            "Received"
+        };
+        let columns = if requests.is_some() {
+            format!(
+                "  {time:<14}{:<22}{:<15}{:<13}ID",
+                "Request", "Status", "Duration"
+            )
+        } else {
+            format!("  {time:<13}Severity and preview")
+        };
+        lines.push(Line::from(dim(columns)));
+        for (i, entry) in visible.iter().enumerate() {
+            let current = start + i == selected;
+            lines.push(match &requests {
+                Some(http) => request_line(v, review, entry, &http[i], width, current),
+                None => preview(v, entry, width, current, review),
+            });
+        }
+    }
+    lines.resize(capacity + 4, Line::default());
+    let timing = if review.relative_time {
+        "Relative ages · clock changed"
+    } else {
+        "Times show local receipt"
+    };
+    lines.push(Line::from(dim(format!(
+        "  Error previews only   ·   {timing}"
+    ))));
+    lines
+}

@@ -224,3 +224,45 @@ fn inspection_preserves_the_large_dashboard_diagnostics() {
         }
     }
 }
+
+#[test]
+fn standard_dock_uses_full_evidence_and_never_infers_timeout_from_status() {
+    let mut s = crate::monitor::fixture::api();
+    let render = |s: &Snapshot| {
+        evidence::lines(&LogView::new(s), &Review::default(), 80, 3)
+            .into_iter()
+            .map(|l| {
+                assert!(l.width() <= 80);
+                l.to_string().trim_end().to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let rows = render(&s);
+    assert_eq!(rows.len(), 8);
+    assert!(rows[0].contains("Three upstream timeouts"));
+    assert_eq!(
+        rows[3],
+        "› 10:42:42      GET /checkout         HTTP 504       3.00s        req-614"
+    );
+    assert!(rows[4].ends_with("3.02s        req-608"));
+    assert!(rows[5].ends_with("3.01s        req-601"));
+    let original = s.recent_errors[1].preview.clone();
+    s.recent_errors[1].preview = r#"{"method":"GET","path":"/cart","status":504}"#.into();
+    let rows = render(&s);
+    assert_eq!(rows[0], "  3 errors in 60s");
+    assert!(rows[4].ends_with("—            —"));
+    for invalid in [
+        r#""duration_ms":1,"duration_ms":2"#,
+        r#""request_id":"\u001b[2J""#,
+        r#""duration_ms":-1"#,
+    ] {
+        s.recent_errors[1].preview =
+            format!(r#"{{"method":"GET","path":"/checkout","status":504,{invalid}}}"#).into();
+        assert!(render(&s)[2].contains("Severity and preview"));
+    }
+    s.recent_errors[1].preview = original;
+    s.recent_errors[1].truncated = true;
+    assert!(render(&s)[2].contains("Severity and preview"));
+    s.recent_errors.pop();
+    assert!(render(&s)[0].contains("2 retained"));
+}

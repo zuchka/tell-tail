@@ -83,6 +83,11 @@ pub fn batch() -> Batch {
     }
 }
 
+pub fn api() -> crate::stats::Snapshot {
+    let data = data();
+    super::log::tests::minute_with(60, |t| data.api_errors[(t - 55) / 2].to_string())
+}
+
 pub fn four() -> Frame {
     let data = data();
     let mut engine = Engine::new(&Args::parse_from([
@@ -99,8 +104,7 @@ pub fn four() -> Frame {
     let mut worker = engine.snapshot(Duration::from_secs(60), State::Following, Some(0));
     worker.observed_at_unix_seconds = data.at_ms as f64 / 1000.;
     let mut f = Frame::new("fixture".into(), data.at_ms);
-    let api = super::log::tests::minute_with(60, |t| data.api_errors[(t - 55) / 2].to_string());
-    for snapshot in [api, worker] {
+    for snapshot in [api(), worker] {
         f.push(Row::log(
             snapshot.source.clone(),
             snapshot.source.clone(),
