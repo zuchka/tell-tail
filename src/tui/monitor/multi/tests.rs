@@ -424,3 +424,75 @@ fn text_observation_spends_its_cells_on_the_message_and_keeps_the_original_in_in
             .contains("ERROR checkout timeout")
     );
 }
+
+#[test]
+fn standard_focus_fills_two_rows_and_only_the_dock_uses_surface() {
+    let f = four();
+    let mut v = Viewer::default();
+    let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    for y in [3, 5, 7, 9] {
+        t.draw(|frame| v.draw(frame, &f)).unwrap();
+        let b = t.backend().buffer();
+        assert_eq!(b[(0, y)].symbol(), "›");
+        assert_eq!(b[(44, 3)].symbol(), "!");
+        assert_eq!(b[(36, 9)].symbol(), "o");
+        assert_eq!(b[(39, 9)].symbol(), "+");
+        if super::super::colors_disabled() {
+            assert!(
+                b.content
+                    .iter()
+                    .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+            );
+        } else {
+            for x in 0..80 {
+                for j in 3..11 {
+                    let expected = if (y..=y + 1).contains(&j) {
+                        theme::SUBTLE
+                    } else {
+                        theme::CANVAS
+                    };
+                    assert_eq!(b[(x, j)].bg, expected);
+                }
+                for j in 13..22 {
+                    assert_eq!(b[(x, j)].bg, theme::SURFACE);
+                }
+            }
+            assert_eq!(b[(15, 3)].fg, theme::INFO);
+            assert_eq!(b[(44, 3)].fg, theme::INCIDENT);
+            assert_eq!(b[(39, 9)].fg, theme::RECOVERY);
+        }
+        v.key(KeyCode::Down, &f);
+    }
+}
+
+#[test]
+fn wide_duplicate_labels_and_large_counts_leave_the_last_column_visible() {
+    let mut f = four();
+    for r in &mut f.rows[..2] {
+        r.label = "代理服務資料庫名稱相同.log".into();
+        r.partial = true;
+        if let Measure::Log {
+            ref mut rate,
+            ref mut records,
+            ..
+        } = r.measure
+        {
+            *rate = Some(u64::MAX);
+            *records = u64::MAX;
+        }
+    }
+    let mut v = Viewer::default();
+    let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    t.draw(|frame| v.draw(frame, &f)).unwrap();
+    let b = t.backend().buffer();
+    for (y, number) in [(3, "1"), (5, "2")] {
+        let label = (2..15).map(|x| b[(x, y)].symbol()).collect::<String>();
+        assert!(
+            label.trim_end().ends_with(&format!(" #{number}")),
+            "{label}"
+        );
+        assert_eq!(b[(79, y)].symbol(), "s");
+        assert_eq!(b[(48, y + 1)].symbol(), "~");
+    }
+    assert_eq!(b[(15, 3)].symbol(), "▆");
+}
