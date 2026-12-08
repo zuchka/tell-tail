@@ -47,6 +47,8 @@ pub(crate) fn directory(home: &Path) -> io::Result<PathBuf> {
 pub(crate) struct Reader {
     offsets: HashMap<(u64, u64, String), u64>,
     sampled: bool,
+    #[cfg(feature = "web")]
+    pub fresh: Vec<Event>,
 }
 impl Reader {
     pub fn poll(
@@ -182,13 +184,24 @@ impl Reader {
                 time_ms,
                 duration_ms: m["durationMs"].as_u64(),
             };
-            let Ok(mut obs) = event.observation(Agent::Pi, false, "pi") else {
+            let Ok(mut obs) = event.clone().observation(Agent::Pi, false, "pi") else {
                 partial = true;
                 continue;
             };
             obs.origin.method = Method::Session;
             obs.tool_error = Some(error);
-            partial |= store.accept_project(root, obs, now, historical).is_err();
+            match store.accept_project(root, obs, now, historical) {
+                Err(_) => partial = true,
+                #[cfg(feature = "web")]
+                Ok(Some(_)) if !historical => {
+                    if next.fresh.len() < 16 {
+                        next.fresh.push(event)
+                    } else {
+                        partial = true
+                    }
+                }
+                _ => {}
+            }
         }
         next.offsets.insert(key, pos);
         Ok(partial)

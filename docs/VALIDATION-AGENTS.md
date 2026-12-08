@@ -108,3 +108,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 5.2 · Bundle a passive Pi lifecycle observer in reviewed project setup
 
 `cargo test --locked --lib service::pi` passed install, toggle, repeat, removal and collision checks. After a default build, `python scripts/check_agent_clients.py pi` passed Pi 1.5.2 with local mock inference and a real receiver in both saved and unsaved modes. Bash and read delivered two distinct timed results with opposite tool error flags. The first probe overlapped an older build and was rerun after linking. Next, check identity and simultaneous readers.
+
+## 5.3 · Reconcile new saved Pi results with the same live invocation
+
+Seven focused tests passed with `cargo test --locked --lib -- bridge::tests project::pi service::pi tool_trace::receiver`. Concurrent sibling order, explicit parents, session switches, gaps and opt-out are fixture tested. `cargo package --locked --offline --no-verify --allow-dirty` included the observer. `python scripts/check_agent_clients.py pi` with that extracted package and a rebuilt receiver passed both Pi 1.5.2 modes. Nested calls, reload during execution and interrupted shutdown still need interactive Pi verification. Next, separate Cursor and terminal hook formats.

@@ -310,6 +310,7 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
             let name = name
                 .strip_suffix("/check")
                 .or_else(|| name.strip_suffix("/logs"))
+                .or_else(|| name.strip_suffix("/session"))
                 .unwrap_or(name);
             let Some(agent) = Agent::ALL
                 .into_iter()
@@ -348,6 +349,7 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
                 StatusCode::BAD_REQUEST
             };
         }
+        let saved = req.uri().path() == "/v1/agents/pi/session";
         let claude = req.uri().path() == "/v1/agents/claude_code/logs";
         let spans = req.uri().path() == "/v1/traces";
         let body =
@@ -358,7 +360,16 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
         let decoded = if claude {
             otlp::claude::decode(&body, &app.epoch)
         } else if let Some(grant) = &grant {
-            bridge::decode(&body, grant, &app.epoch)
+            bridge::decode(&body, grant, &app.epoch).map(|mut batch| {
+                if saved {
+                    for o in &mut batch.observations {
+                        o.origin.method = super::agent::Method::Session;
+                        o.inspection = None;
+                        o.parent_call_id = None;
+                    }
+                }
+                batch
+            })
         } else if spans {
             otlp::decode_links(&body)
         } else {
@@ -417,6 +428,7 @@ async fn serve(listener: TcpListener, app: App, stop: Arc<AtomicUsize>) -> io::R
     let mut router = Router::new()
         .route("/v1/logs", post(intake))
         .route("/v1/check", post(intake))
+        .route("/v1/agents/pi/session", post(intake))
         .route("/v1/agents/claude_code/logs", post(intake))
         .route("/v1/agents/{agent}/check", post(intake))
         .route("/v1/agents/{agent}", post(intake));

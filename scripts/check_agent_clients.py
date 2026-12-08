@@ -336,7 +336,14 @@ def pi(root, inspect):
             )
         )
         grant.chmod(0o600)
-        source = Path(__file__).resolve().parents[1] / "src/tool_trace/service/pi.ts"
+        source = (
+            Path(
+                os.environ.get(
+                    "TELL_TAIL_TEST_PACKAGE", Path(__file__).resolve().parents[1]
+                )
+            )
+            / "src/tool_trace/service/pi.ts"
+        )
         ext.write_text(
             source.read_text().replace("__GRANT_PATH__", json.dumps(str(grant)))
         )

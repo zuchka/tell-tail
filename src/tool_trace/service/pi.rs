@@ -17,6 +17,45 @@ pub fn settings(client: &Client, _inspect: bool) -> io::Result<String> {
         &serde_json::to_string(client.grant_path())?,
     ))
 }
+// Forward only new, validated results, and only to an already opted-in
+// live observer. Both deliveries then share the receiver's private call key.
+pub(crate) fn reconcile(events: &[crate::tool_trace::bridge::Event]) -> bool {
+    let Ok(paths) = Paths::discover() else {
+        return false;
+    };
+    let Ok(grant) =
+        crate::tool_trace::bridge::Grant::read(&paths.root.join("trace.agents"), Agent::Pi)
+    else {
+        return false;
+    };
+    let client: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_millis(150)))
+        .build()
+        .into();
+    let until = Instant::now() + Duration::from_millis(250);
+    for event in events {
+        let Ok(body) = serde_json::to_vec(event) else {
+            return true;
+        };
+        if Instant::now() > until
+            || client
+                .post(format!(
+                    "http://127.0.0.1:{}/v1/agents/pi/session",
+                    grant.port
+                ))
+                .content_type("application/json")
+                .header("x-tell-tail-probe-key", &grant.token)
+                .send(&body)
+                .is_err()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

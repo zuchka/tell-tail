@@ -336,7 +336,7 @@ Claude Code tool results and passive Claude MCP diagnostics are separate.
   call may never have executed. Missing duration stays unknown. Support
   unsaved sessions, reload, shutdown and an unavailable receiver. Keep the
   observer read-only and avoid delaying the tool loop.
-- [ ] **5.3 — Join live and retained evidence.** Deduplicate both paths.
+- [x] **5.3 — Join live and retained evidence.** Deduplicate both paths.
   Use explicit `parentToolCallId` for nested tools when available. A session
   entry's `parentId` can describe a conversation branch. Never infer a
   subagent from it. Test true concurrent siblings, interrupted calls, branch

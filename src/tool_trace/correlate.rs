@@ -71,6 +71,14 @@ impl Tracked {
             c.status = Status::Conflict;
             return *c != before;
         }
+        if o.origin.agent == super::agent::Agent::Pi {
+            if c.inspection.is_none() {
+                c.inspection = o.inspection.clone()
+            }
+            if o.origin.method == super::agent::Method::Extension {
+                c.origin = o.origin
+            }
+        }
         if o.phase == Phase::Started {
             if c.start_observed && c.started_ms != o.timestamp_ms {
                 c.status = Status::Conflict;
@@ -86,6 +94,22 @@ impl Tracked {
                 execution_success: o.execution_success,
                 tool_error: o.tool_error,
             };
+            // Pi writes the message after finalizing the tool. These clocks can
+            // differ and the saved message may omit the execution duration.
+            if o.origin.agent == super::agent::Agent::Pi
+                && let Some(old) = &self.terminal
+                && old.phase == t.phase
+                && old.tool_error == t.tool_error
+                && old.execution_success == t.execution_success
+                && (old.duration.is_none() || t.duration.is_none() || old.duration == t.duration)
+            {
+                if c.duration_ms.is_none() && t.duration.is_some() {
+                    c.duration_ms = t.duration;
+                    c.duration_basis = Some(DurationBasis::SourceReported);
+                    self.terminal = Some(t);
+                }
+                return *c != before;
+            }
             if self.terminal.as_ref().is_some_and(|old| old != &t) {
                 // Preserve the original evidence and mark disagreement explicitly.
                 c.status = Status::Conflict;

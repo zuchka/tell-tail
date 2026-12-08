@@ -64,3 +64,10 @@ another history writer. Closing Watch leaves Pi's own session files alone.
 With Pi live monitoring and **Remember activity** enabled, the shared
 collector can retain summaries from the extension. This never imports
 older Pi transcripts into the archive.
+
+When both Pi paths are selected and a live grant exists, Watch forwards
+only newly observed, project-matched results to the same local receiver.
+The receiver matches the session and tool call, even if the message was
+saved later. A fork with a different session ID stays separate. A missing
+execution duration stays unknown. A branch parent never establishes a
+tool relationship.

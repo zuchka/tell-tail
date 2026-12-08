@@ -52,7 +52,7 @@ impl Grant {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
     pub version: u8,
@@ -155,4 +155,59 @@ pub(super) fn decode(
         observations: vec![event.observation(grant.agent, grant.inspect, epoch)?],
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pi_finalization_and_saved_replay_share_only_proven_identity() {
+        let mut store = super::super::store::Store::default();
+        let event = |session: &str, id: &str, phase: Phase, inspect| {
+            Event {
+                version: 1,
+                session: session.into(),
+                call: id.into(),
+                tool: "bash".into(),
+                cwd: None,
+                parent: Some("root".into()),
+                command: Some("PRIVATE".into()),
+                phase,
+                time_ms: Some(if phase == Phase::Started { 1 } else { 10 }),
+                duration_ms: None,
+                success: None,
+            }
+            .observation(Agent::Pi, inspect, "epoch")
+            .unwrap()
+        };
+        for id in ["left", "right"] {
+            store
+                .accept(event("a", id, Phase::Started, true), 1, false)
+                .unwrap();
+        }
+        for id in ["right", "left"] {
+            let mut saved = event("a", id, Phase::Failed, false);
+            saved.origin.method = Method::Session;
+            saved.timestamp_ms = Some(15);
+            store.accept(saved, 16, false).unwrap();
+            store
+                .accept(event("a", id, Phase::Failed, true), 17, false)
+                .unwrap();
+        }
+        store
+            .accept(event("b", "left", Phase::Started, false), 18, false)
+            .unwrap();
+        store.mark_incomplete().unwrap();
+        let calls = store.updates_after(0);
+        assert_eq!(calls.len(), 3);
+        for c in &calls[..2] {
+            assert_eq!(c.status, super::super::model::Status::Failed);
+            assert!(c.duration_ms.is_none() && c.parent.is_some());
+            assert!(!serde_json::to_string(c).unwrap().contains("PRIVATE"));
+        }
+        assert_eq!(calls[0].parent, calls[1].parent);
+        assert!(
+            calls[2].inspection.is_none() && calls[2].parent.is_none() && calls[2].gap_observed
+        );
+    }
 }

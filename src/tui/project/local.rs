@@ -25,7 +25,12 @@ impl Local {
             if !home.is_absolute() {
                 return Err(io::Error::other("Missing Pi home"));
             }
-            reader.poll(&pi::directory(&home)?, root, since, now, store)
+            let partial = reader.poll(&pi::directory(&home)?, root, since, now, store)?;
+            #[cfg(feature = "web")]
+            if !reader.fresh.is_empty() {
+                return Ok(partial | crate::tool_trace::service::pi::reconcile(&reader.fresh));
+            }
+            Ok(partial)
         })
     }
     fn start(
