@@ -36,6 +36,19 @@ test('standalone session uses the protected file routes and one bounded snapshot
   assert.equal(list.sources.length, 16);
   const snapshot = async () => parseMonitor(await (await fetch(server.url + 'api/monitor/browser',
     { headers: { 'X-Tell-Tail-Monitor': '1' } })).text());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const paths = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) paths.push(path);
+  });
+  await page.goto(server.url + 'monitor');
+  await page.locator('.source').nth(16).waitFor({timeout:8000});
+  await page.waitForTimeout(900);
+  assert.ok(paths.length >= 2 && paths.length <= 5);
+  assert.deepEqual([...new Set(paths)], ['/api/monitor/browser']);
   const frame = await snapshot();
   assert.equal(frame.rows.length, 17);
   assert.equal(frame.rows[0].key, 'primary');

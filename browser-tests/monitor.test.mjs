@@ -152,3 +152,49 @@ test('split focus keeps the selected identity and honest outcomes at both sides 
   await wait(page, '#name', 'api.log');
   assert.equal(await page.locator('#rail').isVisible(), false);
 });
+
+test('reconnect rejects invalid data and hidden tabs resume without losing pinned evidence', async t => {
+  const { page, url } = await setup(t);
+  const frame = structuredClone({ ...fixture, rows: fixture.rows.slice(0,1) });
+  let mode = 'valid', requests = 0;
+  await page.route('**/api/monitor/browser', route => {
+    requests++;
+    if (mode === 'broken') return route.fulfill({ status: 503 });
+    if (mode === 'invalid') return route.fulfill({ json: { ...frame, rows: [{}] } });
+    return route.fulfill({ json: frame });
+  });
+  await page.goto(url);
+  await wait(page, '#state', 'Live');
+  await page.locator('#notes button').first().click();
+  await wait(page, '#connection', 'Stale');
+  mode = 'broken';
+  await page.locator('#retry').click();
+  await wait(page, '#connection', 'Reconnecting');
+  mode = 'invalid';
+  await page.locator('#retry').click();
+  await wait(page, '#connection', 'Invalid frame');
+  assert.match(await page.locator('#preview').textContent(), /req-614/);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+  });
+  const before = requests;
+  await page.waitForTimeout(950);
+  assert.equal(requests, before);
+  mode = 'valid';
+  frame.sequence = '0';
+  frame.epoch = 'next';
+  frame.rows[0].revision = 'next';
+  frame.rows[0].label = 'next.log';
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+  });
+  await wait(page, '#connection', 'Go live');
+  assert.equal(requests, before + 1);
+  assert.equal(await page.locator('#name').textContent(), 'api.log');
+  await page.locator('#freeze').click();
+  await wait(page, '#name', 'next.log');
+});
