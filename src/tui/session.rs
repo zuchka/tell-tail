@@ -61,11 +61,18 @@ impl Session {
         self.viewer.draw(frame, live);
     }
 
-    pub fn overlay(&self, frame: &mut ratatui::Frame) {
+    pub fn overlay(&self, frame: &mut ratatui::Frame, multi: bool) {
+        let mut area = frame.area();
+        if multi {
+            area.width = area.width.min(48);
+            area.height = area.height.min(14);
+        }
         let text = if let Some((action, value)) = &self.prompt {
             let prefix = if *action == 'a' { "Add file" } else { "Rename" };
             let mut tail = value.as_str();
-            while ratatui::text::Span::raw(tail).width() > 34 {
+            while ratatui::text::Span::raw(tail).width()
+                > usize::from(area.width).saturating_sub(prefix.len() + 3)
+            {
                 tail = &tail[tail.chars().next().unwrap().len_utf8()..];
             }
             format!("{prefix}  {tail}▏")
@@ -74,13 +81,7 @@ impl Session {
         } else {
             return;
         };
-        let area = frame.area();
-        let rect = Rect::new(
-            area.x,
-            area.y + area.height.min(14).saturating_sub(1),
-            area.width.min(48),
-            1,
-        );
+        let rect = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
         frame.render_widget(Clear, rect);
         frame.render_widget(
             Paragraph::new(text).style(Style::default().fg(theme::BRAND).bg(theme::SURFACE)),

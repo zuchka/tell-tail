@@ -111,7 +111,7 @@ with open('/dev/tty', 'rb', buffering=0) as tty:
         assert b'tell-tail' in output, output.decode(errors='replace')
         os.write(master, b' ')
         drain(0.3)
-        assert b'DISPLAY' in output and b'FROZEN' in output
+        assert b'FROZEN' in output, output[-400:]
         child.stdin.write(b'ERROR second\n' if alerts else b'WARN second\n')
         child.stdin.flush()
         check_alert(2, 50)

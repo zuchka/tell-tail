@@ -55,15 +55,23 @@ fn selected_background_fills_the_entire_row() {
 }
 
 #[test]
-fn only_the_new_size_range_gets_the_dock() {
+fn the_dock_stays_anchored_up_to_the_standard_breakpoint() {
     let s = minute(60);
     let pane = |w, h| rows(&s, w, h, &Review::default());
     assert_eq!(pane(1, 1), ["t"]);
     for (w, h) in [(47, 14), (48, 13)] {
         assert!(pane(w, h)[7].contains("Resize to 48"));
     }
-    assert!(pane(60, 18).join("\n").contains("UNKNOWN"));
-    for (w, h) in [(48, 14), (49, 17), (48, 26), (80, 14)] {
+    for (w, h) in [
+        (48, 14),
+        (49, 17),
+        (48, 26),
+        (80, 14),
+        (59, 17),
+        (60, 18),
+        (79, 24),
+        (80, 23),
+    ] {
         let p = pane(w, h);
         assert_eq!(p[5].chars().nth(31), Some('!'));
         assert!(p[p.len() - 6].contains("3 errors"));
@@ -272,7 +280,7 @@ fn standard_watch_matches_all_24_rows_of_the_approved_one_file_reference() {
     let mut s = crate::monitor::fixture::api();
     s.source = "checkout/api.log".into();
     let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    t.draw(|f| draw(f, &s, false, false, &Review::default()))
+    t.draw(|f| draw_review(f, &s, false, false, &Review::default()))
         .unwrap();
     let buffer = t.backend().buffer();
     let reference = include_str!("../../../tests/fixtures/monitor/one-80x24.txt");

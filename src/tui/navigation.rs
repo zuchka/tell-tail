@@ -66,9 +66,6 @@ impl Navigation {
             KeyCode::Esc => self.review.inspect = None,
             KeyCode::Char(' ') => {
                 self.help = false;
-                if area.width >= 60 && area.height >= 18 && self.review.inspect.is_none() {
-                    self.review.follow();
-                }
                 self.review.inspect = None;
                 if self.frozen.take().is_none() {
                     self.frozen = Some(current);
@@ -76,8 +73,7 @@ impl Navigation {
             }
             _ if self.help => (),
             _ if self.review.inspect.is_some() => {
-                if area.width >= 48
-                    && area.height >= 14
+                if monitor::fits(area)
                     && let Some(pin) = &self.frozen
                 {
                     self.review.detail_key(code, &pin.snapshot, area);
@@ -100,13 +96,10 @@ impl Navigation {
             | KeyCode::PageDown
             | KeyCode::Home
             | KeyCode::End => {
-                // Preserve the legacy dashboard's freeze-on-scroll behavior.
-                let displayed = if monitor::fits(area) {
-                    self.frozen.as_ref().unwrap_or(&current)
-                } else {
-                    self.frozen.get_or_insert(current)
-                };
-                self.review.scroll(code, &displayed.snapshot);
+                if monitor::fits(area) {
+                    let displayed = self.frozen.as_ref().unwrap_or(&current);
+                    self.review.scroll(code, &displayed.snapshot);
+                }
             }
             _ => (),
         }
@@ -248,17 +241,38 @@ mod tests {
     }
 
     #[test]
-    fn large_dashboard_scroll_still_freezes_and_resume_returns_to_latest() {
-        let large = Rect::new(0, 0, 80, 24);
+    fn resizing_keeps_live_selection_and_the_frozen_record_across_layouts() {
         let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
         let current = publish(&mut engine, 1, b"ERROR one\nERROR two\n");
-        let mut nav = Navigation::default();
-        nav.key(KeyCode::Down, current.clone(), large);
-        assert!(nav.frozen.is_some());
-        assert_eq!(nav.review.offset, 1);
-        nav.key(KeyCode::Char(' '), current, large);
-        assert!(nav.frozen.is_none());
-        assert_eq!(nav.review.offset, 0);
+        let later = publish(&mut engine, 2, b"ERROR three\n");
+        for (w, h) in [
+            (48, 14),
+            (59, 17),
+            (60, 18),
+            (79, 23),
+            (79, 24),
+            (80, 23),
+            (80, 24),
+            (120, 40),
+        ] {
+            let area = Rect::new(0, 0, w, h);
+            let mut nav = Navigation::default();
+            nav.key(KeyCode::Down, current.clone(), area);
+            assert!(nav.frozen.is_none());
+            assert_eq!(nav.review.offset, 1);
+            nav.key(KeyCode::Enter, current.clone(), area);
+            nav.refresh(&later);
+            assert_eq!(nav.review.inspect.unwrap().index, 1);
+            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            assert_eq!(
+                nav.displayed(&later).recent_errors[nav.review.offset].record,
+                1
+            );
+            nav.key(KeyCode::Char(' '), later.clone(), area);
+            nav.refresh(&later);
+            assert!(nav.frozen.is_none());
+            assert_eq!(nav.review.offset, 2);
+        }
     }
 
     #[test]

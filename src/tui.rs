@@ -128,7 +128,7 @@ pub fn run_files(
                         &nav.review,
                     );
                 }
-                session.overlay(frame);
+                session.overlay(frame, multi.is_some());
             })?
             .area;
         if current.snapshot.state.is_final() {
@@ -163,7 +163,7 @@ pub(crate) fn run_sources(
         session.prepend_files(&mut live);
         terminal.draw(|frame| {
             session.draw(frame, &live);
-            session.overlay(frame);
+            session.overlay(frame, true);
         })?;
         if let Some(key) = session.poll(&signals.requested)? {
             session.handle(key, Some(&live), !read_only);
@@ -222,7 +222,7 @@ fn draw_review(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review
         Block::default().style(Style::default().fg(theme::TEXT).bg(theme::CANVAS)),
         area,
     );
-    if monitor::fits(area) || (review.inspect.is_some() && area.width >= 48 && area.height >= 14) {
+    if monitor::fits(area) {
         monitor::draw(frame, s, frozen, help, review);
         return;
     }
@@ -561,7 +561,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect::<String>();
         assert!(text.contains("--from start"));
-        assert!(text.contains("Last record: none observed"));
+        assert!(text.contains("Last input —"));
         stats.record(
             Classification {
                 level: Level::Fatal,
@@ -579,8 +579,18 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect::<String>();
-        assert!(text.contains("Last record: 2.0s ago · last error: 2.0s ago"));
-        assert!(text.contains("DISPLAY FROZEN"));
+        assert!(text.contains("Last input 2s ago"));
+        assert!(
+            monitor::detail_lines(
+                &idle,
+                &Review::default(),
+                0,
+                ratatui::layout::Rect::new(0, 0, 80, 24)
+            )
+            .iter()
+            .any(|l| l.to_string().contains("Last error 2.0s ago"))
+        );
+        assert!(text.contains("Ⅱ FROZEN"));
     }
 
     #[test]
@@ -596,7 +606,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| draw(f, &snapshot, false, false)).unwrap();
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer[(35, 6)].symbol(), "█");
+        assert_eq!(buffer[(66, 6)].symbol(), "█");
         assert_eq!(buffer[(1, 6)].symbol(), " ");
     }
 
@@ -627,8 +637,9 @@ mod tests {
                 .map(|c| c.symbol())
                 .collect::<String>();
             assert!(text.contains("ERROR third"), "{width}x{height}: {text}");
-            assert!(text.contains("UNKNOWN"));
-            assert!(text.contains("DISPLAY FROZEN"));
+            assert!(text.contains("3 records in 2s"));
+            assert!(text.contains("3 errors"));
+            assert!(text.contains("Ⅱ FROZEN"));
         }
         review.scroll(KeyCode::End, &snapshot);
         assert_eq!(
@@ -676,11 +687,12 @@ mod tests {
                 .iter()
                 .map(|cell| cell.symbol())
                 .collect::<String>();
+            let sep = if width < 48 { ": " } else { " " };
             assert!(
-                text.contains("Parse failures: 1"),
+                text.contains(&format!("Parse failures{sep}1")),
                 "{width}x{height}: {text}"
             );
-            assert!(text.contains(if width < 60 { "Unknown: 1" } else { "UNKNOWN" }));
+            assert!(text.contains(&format!("Unknown{sep}1")));
         }
     }
 
@@ -706,9 +718,11 @@ mod tests {
                 .iter()
                 .map(|c| c.symbol())
                 .collect::<String>();
-            if width >= 60 {
+            if width >= 48 {
+                assert!(text.contains("1 error"));
                 assert!(text.contains("100.00%"));
-                assert!(text.contains("ERROR"));
+                assert!(text.contains("Error previews unavailable"));
+                assert!(text.contains("Space Live"));
             }
         }
     }

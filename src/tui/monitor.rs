@@ -30,7 +30,7 @@ pub(super) fn standard_size(area: Rect) -> bool {
 }
 
 pub(super) fn fits(area: Rect) -> bool {
-    area.width >= 48 && area.height >= 14 && (area.width < 60 || area.height < 18)
+    area.width >= 48 && area.height >= 14
 }
 
 fn dim(text: impl Into<String>) -> Span<'static> {

@@ -63,7 +63,7 @@ def until(predicate):
 
 
 def count_is(count):
-    return lambda text: re.search(rf'\b{count} records\b', text) is not None
+    return lambda text: re.search(rf'\b{count} records? this session\b', text) is not None
 
 
 try:
@@ -76,7 +76,7 @@ try:
         until(count_is(count))
         latencies.append(time.monotonic() - began)
     os.write(master, b' ')
-    until(lambda text: 'DISPLAY FROZEN' in text)
+    until(lambda text: 'Ⅱ FROZEN' in text)
     child.stdin.write(b'WARN while frozen\n')
     child.stdin.flush()
     drain(.35)
@@ -86,7 +86,7 @@ try:
     os.write(master, b'?')
     until(lambda text: 'ingestion continues' in text)
     os.write(master, b'\x1b')
-    until(lambda text: 'Parse failures:' in text)
+    until(lambda text: 'Parse failures ' in text)
     screen.resize(lines=10, columns=40)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 10, 40, 0, 0))
     child.send_signal(signal.SIGWINCH)
