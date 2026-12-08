@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {appendFile, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {appendFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {chromium, monitor} from './helpers.mjs';
+import {chromium, monitor, monitorDesktop, openIncident} from './helpers.mjs';
 
 async function launch(t, start, width) {
   const dir = await mkdtemp(join(tmpdir(), 'tt-readers-'));
@@ -150,3 +150,72 @@ for (const added of [false, true]) {
     assert.equal(await page.locator('#state').innerText(),'Frozen');
   });
 }
+
+test('one execution · the comparison and Inspect export the same pinned records and p95 witness', async t => {
+  const {page,server,dir} = await launch(t, () => monitorDesktop(['--demo']), 1280);
+  const base = '/api/activity/reliability';
+  const reads = observe(page, server);
+  async function save(file) {
+    await page.getByRole('button',{name:'Preview incident export'}).click();
+    await page.getByText(/Omits prompts/).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Save selected incident'}).click();
+    await (await download).saveAs(file);
+    return readFile(file);
+  }
+  async function rankedRows(target) {
+    await target.getByText(/Nearest rank 3 of 3/).waitFor();
+    assert.match(await target.locator('tr[data-witness]').innerText(),/265 ms/);
+    return target.locator('tbody tr').allTextContents();
+  }
+
+  await page.goto(server.url+'activity/reliability?by=execution&clock=receipt&range=all');
+  await page.locator('td > a[data-metric=p95]').click();
+  const ranked = await rankedRows(page.locator('#results'));
+  const pin = new URL(page.url()).searchParams;
+  await page.locator('#summary-link').click();
+  await page.getByRole('link',{name:'Investigate', exact:true}).click();
+  const original = await save(join(dir,'comparison.json'));
+  assert.equal(JSON.parse(original).records.length,4);
+  assert.deepEqual([...new Set(reads)].sort(), ['/activity/reliability','/api/activity/events',
+    base,base+'/download',base+'/evidence',base+'/preview'].sort());
+
+  await page.setViewportSize({width:360,height:780});
+  await page.goto(server.url);
+  reads.length = 0;
+  const failed = page.locator('#notes button').filter({hasText:'status'});
+  await failed.click();
+  const receipt = await page.locator('#when').innerText();
+  const record = new URL(await page.locator('#record-link').getAttribute('href'),server.url);
+  for (const key of ['epoch','as_of']) {
+    assert.ok(pin.has(key));
+    assert.equal(record.searchParams.get(key),pin.get(key));
+  }
+  await page.locator('#reliability > summary').click();
+  await page.getByLabel('Reliability range').selectOption('all');
+  await page.getByLabel('Reliability group').selectOption('execution');
+  await page.locator('#review [data-metric=calls]').getByText('4',{exact:true}).waitFor();
+  await page.locator('#review [data-metric=p95]').click();
+  assert.deepEqual(await rankedRows(page.locator('#members')),ranked);
+  const file = join(dir,'inspect.json');
+  assert.ok((await save(file)).equals(original),'both paths must download byte-identical incidents');
+  assert.equal(page.url(),server.url);
+  assert.equal(await page.locator('#when').innerText(),receipt);
+  assert.deepEqual([...new Set(reads.filter(p => p !== '/api/monitor/browser'))],
+    [base,base+'/evidence',base+'/preview',base+'/download']);
+  await page.locator('#back').click();
+  assert.ok(await failed.evaluate(el => el === document.activeElement));
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+
+  await server.close();
+  const offline = await openIncident(file);
+  t.after(() => offline.close());
+  const local = observe(page,offline);
+  await page.goto(offline.url);
+  await page.locator('[data-metric=p95]').click();
+  await page.getByText(/Nearest rank 3 of 3/).waitFor();
+  await page.getByRole('link',{name:/265 ms · Record/}).click();
+  await page.getByRole('heading',{name:/Record .*list/}).waitFor();
+  assert.ok(local.every(p => p === '/' || p === base || p === base+'/evidence'
+    || /^\/api\/activity\/item\/\d+$/.test(p)),local.join(', '));
+});
