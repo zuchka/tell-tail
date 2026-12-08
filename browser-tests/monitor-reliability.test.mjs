@@ -154,11 +154,16 @@ test('a hidden tab retries only its unfinished count at the same pin and Back ca
     document.dispatchEvent(new Event('visibilitychange'));
   },hidden);
   const first = Promise.withResolvers(), release = Promise.withResolvers();
+  // Keep interception active while the aborted request settles. Removing
+  // the last route can race the immediate retry on tab reveal.
+  let intercepted = false;
   await page.route('**/api/activity/reliability?*', async route => {
+    if (intercepted) return route.continue();
+    intercepted = true;
     first.resolve();
     await release.promise;
     await route.fulfill({status:410}).catch(() => {});
-  }, {times:1});
+  });
   await page.locator('#reliability > summary').click();
   await first.promise;
   await hide(true);

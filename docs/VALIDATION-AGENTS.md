@@ -304,7 +304,7 @@ working transports from unverified UI behavior.
   `node --test --test-concurrency=3 *.test.mjs` from the browser test
   directory and a separate headed run. The desktop-panel build passed
   `node --test browser-tests/panel/activity.test.mjs`. Both failures on the
-  original main run passed locally. Linux browser CI has not been rerun.
+  original main run passed locally. See the PR follow-up for Linux CI.
 - `cargo package --locked --offline --no-verify` included both README
   images and the Pi extension. The local `aarch64-apple-darwin` archive
   from `scripts/package_release.py` passed `scripts/check_release_archive.py`
@@ -323,3 +323,12 @@ the dependency list offline, `cargo +nightly-2026-10-14 metadata --locked
 `cargo +nightly-2026-10-14 test --locked --manifest-path fuzz/Cargo.toml
 --lib` passed both tests. No package versions changed. The Linux smoke
 results are tracked on [PR #41](https://github.com/zuchka/tell-tail/pull/41).
+
+The Linux fuzz jobs passed on `07d92bc`. The [PR dashboard job](https://github.com/zuchka/tell-tail/actions/runs/48166530362/job/147845851568)
+timed out twice on the hidden-tab retry. With four concurrent Chromium pages
+on macOS arm64, the retry stalled in 4 of 96 trials as Playwright removed
+the one-use route after cancellation. Keeping the route registered and
+forwarding retries to the demo passed 96 of 96 trials. All 11 tests in
+`node --test browser-tests/monitor-reliability.test.mjs` passed, along with
+16 more runs of the selected case at four-way concurrency. The 3.5-second
+deadline and the checks for request counts, frozen state and Back are unchanged.
