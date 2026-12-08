@@ -26,7 +26,7 @@ pub(in crate::tui) struct Viewer {
     offset: usize,
     fatal: bool,
     help: bool,
-    pub message: Option<String>,
+    pub read_only: bool,
 }
 
 impl Viewer {
@@ -69,7 +69,6 @@ impl Viewer {
     }
 
     pub fn key(&mut self, key: KeyCode, live: &Frame) {
-        self.message = None;
         match key {
             KeyCode::Char('?') => self.help = !self.help,
             KeyCode::Esc if self.help => self.help = false,
@@ -183,9 +182,7 @@ impl Viewer {
     fn header(&self, live: &Frame) -> Line<'static> {
         let f = self.displayed(live);
         let notice = f.rows.get(self.index).and_then(|p| {
-            if self.pin.is_none() {
-                return None;
-            }
+            self.pin.as_ref()?;
             if live.epoch != f.epoch {
                 return Some("Collector changed");
             }
@@ -403,8 +400,16 @@ impl Viewer {
                     "  Space Freeze / Live   f Fatal previews",
                     "  ! Failure   + Recovered   o Other run",
                     "  Blank unseen · dot idle · UTC receipt",
-                    "  a Add file   p Pause/resume session file",
-                    "  r Rename     d Remove session file",
+                    if self.read_only {
+                        "  Read-only attachment · q Detach"
+                    } else {
+                        "  a Add file   p Pause/resume session file"
+                    },
+                    if self.read_only {
+                        "  Collection continues after detach"
+                    } else {
+                        "  r Rename     d Remove session file"
+                    },
                     "  q Quit   Ctrl-C Interrupt",
                     "  Esc Close help",
                 ]
@@ -450,10 +455,8 @@ impl Viewer {
                 Style::default().bg(theme::SURFACE),
             );
         }
-        if let Some(msg) = &self.message
-            && lines.len() == 14
-        {
-            lines[13] = Line::styled(clip(msg, 48, false), theme::WARNING);
+        if let Some(status) = live.connection {
+            lines[0] = Line::styled(format!("tell-tail   {status}"), theme::WARNING);
         }
         frame.render_widget(Paragraph::new(lines), area);
         no_color(frame);

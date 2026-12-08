@@ -2,7 +2,6 @@ use super::log::{LogView, MARKS, Mark};
 use crate::{parse::Level, snapshots::PublishedSnapshot, stats::State};
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "web")]
 pub const MAX_BYTES: usize = 512 * 1024;
 pub const VERSION: u8 = 1;
 pub const MAX_ROWS: usize = 64;
@@ -10,6 +9,8 @@ pub const MAX_NOTES: usize = 20;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Frame {
+    #[serde(skip)]
+    pub connection: Option<&'static str>,
     pub version: u8,
     pub epoch: String,
     pub at_ms: i64,
@@ -77,6 +78,7 @@ pub struct Row {
 impl Frame {
     pub fn new(epoch: String, at_ms: i64) -> Self {
         Self {
+            connection: None,
             version: VERSION,
             epoch,
             at_ms,

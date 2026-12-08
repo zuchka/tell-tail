@@ -15,6 +15,9 @@ use tell_tail::{
 };
 
 fn run(args: &Args) -> io::Result<i32> {
+    if let Some(port) = args.attach {
+        return tui::attach(port, &Signals::install()?);
+    }
     if args.add_source.is_empty()
         && !args.demo
         && !args.apple_unified

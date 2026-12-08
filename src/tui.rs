@@ -1,3 +1,5 @@
+mod attach;
+pub use attach::attach;
 mod monitor;
 mod navigation;
 mod session;
@@ -149,9 +151,11 @@ pub fn run_files(
 pub(crate) fn run_sources(
     signals: &crate::runtime::Signals,
     paths: &[std::path::PathBuf],
+    read_only: bool,
     mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
 ) -> io::Result<i32> {
     let mut session = session::Session::new(None, paths)?;
+    session.read_only(read_only);
     let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
     let terminal = restore.terminal.as_mut().expect("active terminal");
     while signals.requested.load(std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -162,7 +166,7 @@ pub(crate) fn run_sources(
             session.overlay(frame);
         })?;
         if let Some(key) = session.poll(&signals.requested)? {
-            session.handle(key, Some(&live), true);
+            session.handle(key, Some(&live), !read_only);
         }
     }
     let sig = signals.requested.load(std::sync::atomic::Ordering::Relaxed);

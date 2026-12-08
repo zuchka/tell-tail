@@ -160,6 +160,9 @@ impl Session {
 }
 
 impl Session {
+    pub fn read_only(&mut self, value: bool) {
+        self.viewer.read_only = value;
+    }
     pub fn prepend_files(&self, live: &mut Frame) {
         if !self.files.is_empty() {
             let events = std::mem::take(&mut live.rows);

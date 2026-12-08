@@ -95,6 +95,9 @@ pub struct Args {
     /// Add a session-only file to the terminal. Repeat for multiple files.
     #[arg(long, value_name="PATH", conflicts_with_all=["once","demo","apple_unified"])]
     pub add_source: Vec<PathBuf>,
+    /// View a running local AI or MCP dashboard by port, read-only.
+    #[arg(long,value_name="PORT",value_parser=clap::value_parser!(u16).range(1..), conflicts_with_all=["file","add_source","demo","once","from","apple_unified","alert_webhook","metrics_file"])]
+    pub attach: Option<u16>,
     /// Run mixed-format synthetic logs; profile/field/path/envelope flags select matching examples.
     #[arg(long, conflicts_with_all = ["file", "apple_unified", "once", "from", "format"])]
     pub demo: bool,
@@ -231,6 +234,9 @@ impl Args {
             .filter(|p| *p != std::path::Path::new("-"))
     }
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.attach.is_some() && !matches!(self.output, Output::Auto | Output::Tui) {
+            return Err("--attach requires terminal output");
+        }
         if !self.add_source.is_empty() && !matches!(self.output, Output::Auto | Output::Tui) {
             return Err("--add-source requires terminal output");
         }

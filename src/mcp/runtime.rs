@@ -263,7 +263,7 @@ pub fn run(args: &Args) -> io::Result<i32> {
         }
         let mut running = Running::start(args, signals.requested.clone())?;
         let mut collector = crate::monitor::collector::Collector::new(&running, args.demo);
-        let result = crate::tui::run_sources(&signals, &args.add_source, || {
+        let result = crate::tui::run_sources(&signals, &args.add_source, false, || {
             if running.is_finished() {
                 return Err(io::Error::other("Collector stopped unexpectedly"));
             }
