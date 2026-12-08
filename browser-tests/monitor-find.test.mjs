@@ -198,3 +198,33 @@ test('rail pages cross API cursors without gaps, and filtering starts from the e
   assert.ok(await page.locator('#find-newer').isDisabled());
   assert.equal(await hits.getAttribute('data-id'), seen.at(-1));
 });
+
+test('a restart invalidates the held evidence even when the next collector reuses IDs', async t => {
+  const {page, server} = await launch(t, 1024, true);
+  await page.locator('#summary').getByText(/4 results/).waitFor();
+  await page.locator('#find-open').click();
+  await page.locator('#find-detail dl').waitFor();
+  const frame = await (await fetch(server.url + 'api/monitor/browser', {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  frame.epoch = 'restarted';
+  frame.activity.as_of = '0';
+  await page.route('**/api/monitor/browser', route => route.fulfill({json:frame}));
+  await page.getByText('This snapshot expired').waitFor();
+  assert.equal(await page.locator('#find-detail').textContent(), '');
+  assert.equal(await page.locator('.find-hit').count(), 0);
+  assert.ok(await page.locator('#find-query').isDisabled());
+  await page.locator('#find-back').click();
+  assert.equal(await page.locator('#state').innerText(), 'Frozen');
+});
+
+test('Watch search rejects unpinned clocks, mixed datasets and private input requests', async t => {
+  const {server} = await launch(t, 1024, true);
+  const frame = await (await fetch(server.url + 'api/monitor/browser', {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  const pin = new URLSearchParams({watch_at:frame.at_ms, epoch:frame.epoch, as_of:frame.activity.as_of});
+  const status = async path => (await fetch(server.url + 'api/activity/' + path)).status;
+  assert.equal(await status('items?watch_at=' + frame.at_ms), 400);
+  assert.equal(await status('items?' + pin + '&since=1&until=2'), 400);
+  assert.equal(await status('bins?' + pin), 400);
+  for (const parameter of ['input=1','dataset=saved','floor=0','cursor=other']) {
+    assert.equal(await status('item/1?' + pin + '&' + parameter), 400);
+  }
+});
