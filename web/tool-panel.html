@@ -182,14 +182,17 @@ function render(data) {
   const [label, note] = states[data.status];
   status.dataset.state = data.status;
   status.textContent = label;
-  message.textContent = note ?? (data.calls.length ? description()
-    : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.'));
-  if (note) return resetView();
+  if (note) {
+    message.textContent = note;
+    return resetView();
+  }
   latest = snapshot(data.calls.slice(0, 30));
   if (!frozen) paint(latest);
 }
 function paint(frame) {
   const {calls, bins, end} = frame;
+  message.textContent = calls.length ? description()
+    : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.');
   const prior = shown?.calls[document.activeElement.dataset.index];
   shown = frame;
   $('freeze').hidden = !calls.length;

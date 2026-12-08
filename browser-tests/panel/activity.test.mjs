@@ -16,13 +16,14 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
     const chatA = '01234567-89ab-7000-8000-000000000001';
     const chatB = '01234567-89ab-7000-8000-000000000002';
     let calls = [];
+    let state = 'receiving';
     let legacy = false;
     const collector = createServer((req, res) => {
       const id = req.headers['x-tell-tail-thread'];
       const filtered = calls.filter(c => c.chat === id).map(c => c.row);
       const all = calls.map(c => c.row);
       const data = {
-        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:'receiving',
+        '/api/traces/snapshot': {adapter:'codex-otlp-tool-result-v1',enabled:true,status:state,
           panel_scopes:legacy ? undefined : ['chat','desktop']},
         '/api/traces/panel/chat': {schema_version:1,scope:'chat',calls:filtered},
         '/api/traces/panel/desktop': {schema_version:1,scope:'desktop',calls:all},
@@ -122,10 +123,21 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
       await frame.locator('#facts').getByText(index === 0 ? /Host completed · Execution failed/ : /Execution verdict unavailable/).waitFor();
       assert.equal(await frame.locator('#preview').innerText(), ownTool);
       assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
+      const initial = calls;
+      calls = [{chat:current, row:row('new-call')}, ...calls];
+      state = 'quiet';
+      await frame.locator('#status').getByText('Quiet').waitFor();
+      assert.equal(await frame.locator('#preview').innerText(), ownTool);
+      assert.equal(await frame.locator('#record-rate').innerText(), '1');
       await page.keyboard.press('Escape');
+      assert.equal(await frame.locator('tbody tr').count(), 1);
       assert.equal(await frame.locator('#freeze').innerText(), 'Go live');
       await page.keyboard.press('Space');
       assert.equal(await frame.locator('#freeze').innerText(), 'Freeze');
+      await frame.getByRole('button', {name:'new-call'}).waitFor();
+      assert.equal(await frame.locator('#record-rate').innerText(), '2');
+      calls = initial;
+      state = 'receiving';
       await frame.locator('#strip .mark').first().click();
       await frame.getByText('No retained call in this interval.').waitFor();
       await toggle.check();
