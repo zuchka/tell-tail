@@ -55,3 +55,9 @@ bounded local session tail for the selected tool identifier and can expose
 a command or file path in private detail. Turning it off restarts the shared
 collector and clears the live in-memory record. Saved summaries omit those
 inputs.
+
+Choosing **Pi** under project sources allows bounded local reads of matching
+session tails while Watch is open. These files can contain sensitive text.
+The reader keeps tool names, outcomes, timing and correlation evidence,
+discards message content and ignores conversation branch links. Pi's own
+install and update telemetry preference does not control session saving.

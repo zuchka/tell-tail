@@ -100,3 +100,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 4.5 · Accept bounded chunked protobuf from the bundled Code runtime
 
 `cargo test --locked --lib tool_trace::receiver` and both isolated `python scripts/check_agent_clients.py claude` runs passed with runtime 2.1.209, inspection off and on. Only the bundled executable was launched. Desktop UI, remote hosts and policy behavior remain unverified. Next, validate Pi saved sessions.
+
+## 5.1 · Follow bounded project-matched Pi session tails after selection
+
+`cargo test --locked --lib project::pi` passed rotation, partial record, large tail, project exclusion and fork fixtures against Pi 1.5.2’s documented format. All ten `python scripts/check_project_terminal.py` cases passed after a default build. New results appeared once, old failures stayed historical across reopen, and no extension was written. Next, test the bundled observer with real Pi.

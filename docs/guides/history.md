@@ -55,3 +55,8 @@ Uncheck **Remember activity** in the picker and confirm to stop saving new recor
 
 [Save an offline investigation →](incidents.md) [Review storage and privacy →](privacy.md)
 { .next }
+
+**Pi saved sessions** belong to Pi. Watch labels previously saved results
+historical and counts only newly observed results in the live strip. The
+project reader keeps offsets and summaries in memory and never starts
+another history writer. Closing Watch leaves Pi's own session files alone.

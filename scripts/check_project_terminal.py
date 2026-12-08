@@ -67,6 +67,30 @@ def rescan(home):
         t.quit()
 
 
+def pi_saved(home):
+    root = home / "project"
+    root.mkdir()
+    sessions = home / ".pi/agent/sessions"
+    sessions.mkdir(parents=True)
+    path = sessions / "session.jsonl"
+    def result(call):
+        return json.dumps(dict(type="message", message=dict(
+            role="toolResult", toolName="read", toolCallId=call,
+            timestamp=int(datetime.now().timestamp()*1000), isError=True, content="PRIVATE")))
+    append(path, json.dumps(dict(type="session", cwd=str(root), version=3, id="pi")))
+    append(path, result("old"))
+    with Pane(home, "project") as t:
+        t.expect("[ ] Pi", "saved Pi sessions")
+        t.expect("LIVE", "Historical", key=b" \r", absent=["1 failed", "PRIVATE"])
+        append(path, result("new"))
+        t.expect("1 failed", absent=["PRIVATE"])
+        t.quit()
+    with Pane(home, "project") as t:
+        t.expect("LIVE", "Historical", absent=["Project sources", "1 failed"])
+        t.quit()
+    assert not (home / ".pi/agent/extensions").exists()
+
+
 def empty(home):
     with Pane(home, ".") as t:
         t.expect("No logs found", "a Add file")
@@ -283,7 +307,7 @@ def managed(home):
 if __name__ == "__main__":
     # Keep the host's installed CLIs out of the disposable inventory.
     os.environ["PATH"] = "/usr/bin:/bin"
-    for check in [project, empty, rescan] + ([desktop, history, unmanaged, legacy, managed, agent_review] if sys.platform == "darwin" else []):
+    for check in [project, empty, rescan, pi_saved] + ([desktop, history, unmanaged, legacy, managed, agent_review] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")

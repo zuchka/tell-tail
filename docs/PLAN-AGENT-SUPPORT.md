@@ -323,7 +323,7 @@ Claude Code tool results and passive Claude MCP diagnostics are separate.
 
 ## Step 5 · Add Pi without making extensions mandatory for saved sessions
 
-- [ ] **5.1 — Read selected sessions.** Discover the effective Pi home,
+- [x] **5.1 — Read selected sessions.** Discover the effective Pi home,
   session directory and overrides. After consent, validate a session header's
   working directory and ID before processing its bounded JSONL tail. Track
   offsets privately in memory. Handle partial lines, rotation, forks, disabled

@@ -1,0 +1,107 @@
+//! A project reader owns no service, credentials or durable history writer.
+//! Blocking reads stay off the terminal thread. Closing Watch drops the lease.
+use crate::{
+    mcp::time::now_ms,
+    monitor::{
+        activity::Batch,
+        frame::{Frame, Row},
+    },
+    project::{pi, scope::Project},
+    tool_trace::{agent::Agent, store::Store},
+};
+use std::{io, path::PathBuf, sync::mpsc, thread, time::Duration};
+
+pub(super) struct Local {
+    agent: Agent,
+    latest: Option<Row>,
+    updates: mpsc::Receiver<Row>,
+}
+
+impl Local {
+    pub fn pi(root: Project) -> io::Result<Self> {
+        let mut reader = pi::Reader::default();
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        Self::start(Agent::Pi, "Saved sessions", move |store, since, now| {
+            if !home.is_absolute() {
+                return Err(io::Error::other("Missing Pi home"));
+            }
+            reader.poll(&pi::directory(&home)?, root, since, now, store)
+        })
+    }
+    fn start(
+        agent: Agent,
+        method: &'static str,
+        mut poll: impl FnMut(&mut Store, i64, i64) -> io::Result<bool> + Send + 'static,
+    ) -> io::Result<Self> {
+        let (tx, updates) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name(format!("reader-{}", agent.client()))
+            .spawn(move || {
+                let since_ms = now_ms();
+                let mut store = Store::default();
+                loop {
+                    let now = now_ms();
+                    let result = poll(&mut store, since_ms, now);
+                    let snapshot = store.snapshot();
+                    let calls = store.updates_after(0);
+                    let historical = calls.iter().filter(|c| c.historical).count();
+                    let batch = Batch {
+                        epoch: snapshot.collector_epoch,
+                        sequence: snapshot.watermark,
+                        since_ms,
+                        partial: result.as_ref().copied().unwrap_or(true),
+                        demo: false,
+                        items: calls
+                            .iter()
+                            .map(|c| {
+                                let mut item = crate::activity::project::call(c, false);
+                                item.id = c.id;
+                                item.revision = c.revision;
+                                item
+                            })
+                            .collect(),
+                    };
+                    let mut row = batch.project(now).rows.pop().unwrap_or_else(|| {
+                        Row::empty(
+                            agent.key().into(),
+                            agent.label().into(),
+                            if historical > 0 {
+                                "Historical"
+                            } else {
+                                "No results"
+                            },
+                            now,
+                        )
+                    });
+                    row.partial |= batch.partial;
+                    if result.is_err() {
+                        row.status = "Offline".into()
+                    }
+                    row.context
+                        .insert(0, format!("{method} · {historical} historical"));
+                    if matches!(tx.try_send(row), Err(mpsc::TrySendError::Disconnected(_))) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(500));
+                }
+            })?;
+        Ok(Self {
+            agent,
+            latest: None,
+            updates,
+        })
+    }
+    pub fn merge(&mut self, f: &mut Frame) {
+        if let Ok(row) = self.updates.try_recv() {
+            self.latest = Some(row)
+        }
+        let Some(row) = &self.latest else { return };
+        if let Some(slot) = f.rows.iter_mut().find(|r| r.key == self.agent.key()) {
+            if slot.last_ms.is_none() {
+                *slot = row.clone()
+            } else {
+                slot.context.push(row.context[0].clone());
+            }
+        }
+    }
+}

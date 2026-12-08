@@ -4,7 +4,7 @@ use super::{
     agent::{Agent, Method, Origin, Surface},
     inspection::Inspection,
     model::{Observation, Phase},
-    otlp::{Batch, Invalid},
+    otlp::Invalid,
 };
 use crate::project::scope::Evidence;
 use serde::{Deserialize, Serialize};
@@ -138,13 +138,18 @@ impl Event {
     }
 }
 
-pub(super) fn decode(bytes: &[u8], grant: &Grant, epoch: &str) -> Result<Batch, Invalid> {
+#[cfg(feature = "web")]
+pub(super) fn decode(
+    bytes: &[u8],
+    grant: &Grant,
+    epoch: &str,
+) -> Result<super::otlp::Batch, Invalid> {
     if bytes.len() > 16 * 1024 {
         return Err(Invalid("bridge_size"));
     }
     let event: Event =
         serde_json::from_slice(bytes).map_err(|_| Invalid("invalid_bridge_event"))?;
-    Ok(Batch {
+    Ok(super::otlp::Batch {
         observations: vec![event.observation(grant.agent, grant.inspect, epoch)?],
         ..Default::default()
     })

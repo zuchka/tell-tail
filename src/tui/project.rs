@@ -1,5 +1,6 @@
 //! Choose on first run or reopen the picker from live project Watch.
 mod desktop;
+mod local;
 mod options;
 use super::{
     monitor::{clip, no_color},
@@ -126,7 +127,9 @@ impl Picker {
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
         } else if let Source::Agent { agent, .. } = s {
-            self.options.select(*agent)?;
+            if *agent != Agent::Pi {
+                self.options.select(*agent)?;
+            }
             self.selected.push(s.clone());
         } else {
             let mut next = self.selected.clone();
@@ -273,6 +276,8 @@ impl Picker {
                     {
                         if self.options.pending(self.show_tools()) {
                             "Enter reviews changes · Now shows saved state"
+                        } else if *agent == Agent::Pi {
+                            "Read this project’s saved Pi sessions"
                         } else if self.options.available(*agent) {
                             "Space selects here · v checks local delivery"
                         } else {
@@ -523,6 +528,10 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
     let root = crate::project::scope::Project::at(editor.root)
         .ok_or_else(|| io::Error::other("Project moved"))?;
     let scope = crate::monitor::scope::AgentScope::selected(sources, root);
+    let mut local = scope
+        .includes(Agent::Pi)
+        .then(|| local::Local::pi(root))
+        .transpose()?;
     let tools = Agent::ALL.into_iter().any(|a| scope.includes(a));
     if tools
         && let Some(receiver) = desktop::receiver()
@@ -532,7 +541,18 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
             if let Some(settings) = save {
                 settings.save(sources)?;
             }
-            super::watch_sources(&signals, session, read, Some(editor))
+            super::watch_sources(
+                &signals,
+                session,
+                || {
+                    let mut f = read()?;
+                    if let Some(reader) = &mut local {
+                        reader.merge(&mut f)
+                    }
+                    Ok(f)
+                },
+                Some(editor),
+            )
         });
     }
     let mut desktop = desktop::Desktop::start(sources, &signals)?;
@@ -549,6 +569,9 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
             };
             if tools {
                 desktop::fill(&mut f, scope, false, false);
+                if let Some(reader) = &mut local {
+                    reader.merge(&mut f)
+                }
             }
             Ok(f)
         },

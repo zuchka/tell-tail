@@ -86,3 +86,12 @@ Run `tell-tail desktop` or `tell-tail desktop --open`. On macOS this reads new u
 An older collector can still serve the original Codex feed. If a selected
 agent is offline, the file rows continue updating. Open **s** to check
 settings and press **Enter** to retry the connection.
+
+### Pi saved sessions
+
+In this checkout, select Pi under **This project** to follow local saved
+results. The reader checks each session header against the selected project.
+It follows the Pi home, session directory environment override and absolute
+or home-relative user session directory. A one-off client flag may point
+elsewhere. Unsaved sessions produce no file. Watch checks up to 32 recent
+files and 128 KiB per tail and marks incomplete coverage partial.
