@@ -210,7 +210,7 @@ pub(super) fn draw(frame: &mut Frame, s: &Snapshot, review: &Review, detail: Ins
         format!("{}/{}  ", detail.index + 1, count)
     };
     let mut lines = vec![
-        header(width, s, true, review),
+        header(area, s, true, review),
         pair(
             width,
             Line::from(vec![bold("  Inspect  "), dim(name(&s.source, width - 20))]),
@@ -244,7 +244,7 @@ pub(super) fn help(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Revie
     let area = frame.area();
     let width = usize::from(area.width);
     let mut lines = vec![
-        header(width, s, frozen, review),
+        header(area, s, frozen, review),
         Line::from(bold("  Keys · ingestion continues while frozen")),
         rule(width),
         "  ↑↓  PgUp/PgDn  Home/End   Move or scroll".into(),

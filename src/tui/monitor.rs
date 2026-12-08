@@ -16,13 +16,17 @@ use ratatui::{
 };
 
 mod chart;
-#[cfg(test)]
 mod evidence;
 mod inspect;
 pub(in crate::tui) mod multi;
+mod standard;
 #[cfg(test)]
 mod tests;
 pub(super) use inspect::detail_lines;
+
+pub(super) fn standard_size(area: Rect) -> bool {
+    area.width >= 80 && area.height >= 24
+}
 
 pub(super) fn fits(area: Rect) -> bool {
     area.width >= 48 && area.height >= 14 && (area.width < 60 || area.height < 18)
@@ -83,7 +87,8 @@ fn receipt(s: &Snapshot, entry: &RecentError, review: &Review) -> String {
     }
 }
 
-fn header(width: usize, s: &Snapshot, frozen: bool, review: &Review) -> Line<'static> {
+fn header(area: Rect, s: &Snapshot, frozen: bool, review: &Review) -> Line<'static> {
+    let width = usize::from(area.width);
     let state = if frozen {
         dim("Ⅱ FROZEN")
     } else if s.state.is_final() {
@@ -99,7 +104,11 @@ fn header(width: usize, s: &Snapshot, frozen: bool, review: &Review) -> Line<'st
                     .fg(theme::BRAND)
                     .add_modifier(Modifier::BOLD),
             ),
-            dim("   60s"),
+            dim(if standard_size(area) {
+                standard::title(s, width)
+            } else {
+                "   60s".into()
+            }),
         ]),
         Line::from(vec![
             match review.live_state {
@@ -408,11 +417,27 @@ fn dock(v: &LogView<'_>, review: &Review, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
+fn footer(width: usize, frozen: bool) -> Line<'static> {
+    pair(
+        width,
+        Line::from(vec![
+            Span::styled("↑↓", theme::BRAND),
+            dim(" Error   "),
+            Span::styled("Enter", theme::BRAND),
+            dim(" Inspect"),
+        ]),
+        Line::from(vec![
+            Span::styled("Space", theme::BRAND),
+            dim(if frozen { " Live" } else { " Freeze" }),
+        ]),
+    )
+}
+
 fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
     let area = frame.area();
     let width = usize::from(area.width);
     let v = LogView::new(s);
-    let mut lines = vec![header(width, s, frozen, review)];
+    let mut lines = vec![header(area, s, frozen, review)];
     lines.extend(readings(&v, width));
     lines.push(rule(width));
     lines.push(strip(&v));
@@ -425,19 +450,7 @@ fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
     lines.push(rule(width));
     lines.extend(dock(&v, review, width));
     lines.push(rule(width));
-    lines.push(pair(
-        width,
-        Line::from(vec![
-            Span::styled("↑↓", theme::BRAND),
-            dim(" Error   "),
-            Span::styled("Enter", theme::BRAND),
-            dim(" Inspect"),
-        ]),
-        Line::from(vec![
-            Span::styled("Space", theme::BRAND),
-            dim(if frozen { " Live" } else { " Freeze" }),
-        ]),
-    ));
+    lines.push(footer(width, frozen));
     let dock_area = Rect::new(area.x, area.bottom() - 6, area.width, 4);
     frame
         .buffer_mut()
@@ -450,14 +463,20 @@ pub(super) fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, re
         inspect::help(frame, s, frozen, review);
     } else if let Some(detail) = review.inspect {
         inspect::draw(frame, s, review, detail);
+    } else if standard_size(frame.area()) {
+        standard::watch(frame, s, frozen, review);
     } else {
         watch(frame, s, frozen, review);
     }
     no_color(frame);
 }
 
+fn colors_disabled() -> bool {
+    std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())
+}
+
 pub(super) fn no_color(frame: &mut Frame) {
-    if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+    if colors_disabled() {
         for cell in &mut frame.buffer_mut().content {
             cell.fg = Color::Reset;
             cell.bg = Color::Reset;

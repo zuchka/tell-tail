@@ -8,73 +8,72 @@ pub(super) fn scale(marks: &[Mark]) -> f64 {
     (peak / step).ceil() * step
 }
 
-#[cfg(test)]
-mod tall {
-    use super::*;
+fn tick(value: f64) -> String {
+    if value >= 1e6 {
+        format!("{value:.1e}")
+    } else {
+        value.to_string()
+    }
+}
 
-    fn tick(value: f64) -> String {
-        if value >= 1e6 {
-            format!("{value:.1e}")
+pub(super) fn history(
+    v: &LogView<'_>,
+    width: usize,
+    height: usize,
+    plain: bool,
+) -> Vec<Line<'static>> {
+    let ceiling = scale(&v.strip);
+    let pos = |i: usize| 8 + i * (width - 20) / v.strip.len();
+    let mut rows = Vec::with_capacity(height + 1);
+    for y in (0..height).rev() {
+        let axis = if y == height - 1 {
+            tick(ceiling)
+        } else if y == height / 2 - 1 {
+            tick(ceiling / 2.)
         } else {
-            value.to_string()
-        }
-    }
-
-    pub(in crate::tui::monitor) fn history(
-        v: &LogView<'_>,
-        width: usize,
-        height: usize,
-        plain: bool,
-    ) -> Vec<Line<'static>> {
-        let ceiling = scale(&v.strip);
-        let pos = |i: usize| 8 + i * (width - 20) / v.strip.len();
-        let mut rows = Vec::with_capacity(height + 1);
-        for y in (0..height).rev() {
-            let axis = if y == height - 1 {
-                tick(ceiling)
-            } else if y == height / 2 - 1 {
-                tick(ceiling / 2.)
-            } else {
-                String::new()
-            };
-            let mut line = Line::from(dim(format!("{axis:>6}  ")));
-            for (i, mark) in v.strip.iter().enumerate() {
-                let bar = match mark.rate() {
-                    None => " ".into(),
-                    Some(0.) if y == 0 => dim("·"),
-                    Some(rate) => {
-                        let units = (rate / ceiling * (height * 8) as f64).round() as usize;
-                        let units = units
-                            .max(usize::from(rate > 0.))
-                            .saturating_sub(y * 8)
-                            .min(8);
-                        let color = if mark.errors > 0 {
-                            theme::INCIDENT
-                        } else {
-                            theme::INFO
-                        };
-                        Span::styled([" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"][units], color)
-                    }
-                };
-                line.push_span(bar);
-                let flag = plain && mark.errors > 0 && y == 0;
-                line.push_span(if flag { "!" } else { " " });
-                let gap = pos(i + 1) - pos(i) - 2;
-                if gap > 0 {
-                    line.push_span(" ".repeat(gap));
+            String::new()
+        };
+        let mut line = Line::from(dim(format!("{axis:>6}  ")));
+        for (i, mark) in v.strip.iter().enumerate() {
+            let bar = match mark.rate() {
+                None => " ".into(),
+                Some(0.) if y == 0 => dim("·"),
+                Some(rate) => {
+                    let units = (rate / ceiling * (height * 8) as f64).round() as usize;
+                    let units = units
+                        .max(usize::from(rate > 0.))
+                        .saturating_sub(y * 8)
+                        .min(8);
+                    let color = if mark.errors > 0 {
+                        theme::INCIDENT
+                    } else {
+                        theme::INFO
+                    };
+                    Span::styled([" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"][units], color)
                 }
+            };
+            line.push_span(bar);
+            let flag = plain && mark.errors > 0 && y == 0;
+            line.push_span(if flag { "!" } else { " " });
+            let gap = pos(i + 1) - pos(i) - 2;
+            if gap > 0 {
+                line.push_span(" ".repeat(gap));
             }
-            rows.push(line);
         }
-        let step = pos(14) - pos(0);
-        let second = pos(28) - pos(14);
-        rows.push(Line::from(dim(format!(
-            "        {:<step$}{:<second$}Now",
-            "−60s", "−30s"
-        ))));
-        rows
+        rows.push(line);
     }
+    let step = pos(14) - pos(0);
+    let second = pos(28) - pos(14);
+    rows.push(Line::from(dim(format!(
+        "        {:<step$}{:<second$}Now",
+        "−60s", "−30s"
+    ))));
+    rows
+}
 
+#[cfg(test)]
+mod tests {
+    use super::*;
     #[test]
     fn chart_uses_pair_means_and_keeps_failures_visible_in_plain_text() {
         let s = crate::monitor::log::tests::minute(1);

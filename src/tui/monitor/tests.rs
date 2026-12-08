@@ -266,3 +266,33 @@ fn standard_dock_uses_full_evidence_and_never_infers_timeout_from_status() {
     s.recent_errors.pop();
     assert!(render(&s)[0].contains("2 retained"));
 }
+
+#[test]
+fn standard_watch_matches_all_24_rows_of_the_approved_one_file_reference() {
+    let mut s = crate::monitor::fixture::api();
+    s.source = "checkout/api.log".into();
+    let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    t.draw(|f| draw(f, &s, false, false, &Review::default()))
+        .unwrap();
+    let buffer = t.backend().buffer();
+    let reference = include_str!("../../../tests/fixtures/monitor/one-80x24.txt");
+    assert_eq!(reference.lines().count(), 24);
+    for (y, (row, want)) in buffer.content.chunks(80).zip(reference.lines()).enumerate() {
+        let text = row.iter().map(|c| c.symbol()).collect::<String>();
+        if colors_disabled() && y == 11 {
+            assert!(text.trim_end().ends_with("█!█!█!"));
+        } else if colors_disabled() && y == 5 {
+            assert_eq!(text.trim_end(), want.replace('■', "!"));
+        } else {
+            assert_eq!(text.trim_end(), want, "row {}", y + 1);
+        }
+    }
+    if !colors_disabled() {
+        for x in 0..80 {
+            assert_eq!(buffer[(x, 17)].bg, theme::SUBTLE);
+            assert_eq!(buffer[(x, 21)].bg, theme::SURFACE);
+        }
+        assert_eq!(buffer[(60, 11)].fg, theme::INFO);
+        assert_eq!(buffer[(62, 11)].fg, theme::INCIDENT);
+    }
+}
