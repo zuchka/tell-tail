@@ -3,7 +3,7 @@ use super::{
     bold, clip, clock, count, dim, error_count, glyph, inspect::wrap, no_color, pair, records,
     rule, theme,
 };
-use crate::monitor::frame::{Cue, Frame, Measure, Note, Row};
+use crate::monitor::frame::{Cue, Frame, Measure, Note, Request, Row};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -337,14 +337,25 @@ impl Viewer {
                     top.push_span(dim("old "));
                 }
             }
-            top.push_span(Span::styled(
-                clip(&note.title, 48 - top.width(), false),
-                if note.failed {
-                    theme::INCIDENT
-                } else {
-                    theme::TEXT
-                },
-            ));
+            if matches!(row.measure, Measure::Log { .. })
+                && let Some(request) = Request::parse(&note.title, note.truncated)
+            {
+                let path = format!("{} {}", request.method, request.path);
+                top.push_span(clip(&path, 48 - top.width() - 10, false));
+                top.push_span(Span::styled(
+                    format!("  HTTP {}", request.status),
+                    theme::INCIDENT,
+                ));
+            } else {
+                top.push_span(Span::styled(
+                    clip(&note.title, 48 - top.width(), note.truncated),
+                    if note.failed {
+                        theme::INCIDENT
+                    } else {
+                        theme::TEXT
+                    },
+                ));
+            }
         } else if self.fatal {
             top.push_span("No retained fatals · f shows all");
         } else {
@@ -355,8 +366,16 @@ impl Viewer {
                 records: n,
                 errors,
                 seconds,
+                all_timeouts,
                 ..
-            } => format!("{}  ·  {} in {seconds}s", error_count(errors), records(n)),
+            } => {
+                let finding = if all_timeouts {
+                    format!("{errors} timeout{}", if errors == 1 { "" } else { "s" })
+                } else {
+                    error_count(errors)
+                };
+                format!("{finding}  ·  {} in {seconds}s", records(n))
+            }
             Measure::Calls { .. } | Measure::Server { .. } => row
                 .notes
                 .first()

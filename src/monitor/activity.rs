@@ -156,6 +156,7 @@ impl Batch {
                     title: i.subject.clone(),
                     details,
                     fatal: false,
+                    truncated: false,
                     failed: failure,
                 });
             }
@@ -267,6 +268,7 @@ impl Batch {
                     title: format!("{server} · {kind:?}"),
                     details,
                     fatal: false,
+                    truncated: false,
                     failed: failure,
                 });
             }

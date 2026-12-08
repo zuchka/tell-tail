@@ -102,6 +102,10 @@ pub(crate) mod tests {
 
     // Same two-second averages as the one-file reference in docs/DESIGN.md.
     pub(crate) fn minute(window: u32) -> Snapshot {
+        minute_with(window, |_| "ERROR GET /checkout HTTP 504".into())
+    }
+
+    pub(crate) fn minute_with(window: u32, error_line: impl Fn(usize) -> String) -> Snapshot {
         let mut engine = Engine::new(&Args::parse_from([
             "tell-tail",
             "api.log",
@@ -124,7 +128,7 @@ pub(crate) mod tests {
                 let error = matches!(t, 55 | 57 | 59);
                 engine.feed(&b"INFO request\n".repeat(count - usize::from(error)), at);
                 if error {
-                    engine.feed(b"ERROR GET /checkout HTTP 504\n", at);
+                    engine.feed(format!("{}\n", error_line(t)).as_bytes(), at);
                 }
             }
         }

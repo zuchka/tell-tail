@@ -32,10 +32,10 @@ fn four_source_reference_matches_the_approved_grid() {
         .lines()
         .take(14)
         .collect();
-    assert_eq!(rows[..11], reference[..11]);
-    assert_eq!(rows[11], "  10:42:42  ERROR GET /checkout HTTP 504");
-    assert_eq!(rows[12], "  3 errors  ·  7,240 records in 60s");
-    assert_eq!(rows[13], reference[13]);
+    assert_eq!(rows, reference);
+    v.key(KeyCode::Enter, &f);
+    assert!(render(&v, &f).join("").contains("req-614"));
+    v.key(KeyCode::Char(' '), &f);
     v.key(KeyCode::Down, &f);
     assert!(render(&v, &f)[12].contains("62 records"));
     v.key(KeyCode::Down, &f);
@@ -79,4 +79,34 @@ fn viewport_tracks_identity_and_inspection_keeps_a_removed_row() {
     f.rows.truncate(1);
     v.sync(&f);
     assert_eq!(v.index, 0);
+}
+
+#[test]
+fn timeout_grouping_needs_complete_consistent_evidence_for_every_error() {
+    use crate::{monitor::log::tests::minute_with, snapshots::PublishedSnapshot};
+    let timeout =
+        r#"{"level":"error","method":"GET","path":"/cart","status":504,"error":"timeout"}"#;
+    let mut f = four();
+    for other in [
+        "ERROR GET /cart HTTP 504",
+        r#"{"level":"error","method":"GET","path":"/cart","status":504}"#,
+        r#"{"level":"error","method":"GET","path":"/cart","status":504,"status":502,"error":"timeout"}"#,
+        r#"{"level":"error","method":"GET","path":"/cart","status":504,"error":"unavailable"}"#,
+    ] {
+        let snapshot = minute_with(60, |t| if t == 57 { other } else { timeout }.into());
+        let mut p = PublishedSnapshot {
+            generation: 1,
+            snapshot,
+        };
+        for missing in [false, true] {
+            if missing {
+                p.snapshot.recent_errors.clear();
+            }
+            f.rows[0] = Row::log("api".into(), "api.log".into(), &p, f.at_ms);
+            let rows = render(&Viewer::default(), &f);
+            assert_eq!(rows[12], "  3 errors  ·  7,240 records in 60s");
+        }
+    }
+    assert!(Request::parse(timeout, true).is_none());
+    assert!(Request::parse(&timeout.replace("/cart", r#"/\u001b[31m"#), false).is_none());
 }

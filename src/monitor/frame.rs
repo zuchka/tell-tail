@@ -34,6 +34,7 @@ pub enum Measure {
         records: u64,
         errors: u64,
         seconds: u8,
+        all_timeouts: bool,
     },
     Calls {
         calls: usize,
@@ -53,9 +54,35 @@ pub struct Note {
     pub id: u64,
     pub received_ms: Option<i64>,
     pub title: String,
+    pub truncated: bool,
     pub details: Vec<String>,
     pub fatal: bool,
     pub failed: bool,
+}
+
+// A complete, already classified preview can supply an HTTP summary. Never
+// infer a timeout from the status or reinterpret a log's severity.
+#[derive(Deserialize)]
+pub struct Request<'a> {
+    pub method: &'a str,
+    pub path: &'a str,
+    pub status: u16,
+    error: Option<&'a str>,
+}
+
+impl<'a> Request<'a> {
+    pub fn parse(preview: &'a str, truncated: bool) -> Option<Self> {
+        if truncated || !preview.trim_start().starts_with('{') {
+            return None;
+        }
+        let r: Self = serde_json::from_str(preview).ok()?;
+        ((100..=599).contains(&r.status)
+            && (1..=12).contains(&r.method.len())
+            && r.method.bytes().all(|b| b.is_ascii_uppercase())
+            && r.path.starts_with('/')
+            && r.path.bytes().all(|b| b.is_ascii_graphic()))
+        .then_some(r)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -145,6 +172,15 @@ impl Row {
             .map(|age| observed_ms - (age * 1000.).round() as i64);
         row.measure = Measure::Log {
             rate: v.last_rate,
+            all_timeouts: v.total.errors > 0
+                && offset == 0
+                && s.recent_errors
+                    .iter()
+                    .filter(|e| v.period(e.elapsed_seconds) == super::log::Period::Covered)
+                    .filter_map(|e| Request::parse(&e.preview, e.truncated))
+                    .filter(|r| matches!(r.error, Some("timeout" | "upstream timeout")))
+                    .count() as u64
+                    == v.total.errors,
             records: v.total.records,
             errors: v.total.errors,
             seconds: v.total.seconds,
@@ -161,6 +197,7 @@ impl Row {
                     observed_ms - ((s.elapsed_seconds - e.elapsed_seconds) * 1000.).round() as i64,
                 ),
                 title: e.preview.to_string(),
+                truncated: e.truncated,
                 fatal: e.level == Level::Fatal,
                 failed: true,
                 details: vec![format!(

@@ -20,6 +20,7 @@ use std::time::Duration;
 #[derive(serde::Deserialize)]
 struct Fixture {
     at_ms: i64,
+    api_errors: Vec<serde_json::Value>,
     worker_pairs: Vec<usize>,
     call_ages_ms: Vec<i64>,
     server_events: Vec<(String, Kind, i64)>,
@@ -98,7 +99,8 @@ pub fn four() -> Frame {
     let mut worker = engine.snapshot(Duration::from_secs(60), State::Following, Some(0));
     worker.observed_at_unix_seconds = data.at_ms as f64 / 1000.;
     let mut f = Frame::new("fixture".into(), data.at_ms);
-    for snapshot in [super::log::tests::minute(60), worker] {
+    let api = super::log::tests::minute_with(60, |t| data.api_errors[(t - 55) / 2].to_string());
+    for snapshot in [api, worker] {
         f.push(Row::log(
             snapshot.source.clone(),
             snapshot.source.clone(),
