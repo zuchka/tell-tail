@@ -17,7 +17,7 @@ Replace `app.log` with your file. Tell-Tail waits for new lines. Add
 
 <img src="docs/guides/screens/terminal.png" width="480" alt="A 48 × 14 terminal following api.log. Three error marks line up with three HTTP 504 timeouts.">
 
-*Source build, 48 × 14 terminal, synthetic API traffic.*
+*Tell-Tail 0.7.0 in a 48 × 14 terminal with synthetic API traffic.*
 
 Use ↑/↓ to select an error. **Enter** freezes the view for inspection while
 collection continues. **Esc** goes back. **Space** catches up. Press **q** to quit.
@@ -32,19 +32,16 @@ collection continues. **Esc** goes back. **Space** catches up. Press **q** to qu
 | Two files together | `tell-tail app.log --add-source worker.log` |
 | The same file in a browser | `tell-tail app.log --open` |
 
-These examples use the source build. A pipe supplies records for measurement.
+A pipe supplies records for measurement.
 Tell-Tail writes reports to stdout. [Read the monitor](docs/README.md)
 
 ## Install and try it
 
 <a id="built-in-demo"></a>
 
-**For the monitor shown above**, run `cargo build --locked` in this checkout
-and use `./target/debug/tell-tail` in place of `tell-tail`.
-
-**For the 0.6.0 release**, install on macOS 14+ (Apple Silicon) or Linux
-(x86_64 or ARM64). This version has separate Logs and AI Activity pages.
-Open a file in its browser with `tell-tail app.log --output web --open`.
+Install Tell-Tail 0.7.0 on macOS 14+ (Apple Silicon) or Linux
+(x86_64 or ARM64). If you already use Tell-Tail, check
+`tell-tail --version` after upgrading.
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash

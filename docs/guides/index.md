@@ -7,7 +7,7 @@ hide: [toc]
 
 <a id="install"></a>
 
-[Build the preview](install.md) and try one file in a terminal beside your code.
+[Install Tell-Tail](install.md) and try one file in a terminal beside your code.
 
 ```sh
 tell-tail app.log

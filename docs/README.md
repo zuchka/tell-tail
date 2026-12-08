@@ -1,7 +1,7 @@
 # Tell-Tail documentation
 
 [Build this checkout or install the release](../README.md#install-and-try-it).
-These controls use the source build. [Released guides](https://tell-tail.dev/docs/)
+These controls apply to Tell-Tail 0.7.0. [Released guides](https://tell-tail.dev/docs/)
 
 <a id="monitor-virtually-any-application-log-locally"></a>
 

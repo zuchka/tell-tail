@@ -11,10 +11,9 @@ option or add `--help` after a subcommand.
 
 ## Install and try it
 
-For the **new monitor**, build this checkout with `cargo build --locked`
-(Rust 1.89 or later). Substitute `./target/debug/tell-tail` for `tell-tail`
-in these examples. The published **0.6.0** builds still have separate Logs
-and AI Activity pages.
+These examples use Tell-Tail 0.7.0. To build it from this checkout, run
+`cargo build --locked` with Rust 1.89 or later and substitute
+`./target/debug/tell-tail` for `tell-tail`.
 
 Install the release on Apple Silicon with macOS 14+ or x86_64 or ARM64 Linux.
 
@@ -25,7 +24,7 @@ curl -fsSL https://tell-tail.dev/install.sh | bash
 
 Add `~/.local/bin` to your `PATH` or keep using the full path. Other options
 are `brew install ding-labs/tap/tell-tail`, `cargo install tell-tail --locked`
-and [native archives](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0).
+and [native archives](https://github.com/zuchka/tell-tail/releases/tag/v0.7.0).
 For an existing Homebrew install, run `brew upgrade ding-labs/tap/tell-tail`.
 Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
 
@@ -36,8 +35,8 @@ Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
 | `tell-tail app.log` | Follow new records. Add `--from start` to include existing ones. |
 | `my-app 2>&1 \| tell-tail` | Measure stdout and stderr. Tell-Tail consumes the stream and emits reports. |
 | <span id="built-in-demo"></span>`tell-tail --demo` | Try a [synthetic log stream](DEMO.md) offline. |
-| `tell-tail app.log --open` | Open the source build in a browser. On 0.6.0 use `--output web --open`. |
-| `tell-tail app.log --add-source worker.log` | Follow two files in the [terminal](MONITORING.md#several-sources-at-48--14) in the source build. |
+| `tell-tail app.log --open` | Open Watch in a browser. On 0.6.0 use `--output web --open`. |
+| `tell-tail app.log --add-source worker.log` | Follow two files in the [terminal](MONITORING.md#several-sources-at-48--14). |
 | <span id="desktop-system-logs"></span>`tell-tail desktop --open` | Watch [system logs](WORKSPACES.md) on macOS or Linux. |
 | <span id="ai-activity"></span>`tell-tail ai --open` | Inspect [desktop activity and tool results](DESKTOP-ACTIVITY.md). |
 | <span id="mcp-diagnostics"></span>`tell-tail mcp --open` | Read [passive MCP diagnostics](MCP.md). |
@@ -153,7 +152,7 @@ when the output format is automatic. For stdin, the demo and 0.6.0 file
 launches, use `--output web --open`. Omit `--open` with `--output web` to
 print the loopback URL on stderr without launching a browser.
 
-The source build opens [Watch](WEB-DASHBOARD.md#live-monitor) at `/`.
+The browser opens [Watch](WEB-DASHBOARD.md#live-monitor) at `/`.
 Choose **Inspect → Measurements and parsing** for the frozen counts.
 **Live charts and exact totals** opens `/logs` in a separate tab for the
 selected input. The embedded interface works offline. Freezing holds

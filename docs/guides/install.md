@@ -1,15 +1,13 @@
 # Install Tell-Tail
 
-The preview includes the new terminal and browser monitor. For the packaged release, use the [0.6.0 installation guide](https://tell-tail.dev/docs/install/).
+The live monitor requires Tell-Tail 0.7.0 or later. The installer supports Apple Silicon Macs running macOS 14+ and x86_64 or ARM64 Linux.
 
 ## Install and try it
 
-With Git and Rust 1.89 or later on macOS or Linux, build the exact revision used for these guides. The first build downloads dependencies. The separate install directory keeps the released binary in place.
-
 ```sh
-cargo install --locked --git https://github.com/zuchka/tell-tail.git \
-  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
-export PATH="$HOME/.local/share/tell-tail-preview/bin:$PATH"
+curl -fsSL https://tell-tail.dev/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+tell-tail --version
 tell-tail --demo
 ```
 
@@ -17,9 +15,19 @@ Look for **synthetic** in the source name. Around 16 seconds, select an error an
 
 ![Inspect in a compact terminal showing a synthetic HTTP 504 response for checkout](screens/terminal-inspect.png "With your own file, Inspect shows the retained record behind a preview. Here the checkout request took three seconds.")
 
-The PATH change applies to this shell. Open a new terminal to use your previous installation. Run `command -v tell-tail` to check which binary will run.
+The PATH change applies to this shell. Add it to your shell startup file to keep it. Run `command -v tell-tail` to check which binary will run.
 
 ## Other ways to install
+
+Use `brew install ding-labs/tap/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade ding-labs/tap/tell-tail`.
+
+To try the exact revision of these guides alongside a release, use Git and Rust 1.89 or later.
+
+```sh
+cargo install --locked --git https://github.com/zuchka/tell-tail.git \
+  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
+~/.local/share/tell-tail-preview/bin/tell-tail --demo
+```
 
 From a checkout of [this revision](https://github.com/zuchka/tell-tail/tree/{{ref}}), run `cargo build --locked` and replace `tell-tail` in the examples with `./target/debug/tell-tail`. The default build includes the browser.
 
