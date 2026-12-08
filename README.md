@@ -89,6 +89,13 @@ Tell-Tail writes reports to stdout. [Read the monitor](docs/README.md)
 
 [Install Tell-Tail](https://tell-tail.dev/docs/install/) · [Read the guides](https://tell-tail.dev/docs/) · [Build from source](docs/DEVELOPMENT.md#build-and-test)
 
+## Performance
+
+Built in Rust. The macOS arm64 binary is 9.6 MB, including the browser UI.
+On an Apple M3 the terminal monitor processed a median of 21 million
+200-byte text logs/s and 8.9 million mixed records/s over five runs.
+[Benchmarks and reproduction steps](https://tell-tail.dev/docs/benchmarks/)
+
 ## Go further
 
 <a id="desktop-system-logs"></a><a id="ai-activity"></a><a id="tool-call-tracing"></a><a id="mcp-diagnostics"></a><a id="investigate-a-failure"></a>

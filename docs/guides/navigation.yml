@@ -15,6 +15,7 @@
   - Save an investigation: incidents.md
 - Reference:
   - Commands and alerts: usage.md
+  - Log throughput benchmarks: benchmarks.md
   - Configure log parsing: parsing.md
   - Create alerts: alerts.md
   - Inputs and controls:
