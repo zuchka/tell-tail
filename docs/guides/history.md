@@ -71,3 +71,11 @@ The receiver matches the session and tool call, even if the message was
 saved later. A fork with a different session ID stays separate. A missing
 execution duration stays unknown. A branch parent never establishes a
 tool relationship.
+
+The history and incident formats retain agent and capture method. Older
+tool summaries without agent metadata still read as Codex. The same
+native ID in another agent or session remains a different call. Restarting
+a receiver does not change a live call's archive key. Stored identities
+are keyed locally, and incident exports replace them with bundle-local
+references. The diagnostics capability list describes possible sources.
+It does not mean any particular client is sending results.

@@ -148,3 +148,7 @@ Eighteen `cargo test --locked --lib -- monitor::activity tui::monitor::multi` ch
 ## 8.1 · Exercise authenticated mixed-agent Watch across desktop and mobile widths
 
 `node --test browser-tests/agents.test.mjs` passed Chromium 1280 and 360 px with two real files, Codex and Pi, live updates during selection, Back, resume and private canaries. `cargo test --locked --lib -- panel_filters_full_retention providers_isolate_native_ids` passed. Default clippy passed. The separate native panel browser test requires a desktop-panel binary and will be rerun with that build during integration.
+
+## 8.2a · Audit archive and incident privacy for all six agent identities
+
+Five `cargo test --locked --lib -- history::fact history::diagnostics incident::record` checks and all four `cargo test --locked --test doctor_live` checks passed. Verified pre-origin decoding, provider and session isolation, stable keys across collector restarts, custom retention, private canaries, incident re-keying and diagnostics. Default Rust suite found a stale duration fixture. Chromium passed both prior main failures but had a rolling-window timing failure under concurrent builds. Both headed visibility cases passed. Next, refresh and independently recheck the fixture and browser suite.
