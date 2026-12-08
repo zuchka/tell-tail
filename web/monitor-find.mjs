@@ -1,12 +1,41 @@
 import { clock, el, outcomes, scopes, sourceNames } from './activity-format.mjs';
 import { title } from './activity-feed.mjs';
 import { toolFacts } from './monitor-inspect.mjs';
+import { drawStrip } from './time-strip.mjs';
 
 const $ = id => document.getElementById('find-' + id);
 const names = {tools:'Tools', mcp:'MCP', desktop:'Desktop', connections:'Connections'};
 const exact = ms => ms == null ? 'Unknown' : new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC');
 const label = row => outcomes[row.outcome] || 'Observed';
 const tone = row => row.severity === 'error' ? 'bad' : '';
+
+function matchStrip(marks, pin, end, row) {
+  const chart = el('div', 'strip');
+  chart.id = 'find-strip';
+  chart.setAttribute('role', 'img');
+  const start = end - 60000;
+  const cells = marks.map(({count, failure, recovery}, i) => {
+    const from = start + i * 2000;
+    const empty = !count && (pin.partial || from < pin.since_ms);
+    const cue = recovery ? `Recovery · failure #${recovery.failure}, Ready #${recovery.ready}` : '';
+    const value = [clock(from), empty ? 'Incomplete coverage' : `${count} matches`,
+      failure && 'Failure', cue].filter(Boolean).join(' · ');
+    return {rate:count, empty, glyph:failure ? '!' : recovery ? '+' : '', value};
+  });
+  drawStrip(chart, cells);
+  const chosen = Math.floor((row.watch_ms - start) / 2000);
+  cells.forEach((cell, i) => {
+    chart.children[i].title = cell.value;
+    if (i === chosen) chart.children[i].classList.add('current');
+  });
+  chart.setAttribute('aria-label', 'Matching receipts in two-second intervals. ' + cells.map(c => c.value).join('. '));
+  const axis = el('div', 'axis');
+  axis.append(el('time', '', clock(start)), el('span', '', 'Matches · 2s each'), el('time', '', clock(end)));
+  const provenance = $('detail').querySelector('details');
+  provenance.before(chart, axis);
+  const witness = marks.find(m => m.recovery && [m.recovery.failure, m.recovery.ready].includes(row.id))?.recovery;
+  if (witness) provenance.before(el('p', 'good', `Same run · failure #${witness.failure} followed by Ready #${witness.ready}`));
+}
 
 function evidence(row, item) {
   const fields = el('dl', 'inspect-fields');
@@ -150,6 +179,7 @@ export function mountFind(frame, signal, exit) {
     read('item/' + row.id + '?' + pin, item => {
       if (item.id !== row.id || item.revision !== row.revision) return expire();
       evidence(row, item);
+      if (minute() && page.strip?.length === 30) matchStrip(page.strip, frame.activity, end, row);
       if (!minute() && (row.watch_ms < end - 60000 || row.watch_ms >= end)) {
         const outside = el('p', '', 'Outside the frozen minute · Watch ends at ' + clock(end));
         outside.id = 'find-outside';

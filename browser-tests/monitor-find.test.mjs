@@ -53,6 +53,10 @@ test('360 px · search a passive collector and return to the frozen minute durin
   const detail = page.locator('#find-detail');
   await detail.getByText(/not proof of failure/).waitFor();
   assert.match(await detail.innerText(), /App-wide/);
+  assert.equal(await detail.locator('#find-strip .mark').count(), 30);
+  assert.equal(await detail.locator('#find-strip .current').count(), 1);
+  assert.equal(await detail.locator('#find-strip .failure').count(), 0);
+  assert.equal(await detail.locator('#find-strip [title*="Incomplete coverage"]').count() > 0, true);
   assert.match(await detail.innerText(), /2026-11-19 .* UTC/);
   assert.doesNotMatch(await detail.innerText(), /PRIVATE/);
   assert.equal(await page.locator('#find-rail').isVisible(), false);
@@ -97,13 +101,10 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
 test('an older result needs explicit expansion and stays outside the frozen minute', async t => {
   const {page, server, requests} = await launch(t, 360, true);
   // Advance the screen clock without waiting five minutes or changing the store.
-  await page.route('**/api/monitor/browser', async route => {
-    const response = await route.fetch();
-    const frame = await response.json();
-    frame.at_ms += 300000;
-    frame.rows = [];
-    await route.fulfill({response, json:frame});
-  });
+  const frame = await (await fetch(server.url + 'api/monitor/browser', {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  frame.at_ms += 300000;
+  frame.rows = [];
+  await page.route('**/api/monitor/browser', route => route.fulfill({json:frame}));
   await page.goto(server.url + 'monitor?source=999');
   await page.locator('#find-open').click();
   const query = page.locator('#find-query');
@@ -112,6 +113,7 @@ test('an older result needs explicit expansion and stays outside the frozen minu
   await page.getByRole('button', {name:'Search all retained'}).click();
   await page.locator('.find-hit').click();
   await page.locator('#find-outside').waitFor();
+  assert.equal(await page.locator('#find-strip').count(), 0);
   assert.equal(await query.inputValue(), 'demo-deploy');
   assert.equal(await page.locator('#find-category').inputValue(), 'tools');
   assert.equal(await page.locator('#find-range').inputValue(), 'retained');
@@ -172,6 +174,10 @@ test('rail pages cross API cursors without gaps, and filtering starts from the e
   assert.equal(seen.length, 116);
   assert.equal(new Set(seen).size, 116);
   assert.ok(requests.some(u => u.searchParams.has('cursor')));
+  await hits.last().click();
+  const counts = await page.locator('#find-strip').getAttribute('aria-label');
+  assert.equal([...counts.matchAll(/(\d+) matches/g)].reduce((sum, m) => sum + Number(m[1]), 0), 116);
+  await page.locator('#find-back').click();
   const last = await page.locator('#find-position').innerText();
   await page.locator('#find-newer').click();
   await page.locator('#find-older').click();

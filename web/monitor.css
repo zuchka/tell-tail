@@ -264,6 +264,10 @@ nav { flex-wrap: wrap }
 #find-detail h1, #find-message p { color: var(--tt-text); font-size: 20px; letter-spacing: -.5px; margin: 5px 0 }
 #find-detail .inspect-fields { grid-template-columns: minmax(0,35%) minmax(0,1fr); border-block: 1px solid var(--tt-border); margin-block: 16px; padding-block: 12px; gap: 6px 12px }
 #find-detail summary { cursor: pointer; color: var(--tt-accent) }
+#find-strip { height: 36px; margin-top: 22px }
+#find-strip .current::before { content: ""; position: absolute; inset: -6px 0 auto; height: 3px; background: var(--good); border-radius: 2px }
+#find-strip + .axis { margin-bottom: 16px; font-family: inherit; gap: 4px }
+#find-detail .good { margin-bottom: 10px }
 #find-message { padding: 54px 16px; text-align: center }
 #find-message button { margin-top: 12px }
 @media (max-width: 760px) {
