@@ -7,8 +7,21 @@ pub const VERSION: u8 = 1;
 pub const MAX_ROWS: usize = 64;
 pub const MAX_NOTES: usize = 20;
 
+// Paired with Frame::epoch, even when there is no projected activity row.
+#[cfg(feature = "web")]
+#[derive(Clone, Debug, Serialize)]
+pub struct ActivityPin {
+    #[serde(serialize_with = "crate::tool_trace::model::decimal")]
+    pub as_of: u64,
+    pub since_ms: i64,
+    pub partial: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Frame {
+    #[cfg(feature = "web")]
+    #[serde(skip)]
+    pub activity: Option<ActivityPin>,
     #[serde(skip)]
     pub connection: Option<&'static str>,
     pub version: u8,
@@ -158,6 +171,8 @@ pub struct Row {
 impl Frame {
     pub fn new(epoch: String, at_ms: i64) -> Self {
         Self {
+            #[cfg(feature = "web")]
+            activity: None,
             connection: None,
             version: VERSION,
             epoch,

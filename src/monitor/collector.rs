@@ -34,11 +34,13 @@ impl Collector {
         }
     }
 
-    fn cached(&self, seq: u64, at: i64) -> Option<Frame> {
+    fn cached(&self, epoch: &str, seq: u64, at: i64) -> Option<Frame> {
         let (sequence, frame) = self.cached.as_ref()?;
-        (*sequence == seq && frame.at_ms / 1000 == at / 1000).then(|| Frame {
-            at_ms: at,
-            ..frame.clone()
+        (frame.epoch == epoch && *sequence == seq && frame.at_ms / 1000 == at / 1000).then(|| {
+            Frame {
+                at_ms: at,
+                ..frame.clone()
+            }
         })
     }
 
@@ -55,7 +57,7 @@ impl Collector {
             let s = activity
                 .lock()
                 .map_err(|_| io::Error::other("Activity collector unavailable"))?;
-            if let Some(cached) = self.cached(s.sequence, at) {
+            if let Some(cached) = self.cached(&s.epoch, s.sequence, at) {
                 return Ok(cached);
             }
             let snapshot = s.snapshot();
@@ -95,7 +97,9 @@ impl Collector {
                     .mcp
                     .lock()
                     .map_err(|_| io::Error::other("MCP collector unavailable"))?;
-                if let Some(cached) = self.cached(s.sequence.saturating_add(watermark), at) {
+                if let Some(cached) =
+                    self.cached(&self.epoch, s.sequence.saturating_add(watermark), at)
+                {
                     return Ok(cached);
                 }
                 batch.sequence = s.sequence.saturating_add(watermark);
@@ -139,6 +143,14 @@ impl Collector {
             }
         }
         let mut frame = batch.project(at);
+        #[cfg(feature = "web")]
+        if self.activity.is_some() {
+            frame.activity = Some(super::frame::ActivityPin {
+                as_of: batch.sequence,
+                since_ms: batch.since_ms,
+                partial: batch.partial,
+            });
+        }
         if let Some((_, old)) = &self.cached {
             frame.rows.sort_by_key(|row| {
                 old.rows

@@ -107,6 +107,11 @@ export function parseMonitor(json) {
     && boolean(f.demo) && uint(f.omitted) && Array.isArray(f.rows) && f.rows.length <= 64, 'monitor');
   if (f.rows.length === 1) check(size <= 65536, 'size');
   counts(f, 'sequence');
+  if (f.activity !== undefined) {
+    check(f.activity && time(f.activity.since_ms) && f.activity.since_ms !== null
+      && boolean(f.activity.partial), 'activity snapshot');
+    counts(f.activity, 'as_of');
+  }
   f.rows.forEach(validateRow);
   check(new Set(f.rows.map(row => row.key)).size === f.rows.length, 'source identities');
   return f;
@@ -115,6 +120,7 @@ export function parseMonitor(json) {
 export function advances(current, next) {
   if (!current || current.epoch !== next.epoch) return true;
   if (BigInt(next.sequence) <= BigInt(current.sequence)) return false;
+  if (next.activity && current.activity && BigInt(next.activity.as_of) < BigInt(current.activity.as_of)) return false;
   const rows = new Map(current.rows.map(row => [row.key, row]));
   return next.rows.every(row => {
     const prev = rows.get(row.key);

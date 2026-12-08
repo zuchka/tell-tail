@@ -74,6 +74,9 @@ fn decimals(value: &mut Value) {
 fn encode(frame: &Frame, sequence: u64) -> io::Result<Vec<u8>> {
     let mut value = serde_json::to_value(frame)?;
     value["sequence"] = sequence.to_string().into();
+    if let Some(pin) = &frame.activity {
+        value["activity"] = serde_json::to_value(pin)?;
+    }
     decimals(&mut value);
     for (row, source) in value["rows"]
         .as_array_mut()
@@ -123,6 +126,40 @@ fn encode(frame: &Frame, sequence: u64) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_only_activity_revision_is_independent_of_rows_and_publications() {
+        use crate::monitor::frame::{ActivityPin, Row};
+        let mut f = Frame::new("collector".into(), 80_000);
+        let mut cache = Cache::default();
+        assert!(
+            serde_json::from_slice::<Value>(&cache.publish(&f).unwrap())
+                .unwrap()
+                .get("activity")
+                .is_none()
+        );
+        for as_of in [0, u64::MAX] {
+            f.activity = Some(ActivityPin {
+                as_of,
+                since_ms: 30_000,
+                partial: true,
+            });
+            assert!(serde_json::to_value(&f).unwrap().get("activity").is_none());
+            let bytes = cache.publish(&f).unwrap();
+            assert_eq!(cache.recent().unwrap(), bytes);
+            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v["epoch"], "collector");
+            assert_eq!(v["activity"]["as_of"], as_of.to_string());
+            assert_eq!(v["activity"]["since_ms"], 30_000);
+            assert_ne!(v["sequence"], v["activity"]["as_of"]);
+            f.push(Row::empty(
+                "managed:1".into(),
+                "api.log".into(),
+                "Waiting",
+                80_000,
+            ));
+        }
+    }
 
     #[test]
     fn tool_inspection_uses_the_frozen_verdict_without_capturing_inputs() {

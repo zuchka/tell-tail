@@ -5,6 +5,19 @@ import { advances, parseMonitor } from '../web/monitor-frame.mjs';
 
 const json = readFileSync(new URL('../tests/fixtures/monitor/browser.json', import.meta.url), 'utf8');
 
+test('an empty monitor can pin activity without guessing from its publication counter', () => {
+  const frame = JSON.parse(json);
+  frame.rows = [];
+  const parse = as_of => parseMonitor(JSON.stringify({...frame, activity:{as_of, since_ms:1, partial:false}}));
+  const old = parse('18446744073709551615');
+  const next = parse('0');
+  next.sequence = '1000';
+  assert.equal(advances(old, next), false);
+  next.epoch = 'restart';
+  assert.equal(advances(old, next), true);
+  for (const id of [0, null, '18446744073709551616']) assert.throws(() => parse(id));
+});
+
 test('the terminal fixture has the same clock, intervals and evidence in the browser', () => {
   const frame = parseMonitor(json);
   const [api, worker, tools, server] = frame.rows;
