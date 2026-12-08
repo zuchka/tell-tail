@@ -20,7 +20,7 @@ In this [four-source example](sources.md), the host completed `run_tests` and re
 
 ## Search beyond the frozen previews
 
-**Source details → All tool calls** opens the live reader in another tab. To search across all types of activity, choose **More → Activity timeline** from Watch. Choose **Pause display**, search for `demo-deploy` and open **demo-deploy · status**. Search covers every retained page.
+**Source details → All tool calls** opens the live reader in another tab. To search across all types of activity, choose **Activity timeline** from Watch. Choose **Pause display**, search for `demo-deploy` and open **demo-deploy · status**. Search covers every retained page.
 
 ![Activity filtered to one failed deployment check](screens/search.png "One result matches demo-deploy. Reset clears the search and filters.")
 

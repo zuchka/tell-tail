@@ -28,7 +28,7 @@ On macOS run `tell-tail mcp --open`. For a saved Codex Desktop log directory on 
 tell-tail mcp --source codex-desktop --log-dir /path/to/logs --open
 ```
 
-Select the server in Watch and check the event time in Inspect. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. If the server is missing on an agent collector, choose **More → Activity timeline → Tools & MCP → MCP diagnostics**. Filter by client and server. Recognized copies in Claude’s aggregate and server logs count once. The diagnostic reader keeps both source locations.
+Select the server in Watch and check the event time in Inspect. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. If the server is missing on an agent collector, choose **Activity timeline → Tools & MCP → MCP diagnostics**. Filter by client and server. Recognized copies in Claude’s aggregate and server logs count once. The diagnostic reader keeps both source locations.
 
 ## Verify recovery
 
