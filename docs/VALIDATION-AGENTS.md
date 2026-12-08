@@ -192,3 +192,7 @@ Captured and visually checked a synthetic 74 × 21 picker PTY with two logs, Cod
 ## 8.4b · Walk through selection, inspection and recovery in the project guides
 
 Checked the walkthrough against the synthetic picker capture and the packaged PTY flow. A local link and heading scan resolved all 384 targets in the changed Markdown pages, including hosted reference aliases and preserved walkthrough anchors. Both reduced suites passed on macOS, 294 tests without defaults and 300 with snapshot notifications. The extended native lifecycle test passed in 24.52 s including final-observer rollback. Next, reconcile the plugin guidance and client matrix.
+
+## 4.4b · Verify a real Claude Code denial separately from executed failures
+
+`python scripts/check_agent_clients.py claude` passed on macOS with Claude Code CLI 2.1.220 and inspection both off and on. The isolated mock model requested two reads and one write under the client’s noninteractive permission policy. The client reported one denial and created no file. Tell-Tail showed one timed success, one timed failure and one denial with no duration or execution verdict. A safe printf was allowed by this client, so the test deliberately uses a disposable file write. Actual nested-agent linkage remains unverified.

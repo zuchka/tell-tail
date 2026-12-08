@@ -226,7 +226,7 @@ supports_websockets = false
             assert "inspection" not in call
 
 
-def anthropic(root, n):
+def anthropic(root, n, *, denial=False):
     stop = "tool_use" if n == 1 else "end_turn"
     yield (
         "message_start",
@@ -244,13 +244,20 @@ def anthropic(root, n):
         },
     )
     if n == 1:
-        for i, file in enumerate(["demo.log", "absent.log"]):
+        files = ["demo.log", "absent.log"]
+        if denial:
+            files.append("denied.log")
+        for i, file in enumerate(files):
+            tool = "Write" if file == "denied.log" else "Read"
+            args = dict(file_path=str(root / file))
+            if tool == "Write":
+                args["content"] = "PRIVATE_BLOCKED"
             yield (
                 "content_block_start",
                 dict(
                     index=i,
                     content_block=dict(
-                        type="tool_use", id=f"toolu_test{i}", name="Read", input={}
+                        type="tool_use", id=f"toolu_test{i}", name=tool, input={}
                     ),
                 ),
             )
@@ -260,7 +267,7 @@ def anthropic(root, n):
                     index=i,
                     delta=dict(
                         type="input_json_delta",
-                        partial_json=json.dumps(dict(file_path=str(root / file))),
+                        partial_json=json.dumps(args),
                     ),
                 ),
             )
@@ -289,7 +296,7 @@ def claude(root, inspect):
     root = root.resolve()
     with (
         collector(root, False) as (_, port, trace),
-        model(lambda n: anthropic(root, n)) as url,
+        model(lambda n: anthropic(root, n, denial=True)) as url,
     ):
         (root / "demo.log").write_text("PRIVATE_TEST")
         grants = root / "key.agents"
@@ -337,6 +344,8 @@ def claude(root, inspect):
                 "claude",
                 "-p",
                 "Use Read",
+                "--permission-mode",
+                "dontAsk",
                 "--allowedTools",
                 "Read",
                 "--model",
@@ -352,8 +361,16 @@ def claude(root, inspect):
             capture_output=True,
         )
         assert run.returncode == 0
-        page = calls(port, 2)
-        results = page["calls"]
+        assert not (root / "denied.log").exists()
+        assert len(json.loads(run.stdout)["permission_denials"]) == 1
+        page = calls(port, 3)
+        assert len(page["calls"]) == 3
+        (denied,) = (c for c in page["calls"] if c["tool"] == "Write")
+        assert (
+            denied["status"] == "denied" and denied["origin"]["agent"] == "claude_code"
+        )
+        assert denied["duration_ms"] is None and denied["execution_success"] is None
+        results = [c for c in page["calls"] if c["tool"] == "Read"]
         if inspect:
             for c in results:
                 path = f"/api/traces/call/{c['id']}?as_of={page['as_of']}&input=1"
