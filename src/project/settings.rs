@@ -37,7 +37,12 @@ pub enum Source {
     File(PathBuf),
     Desktop(Host),
     CodexTools,
-    Agent { agent: Agent, scope: Scope },
+    Agent {
+        agent: Agent,
+        scope: Scope,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        inspect: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +58,9 @@ pub fn files(root: &Path, sources: &[Source]) -> io::Result<Vec<PathBuf>> {
     }
     let mut paths = Vec::<PathBuf>::new();
     for (i, source) in sources.iter().enumerate() {
-        if sources[..i].contains(source) {
+        if matches!(source, Source::Agent{agent,inspect:true,..} if *agent != Agent::OpenCode)
+            || sources[..i].contains(source)
+        {
             return Err(io::Error::other("Source already selected"));
         }
         if let Source::File(name) = source {
@@ -78,7 +85,8 @@ fn validate(version: u8, sources: &[Source]) -> io::Result<()> {
         return Err(io::Error::other("Unsupported or invalid project settings"));
     }
     for (i, source) in sources.iter().enumerate() {
-        if sources[..i].contains(source)
+        if matches!(source, Source::Agent{agent,inspect:true,..} if *agent != Agent::OpenCode)
+            || sources[..i].contains(source)
             || matches!(source,Source::Agent{agent,..} if version==1 || *agent==Agent::Codex || sources[..i].iter().any(|s| matches!(s,Source::Agent{agent:a,..} if a==agent)))
         {
             return Err(io::Error::other("Duplicate or invalid project source"));
@@ -241,6 +249,7 @@ mod tests {
         assert_eq!(fs::read(&first.0).unwrap(), legacy);
         sources.push(Source::Agent {
             agent: Agent::Pi,
+            inspect: false,
             scope: Scope::Project,
         });
         first.save(&sources).unwrap();
@@ -248,6 +257,7 @@ mod tests {
         assert_eq!(open().load().unwrap().unwrap(), sources);
         sources.push(Source::Agent {
             agent: Agent::Pi,
+            inspect: false,
             scope: Scope::All,
         });
         assert!(first.save(&sources).is_err());

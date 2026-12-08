@@ -292,3 +292,9 @@ launches OpenCode. A missing or incompatible service leaves the row offline
 and the file readers running. The reader retries and reconciles recent
 assistant tool states after a restart. Earlier messages stay historical.
 The selected canonical directory and service project ID must both match.
+
+On the OpenCode project row, **i** selects local command inspection.
+**Enter** remembers that choice with the project. **w** uses it once.
+**i** again turns previews off. They are bounded, visible in terminal
+Inspect and never written to the shared history. Deselect the source to
+stop the reader. There is no service configuration to undo.

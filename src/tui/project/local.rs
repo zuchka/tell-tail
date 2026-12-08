@@ -18,8 +18,8 @@ pub(super) struct Local {
 }
 
 impl Local {
-    pub fn opencode(path: &std::path::Path, root: Project) -> io::Result<Self> {
-        let mut reader = crate::project::opencode::reader::Reader::new(path, root);
+    pub fn opencode(path: &std::path::Path, root: Project, inspect: bool) -> io::Result<Self> {
+        let mut reader = crate::project::opencode::reader::Reader::new(path, root, inspect);
         Self::start(Agent::OpenCode, "OpenCode v2", move |store, since, now| {
             reader.poll(store, since, now)
         })
@@ -84,6 +84,21 @@ impl Local {
                             now,
                         )
                     });
+                    // Only this terminal-owned row gets the opted-in preview.
+                    // The shared monitor and serialized observations omit it.
+                    if agent == Agent::OpenCode {
+                        for note in &mut row.notes {
+                            if let Some(input) = calls
+                                .iter()
+                                .find(|c| c.id == note.id)
+                                .and_then(|c| c.inspection.as_ref())
+                                .and_then(|ctx| ctx.input.as_deref())
+                            {
+                                note.details
+                                    .insert(1, format!("Command · {}", input.escape_debug()));
+                            }
+                        }
+                    }
                     row.partial |= batch.partial;
                     if result.is_err() {
                         row.status = "Offline".into()

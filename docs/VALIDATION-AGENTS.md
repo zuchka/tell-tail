@@ -132,3 +132,7 @@ Verified on macOS arm64 with the official isolated OpenCode 2.4.6 binary. `cargo
 ## 7.2 · Reconcile bounded OpenCode tool state on stream updates and restart
 
 `cargo test --locked --lib project::opencode` passed the stale snapshot, fork, retry and replay fixture. `python scripts/check_opencode.py` passed on real OpenCode 2.4.6 with an authenticated service, isolated mock inference, one valid read and one missing-file failure at 48 × 14, offline transition and restart. Initially the mock used an obsolete argument name and correctly reported two errors. The test now compares actual client outcomes. The reader coalesces progress and marks gaps partial. Next, evaluate inspection and fallback.
+
+## 7.3 · Remember optional OpenCode command inspection within the selected project
+
+Four project reader and settings tests passed with `cargo test --locked --lib -- project::opencode project::settings`. After rebuilding, `python scripts/check_opencode.py` passed real v2.4.6 picker opt-in, opt-out, tool counts and restart. Command extraction and private serialization are fixture tested. No extra plugin or OTLP destination was justified for this service. Older clients remain unavailable. Next, test mixed layouts.

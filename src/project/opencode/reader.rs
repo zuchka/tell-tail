@@ -11,9 +11,10 @@ pub(crate) struct Reader {
     stream: Option<(Service, Receiver<()>)>,
     refresh: i64,
     gap: bool,
+    inspect: bool,
 }
 impl Reader {
-    pub fn new(root: &Path, id: Project) -> Self {
+    pub fn new(root: &Path, id: Project, inspect: bool) -> Self {
         Self {
             root: root.into(),
             home: std::env::var_os("HOME").unwrap_or_default().into(),
@@ -21,6 +22,7 @@ impl Reader {
             stream: None,
             refresh: 0,
             gap: false,
+            inspect,
         }
     }
     pub fn poll(&mut self, store: &mut Store, since: i64, now: i64) -> io::Result<bool> {
@@ -70,7 +72,14 @@ impl Reader {
             let messages = page["data"].as_array().ok_or_else(invalid)?;
             self.gap |= messages.len() > 12 || !page["cursor"]["next"].is_null();
             for m in messages.iter().take(12).rev() {
-                self.gap |= project(store, (&self.root, self.id), id, m, since, now);
+                self.gap |= project(
+                    store,
+                    (&self.root, self.id, self.inspect),
+                    id,
+                    m,
+                    since,
+                    now,
+                );
             }
         }
         Ok(self.gap)
@@ -97,7 +106,7 @@ fn verified<'a>(root: &Path, project: &str, s: &'a Value) -> Option<&'a str> {
 
 fn project(
     store: &mut Store,
-    (root, project): (&Path, Project),
+    (root, project, inspect): (&Path, Project, bool),
     session: &str,
     m: &Value,
     since: i64,
@@ -153,7 +162,10 @@ fn project(
             tool: tool.into(),
             parent: None,
             cwd: root.to_str().map(Into::into),
-            command: None,
+            command: inspect
+                .then(|| state["input"]["command"].as_str())
+                .flatten()
+                .map(|s| s.chars().take(1537).collect()),
             phase,
             time_ms: at,
             duration_ms: if phase == Phase::Started {
@@ -173,7 +185,7 @@ fn project(
                 }
             },
         };
-        let Ok(obs) = event.observation(Agent::OpenCode, false, "service") else {
+        let Ok(obs) = event.observation(Agent::OpenCode, inspect, "service") else {
             partial = true;
             continue;
         };
@@ -199,7 +211,7 @@ mod tests {
         let mut store = Store::default();
         let sample = |session: &str, mid: &str, status: &str, store: &mut Store| {
             let m = json!({"type":"assistant","id":mid,"content":[{"type":"tool","id":"call","name":"bash","state":{"status":status,"input":{"command":"PRIVATE"},"content":["PRIVATE"]},"time":{"ran":10,"completed":30}}]});
-            assert!(!project(store, (path, root), session, &m, 5, 40));
+            assert!(!project(store, (path, root, false), session, &m, 5, 40));
         };
         for state in ["running", "completed", "completed", "running"] {
             sample("s", "a", state, &mut store)
@@ -211,5 +223,11 @@ mod tests {
         assert_eq!(calls[0].duration_ms, Some(20));
         assert_eq!(calls[0].execution_success, Some(true));
         assert!(!serde_json::to_string(&calls).unwrap().contains("PRIVATE"));
+        assert!(calls.iter().all(|c| c.inspection.is_none()));
+        let m = json!({"type":"assistant","id":"other","content":[{"type":"tool","id":"x","name":"bash","state":{"status":"completed","input":{"command":"PRIVATE"}},"time":{"ran":100,"completed":102}}]});
+        assert!(!project(&mut store, (path, root, true), "s", &m, 5, 105));
+        let call = store.updates_after(0).pop().unwrap();
+        assert!(!serde_json::to_string(&call).unwrap().contains("PRIVATE"));
+        assert_eq!(call.inspection.unwrap().input.as_deref(), Some("PRIVATE"));
     }
 }

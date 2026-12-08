@@ -120,6 +120,9 @@ def run(home, model):
     try:
         with Pane(home, "project") as t:
             t.expect("OpenCode", "demo.log")
+            t.expect("commands on", "Private commands", key=b"\x1b[Fi")
+            t.expect("Command inspection off", key=b"i")
+            t.expect("0 selected", key=b"c")
             t.expect(
                 "LIVE", "OpenCode", "No results", key=b"\x1b[F \r", absent=["PRIVATE"]
             )

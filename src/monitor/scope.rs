@@ -27,6 +27,7 @@ impl AgentScope {
                 Source::Agent {
                     agent,
                     scope: selection,
+                    ..
                 } => {
                     let bit = 1 << (*agent as u8);
                     scope.agents |= bit;
@@ -138,6 +139,7 @@ mod tests {
         let scope = AgentScope::selected(
             &[Source::Agent {
                 agent: Agent::Pi,
+                inspect: false,
                 scope: Scope::Project,
             }],
             Project::at(dir.path()).unwrap(),

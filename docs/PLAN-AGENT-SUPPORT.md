@@ -389,7 +389,7 @@ and outside the local setup. No public endpoint is necessary for local hooks.
   After disconnect or overflow, reconcile by stable identifiers against
   bounded retained session messages. Mark unrecoverable intervals partial.
   Test stale snapshots, replayed events and a server restart.
-- [ ] **7.3 — Fill verified gaps only.** Where a supported installation
+- [x] **7.3 — Fill verified gaps only.** Where a supported installation
   cannot expose the necessary local stream, evaluate a bundled server plugin
   or built-in OTLP logs and traces. Verify the protocol and emitted fields.
   The background service has its own environment. Configure the correct

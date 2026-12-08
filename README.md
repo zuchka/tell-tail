@@ -151,3 +151,7 @@ The [source guide](docs/guides/sources.md#pi-saved-sessions) covers both.
 
 Cursor editor and Grok Build terminal hooks are experimental on macOS.
 Both have fixture coverage only. See the [hook limitations](docs/guides/troubleshooting.md#cursor-hooks-show-no-results).
+
+OpenCode 2.4.6 can be selected directly when its authenticated local
+service is running. Watch reconnects after a restart. Press **i** on the
+OpenCode row to opt into command previews for that project.

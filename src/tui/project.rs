@@ -54,7 +54,9 @@ impl Picker {
                 let scope = selected
                     .iter()
                     .find_map(|s| match s {
-                        Source::Agent { agent: a, scope } if *a == agent => Some(*scope),
+                        Source::Agent {
+                            agent: a, scope, ..
+                        } if *a == agent => Some(*scope),
                         _ => None,
                     })
                     .unwrap_or(if agent == Agent::ClaudeCode {
@@ -62,7 +64,14 @@ impl Picker {
                     } else {
                         Scope::Project
                     });
-                rows.push(Source::Agent { agent, scope });
+                let inspect = selected
+                    .iter()
+                    .any(|s| matches!(s,Source::Agent{agent:a,inspect:true,..} if *a==agent));
+                rows.push(Source::Agent {
+                    agent,
+                    scope,
+                    inspect,
+                });
             }
         }
         let options = Options::for_project(root, &inventory);
@@ -226,7 +235,16 @@ impl Picker {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
                 Source::CodexTools => "Show Codex tools here · all chats".into(),
-                Source::Agent { agent, scope } => format!("{} · {}", agent.label(), scope.label()),
+                Source::Agent {
+                    agent,
+                    scope,
+                    inspect,
+                } => format!(
+                    "{} · {}{}",
+                    agent.label(),
+                    scope.label(),
+                    if *inspect { " · commands on" } else { "" }
+                ),
             };
             let line = Line::from(vec![
                 Span::styled(if focus { "› " } else { "  " }, theme::BRAND),
@@ -277,7 +295,7 @@ impl Picker {
                         if self.options.pending(self.show_tools()) {
                             "Enter reviews changes · Now shows saved state"
                         } else if *agent == Agent::OpenCode {
-                            "Read this project from local OpenCode v2"
+                            "OpenCode v2 · i Inspect private commands"
                         } else if *agent == Agent::Pi {
                             "Read this project’s saved Pi sessions"
                         } else if self.options.available(*agent) {
@@ -431,6 +449,29 @@ impl Picker {
                         crate::tool_trace::service::shared::check,
                     );
                 }
+                KeyCode::Char('i') => {
+                    if let Some(
+                        row @ Source::Agent {
+                            agent: Agent::OpenCode,
+                            ..
+                        },
+                    ) = self
+                        .rows
+                        .get_mut(self.cursor.wrapping_sub(self.options.len()))
+                    {
+                        self.selected.retain(|s| s != row);
+                        if let Source::Agent { inspect, .. } = row {
+                            *inspect = !*inspect;
+                            self.message = if *inspect {
+                                "Private commands in local Inspect · i Off"
+                            } else {
+                                "Command inspection off"
+                            }
+                            .into();
+                        }
+                        self.selected.push(row.clone());
+                    }
+                }
                 KeyCode::Char('a') => self.prompt = Some(String::new()),
                 KeyCode::Char('c') => self.selected.clear(),
                 KeyCode::Char(' ') => {
@@ -535,7 +576,17 @@ fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
         local.push(local::Local::pi(root)?)
     }
     if scope.includes(Agent::OpenCode) {
-        local.push(local::Local::opencode(editor.root, root)?)
+        let inspect = sources.iter().any(|s| {
+            matches!(
+                s,
+                Source::Agent {
+                    agent: Agent::OpenCode,
+                    inspect: true,
+                    ..
+                }
+            )
+        });
+        local.push(local::Local::opencode(editor.root, root, inspect)?)
     }
     let tools = Agent::ALL.into_iter().any(|a| scope.includes(a));
     if tools

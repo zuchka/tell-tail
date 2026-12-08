@@ -218,3 +218,11 @@ and resolves the selected directory through the location API. It disables
 proxies and redirects. The registration password stays in memory. The
 reader never changes the private service configuration, stops the server
 or opens its database. OpenCode 1.19.6 lacks this discovery contract.
+
+The v2 service already provides the required tool states and timing.
+A [server plugin](https://opencode.ai/docs/build/plugins/server/) would
+install code in OpenCode's process. Its [OTLP settings](https://opencode.ai/docs/troubleshooting/)
+would affect that process across projects and could compete with existing
+destinations. This checkout enables neither fallback. Unknown versions,
+missing authentication and remote endpoints stay offline. No additional
+user setup command is required.
