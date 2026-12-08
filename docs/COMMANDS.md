@@ -16,11 +16,12 @@ From your project directory on an Apple Silicon Mac (macOS 14+) or
 x86_64 or ARM64 Linux, run the [installer](https://tell-tail.dev/install.sh).
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail .
+source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
+tell-tail .
 ```
 
-Run `export PATH="$HOME/.local/bin:$PATH"` to use `tell-tail` in this shell.
+The installer makes `tell-tail` available immediately in zsh or Bash.
+On macOS it also saves the PATH change for future terminals when needed.
 Check `command -v tell-tail` and `tell-tail --version` after upgrading.
 The project picker requires 0.7.0 or later.
 

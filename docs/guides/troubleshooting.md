@@ -21,7 +21,7 @@ By default Tell-Tail waits for new lines. Check that the reader is connected, th
 
 ## My shell can’t find Tell-Tail
 
-For a shell install, try `~/.local/bin/tell-tail --version`. If that works, [add the install directory to your PATH](install.md#install-and-try-it). If a command rejects an option, compare `command -v tell-tail` with the location you installed.
+If you previously piped the installer to Bash, [run the current installer](install.md#install-and-try-it) in zsh or Bash. It updates PATH in the same terminal. If your shell manages its own startup files, you can also run `~/.local/bin/tell-tail .` directly. Check `command -v tell-tail` if an older copy runs.
 
 ## The browser didn’t open
 
