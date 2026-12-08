@@ -259,6 +259,7 @@ fn record(
         _ => None,
     };
     let o = Observation {
+        project: Default::default(),
         origin: Default::default(),
         parent_call_id: None,
         workspace: None,

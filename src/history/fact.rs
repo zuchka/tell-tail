@@ -310,6 +310,7 @@ impl Fact {
                 gap_ms,
             } => project::call(
                 &Call {
+                    project: Default::default(),
                     origin: *origin,
                     invocation: None,
                     parent: None,

@@ -27,3 +27,7 @@ was on another revision. No publication workflow was run for this work.
 ## 1.3 · Project distinct agents through Watch, history and incident replay
 
 `cargo test --locked --lib -- monitor:: history:: incident:: activity::` passed 88 tests. `node --test browser-tests/tool-facts.test.mjs` passed both checks. Six fixture agents with one tool name kept distinct rows and incident clients. Capture adapters are still planned at this interval. Next, scope evidence by verified project.
+
+## 1.4 · Require verified project evidence before admitting local calls
+
+`cargo test --locked --lib -- project::scope tool_trace::store` passed 10 fixture tests. Covered aliases, ambiguous roots, worktrees, rename and replacement, remote and missing context, and identical calls outside the selection. The shared attachment filter follows in 2.4.

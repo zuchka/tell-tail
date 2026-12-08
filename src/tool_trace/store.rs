@@ -214,6 +214,21 @@ impl Store {
             + self.deliveries.len() * 256
             + self.sources.len() * 128
     }
+    /// A selected local reader must reject unrelated records before indexing,
+    /// counting, searching or handing anything to history.
+    pub fn accept_project(
+        &mut self,
+        root: crate::project::scope::Project,
+        o: Observation,
+        received_ms: i64,
+        historical: bool,
+    ) -> Result<Option<Call>, &'static str> {
+        if !o.project.matches(root) {
+            return Ok(None);
+        }
+        self.accept(o, received_ms, historical)
+    }
+
     pub fn accept(
         &mut self,
         o: Observation,
@@ -568,6 +583,7 @@ mod tests {
     use super::*;
     fn observation(id: &str, phase: Phase) -> Observation {
         Observation {
+            project: Default::default(),
             origin: Default::default(),
             parent_call_id: None,
             workspace: None,
@@ -647,6 +663,28 @@ mod tests {
         }
         #[cfg(feature = "web")]
         assert_eq!(s.panel_calls(None).len(), 1);
+    }
+    #[test]
+    fn project_filter_precedes_dedup_counts_details_and_history() {
+        use crate::project::scope::{Evidence, Project};
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut s = Store::default();
+        let root = Project::at(a.path()).unwrap();
+        let mut o = observation("a", Phase::Completed);
+        for project in [Evidence::default(), Evidence::local(b.path())] {
+            o.project = project;
+            assert!(
+                s.accept_project(root, o.clone(), 1, false)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert_eq!(s.snapshot().counts.accepted_observations, 0);
+        assert!(s.updates_after(0).is_empty());
+        o.project = Evidence::local(a.path());
+        assert!(s.accept_project(root, o, 1, false).unwrap().is_some());
+        assert_eq!(s.snapshot().counts.distinct_calls, 1);
     }
     #[test]
     fn scope_isolation_duplicate_delivery_and_missing_ids() {

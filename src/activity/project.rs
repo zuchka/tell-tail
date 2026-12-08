@@ -83,6 +83,7 @@ pub fn call(call: &Call, replay: bool) -> Item {
     });
     item.workspace = call.workspace.clone();
     item.origin = Some(call.origin);
+    item.project = call.project.clone();
     item.subject = call.tool.clone();
     item.summary = call.tool.clone();
     item.client = if replay {

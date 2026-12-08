@@ -182,7 +182,7 @@ the work into smaller commits if any checklist item spans unrelated concerns.
   Give each newly supported agent a stable key. Test that non-Codex fixtures
   never appear in Codex rows, exports, history, reliability groups or the
   chat-scoped panel.
-- [ ] **1.4 — Establish project scope.** Match explicit project identifiers or
+- [x] **1.4 — Establish project scope.** Match explicit project identifiers or
   verified canonical working directories against the selected root. Handle
   symlinks, nested directories, sibling worktrees, multiple workspace roots,
   renamed directories and remote paths without guessing. Use opaque scoped

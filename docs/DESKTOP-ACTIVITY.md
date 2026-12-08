@@ -597,3 +597,8 @@ for Claude Code, Pi, Cursor editor, Grok Build and OpenCode. See the
 [validation record](VALIDATION-AGENTS.md) for adapter availability.
 Historical Codex rollouts and normalized replay keep their own client
 filters. The Codex panel excludes other agents even in its wider view.
+
+A project reader compares canonical local directories, including verified
+descendants up to the nearest checkout boundary. A replacement directory
+or a rename needs fresh evidence. Several workspace roots without a working
+directory are ambiguous. Shared Codex telemetry still covers all chats.

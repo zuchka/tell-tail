@@ -198,4 +198,5 @@ mod tests {
     }
 }
 
+pub mod scope;
 pub mod settings;

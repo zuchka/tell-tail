@@ -265,3 +265,8 @@ The first receipt and the terminal receipt can be different. Source-reported
 duration takes precedence over a difference of ordered source timestamps.
 Missing timing stays unknown and a reported zero remains zero. These
 additions leave the log snapshot wire format unchanged.
+
+A project-scoped reader admits only matching local evidence before indexing
+or counting it. Project tokens are internal. A client's workspace list
+alone cannot identify one of several roots. Missing or remote context stays
+unattributed. Selecting a source never changes the scope of an old archive.

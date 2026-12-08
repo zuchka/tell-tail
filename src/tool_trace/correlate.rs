@@ -25,6 +25,7 @@ impl Tracked {
     ) -> Self {
         Self {
             call: Call {
+                project: observation.project.clone(),
                 origin: observation.origin,
                 invocation: None,
                 parent: None,
@@ -63,6 +64,9 @@ impl Tracked {
     pub fn observe(&mut self, o: &Observation, received_ms: i64) -> bool {
         let before = self.call.clone();
         let c = &mut self.call;
+        if c.project != o.project {
+            c.project = Default::default();
+        }
         if c.tool != o.tool || c.server != o.server || c.plugin != o.plugin {
             c.status = Status::Conflict;
             return *c != before;
@@ -143,6 +147,7 @@ mod tests {
     use super::*;
     fn observation(phase: Phase, time: Option<i64>) -> Observation {
         Observation {
+            project: Default::default(),
             origin: Default::default(),
             parent_call_id: None,
             workspace: None,
