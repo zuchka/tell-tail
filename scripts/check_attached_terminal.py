@@ -101,6 +101,8 @@ def exercise(root):
         append(root / "api.log", "ERROR GET /checkout 504")
         with Pane(root, "--attach", str(port)) as t:
             t.expect("api.log", "Following file", "↑↓ Error", "GET /checkout")
+            t.resize(80, 24)
+            t.expect("2s averages", "GET /checkout", "↑↓ Error")
             manage(port, "", {"name": "worker.log", "path": str(root / "worker.log")})
             append(root / "worker.log", "INFO working")
             t.expect("› api.log", "worker.log", "↑↓ Focus")
@@ -113,14 +115,22 @@ def exercise(root):
             first = snapshot(port)
             assert [r["label"] for r in first["rows"]] == ["api.log", "worker.log", "Codex", "docs MCP"]
             assert first["rows"][2]["measure"]["Calls"]["calls"] == 1
-            t.expect("› Codex", "Process exit 1", key=b"\x1b[B\x1b[B")
-            t.expect("Host Completed", "Process exit 1", key=b"\r")
+            t.expect("› Codex", "Exit 1", "Host completed", key=b"\x1b[B\x1b[B")
+            t.expect("FROZEN", "Recent evidence", "Exit 1", key=b"\r")
+            t.resize(48, 14)
+            t.expect("Host Completed", "Process exit 1", "Esc Back")
+            t.resize(80, 24)
+            t.expect("Recent evidence", "FROZEN")
+            t.expect("Publication", key=b"\x1b[F")
+            t.expect("Host Completed", "Process exit 1")
             event(root, 31, "A", "ready")
             t.expect("FROZEN", "Unresolved", key=b"\x1b")
             t.expect("Recovered", "LIVE", key=b" ")
             t.expect("18s", "› docs MCP", key=b"\x1b[B")
             t.expect("Recovered after 18s", key=b"\r")
-            t.expect("Other run", key=b"\x1b[D")
+            t.expect("Other run", "no recovery evidence", key=b"\x1b[D")
+            t.resize(48, 14)
+            t.expect("Other run", "2/3", "FROZEN")
             t.quit()
         assert child.poll() is None
         with Pane(root, "--attach", str(port)) as t:
@@ -128,13 +138,15 @@ def exercise(root):
             second = snapshot(port)
             assert [r["revision"] for r in first["rows"]] == [r["revision"] for r in second["rows"]]
             t.expect("FROZEN", "GET /checkout", key=b"\r")
+            t.resize(80, 24)
+            t.expect("FROZEN", "Recent evidence", "GET /checkout")
             manage(port, "/1", {"action": "pause"})
             t.expect("Paused", "FROZEN")
             manage(port, "/1", {"action": "resume"})
             t.expect("Restarted", "FROZEN")
             child.terminate()
             child.wait(timeout=4)
-            t.expect("Disconnected")
+            t.expect("Disconnected", "FROZEN", "GET /checkout")
             t.quit()
         print("Two attachments, single ownership, typed outcomes, scoped recovery, restart and disconnect passed")
 
