@@ -19,6 +19,7 @@ mod chart;
 mod evidence;
 mod inspect;
 pub(in crate::tui) mod multi;
+mod overview;
 mod standard;
 #[cfg(test)]
 mod tests;

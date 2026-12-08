@@ -117,7 +117,7 @@ fn fit_paths_graphemes_and_large_values_without_wrapping() {
     assert!(other[2].ends_with("Last 1s ago"));
     assert!(other[3].ends_with("/s"));
     assert!(other[5].contains("!!!"));
-    let details = detail_lines(&s, &Review::default(), 0, 48);
+    let details = detail_lines(&s, &Review::default(), 0, Rect::new(0, 0, 48, 14));
     assert!(
         details
             .iter()
@@ -145,7 +145,7 @@ fn inspect_shows_safe_scrollable_context_even_without_errors() {
     s.source = "/one/very/long/path/with/control/\x1b[31m-red/東京/api.log".into();
     let review = Review::default();
     let body = |s: &Snapshot| {
-        detail_lines(s, &review, 0, 48)
+        detail_lines(s, &review, 0, Rect::new(0, 0, 48, 14))
             .into_iter()
             .map(|l| {
                 assert!(l.width() <= 46);
@@ -203,10 +203,10 @@ fn inspection_preserves_the_large_dashboard_diagnostics() {
     );
     let s = engine.snapshot(Duration::from_secs(2), State::Reading, Some(42));
     for width in [48, 80] {
-        let text = detail_lines(&s, &Review::default(), 0, width)
+        let text = detail_lines(&s, &Review::default(), 0, Rect::new(0, 0, width, 24))
             .iter()
             .map(|line| {
-                assert!(line.width() <= usize::from(width) - 2);
+                assert!(line.width() <= usize::from(width));
                 line.to_string().trim_start().to_owned()
             })
             .collect::<String>();
@@ -294,5 +294,26 @@ fn standard_watch_matches_all_24_rows_of_the_approved_one_file_reference() {
         }
         assert_eq!(buffer[(60, 11)].fg, theme::INFO);
         assert_eq!(buffer[(62, 11)].fg, theme::INCIDENT);
+    }
+}
+
+#[test]
+fn standard_inspect_marks_only_the_selected_completed_pair() {
+    let mut s = crate::monitor::fixture::api();
+    let area = Rect::new(0, 0, 80, 24);
+    let review = Review::default();
+    for (index, id) in ["req-614", "req-608", "req-601"].iter().enumerate() {
+        let body = detail_lines(&s, &review, index, area);
+        assert_eq!(body[2].to_string(), format!("{}^", " ".repeat(33 - index)));
+        assert!(body[7].to_string().contains(id));
+        assert!(body[14 - index].to_string().contains('›'));
+        assert!(body[18].to_string().contains("Collection continues"));
+        assert!(body[19].to_string().contains("ERROR #"));
+    }
+    for (elapsed, tag) in [(60., "current second"), (125., "outside strip")] {
+        s.elapsed_seconds = elapsed;
+        s.recent_errors[0].elapsed_seconds = 60.;
+        let body = detail_lines(&s, &review, 0, area);
+        assert!(body[2].to_string().contains(tag));
     }
 }

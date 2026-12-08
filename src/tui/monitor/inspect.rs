@@ -2,6 +2,7 @@ use super::{LogView, Review, bold, dim, header, label, name, pair, receipt, rule
 use crate::{output::percent, parse::Level, stats::Snapshot, tui::navigation::Inspect};
 use ratatui::{
     Frame,
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
     widgets::Paragraph,
@@ -29,11 +30,15 @@ pub(in crate::tui) fn detail_lines(
     s: &Snapshot,
     review: &Review,
     index: usize,
-    width: u16,
+    area: Rect,
 ) -> Vec<Line<'static>> {
-    let mut lines = vec![];
-    let mut add = |text: &str, color| wrap(&mut lines, text, width, color);
     let v = LogView::new(s);
+    let mut lines = if super::standard_size(area) {
+        super::overview::lines(&v, review, index, usize::from(area.width))
+    } else {
+        vec![]
+    };
+    let mut add = |text: &str, color| wrap(&mut lines, text, area.width, color);
     if review.expired {
         add("Selection expired · Back then Home", theme::WARNING);
     } else if let Some(e) = review.entries(s).get(index) {
@@ -201,7 +206,7 @@ pub(super) fn draw(frame: &mut Frame, s: &Snapshot, review: &Review, detail: Ins
     let area = frame.area();
     let width = usize::from(area.width);
     let page = usize::from(area.height) - 5;
-    let body = detail_lines(s, review, detail.index, area.width);
+    let body = detail_lines(s, review, detail.index, area);
     let offset = detail.scroll.min(body.len().saturating_sub(page));
     let count = review.entries(s).len();
     let pos = if count == 0 || review.expired {
@@ -209,15 +214,17 @@ pub(super) fn draw(frame: &mut Frame, s: &Snapshot, review: &Review, detail: Ins
     } else {
         format!("{}/{}  ", detail.index + 1, count)
     };
-    let mut lines = vec![
-        header(area, s, true, review),
-        pair(
-            width,
-            Line::from(vec![bold("  Inspect  "), dim(name(&s.source, width - 20))]),
-            Line::from(dim(pos)),
-        ),
-        rule(width),
-    ];
+    let title = pair(
+        width,
+        Line::from(vec![bold("  Inspect  "), dim(name(&s.source, width - 20))]),
+        Line::from(dim(pos)),
+    );
+    let mut lines = vec![header(area, s, true, review)];
+    if super::standard_size(area) {
+        lines.extend([rule(width), title]);
+    } else {
+        lines.extend([title, rule(width)]);
+    }
     let range = format!(
         "↑↓ {}–{}/{}",
         offset + 1,

@@ -191,3 +191,37 @@ pub(super) fn lines(
     ))));
     lines
 }
+
+// (Observation, result, context) for the selected record and its neighbors.
+// Inspect always makes the original sanitized preview available below this summary.
+pub(super) fn describe(entry: &RecentError) -> (String, String, String) {
+    if entry.level != crate::parse::Level::Fatal
+        && let Some(http) = Http::from_entry(entry)
+    {
+        let mut context = Vec::new();
+        if let Some(id) = http.fields.request_id {
+            context.push(id.to_owned());
+        }
+        if let Some(reason) = http.fields.error {
+            context.push(reason.to_owned());
+        }
+        if http.fields.duration_ms.is_some() {
+            context.push(http.duration());
+        }
+        return (
+            http.route(),
+            format!("HTTP {}", http.request.status),
+            context.join("  "),
+        );
+    }
+    let level = entry.level.name().to_ascii_uppercase();
+    (
+        entry.preview.to_string(),
+        format!("{level} #{}", entry.record),
+        if entry.truncated {
+            "Preview truncated at capture".into()
+        } else {
+            String::new()
+        },
+    )
+}

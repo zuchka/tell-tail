@@ -128,7 +128,7 @@ impl Review {
             };
             detail.scroll = 0;
         } else {
-            let max = monitor::detail_lines(s, self, detail.index, area.width)
+            let max = monitor::detail_lines(s, self, detail.index, area)
                 .len()
                 .saturating_sub(page);
             let pos = detail.scroll.min(max);
@@ -305,7 +305,7 @@ mod tests {
         let mut later = publish(&mut engine, 3, b"");
         later.snapshot.observed_at_unix_seconds += 3600.0;
         nav.refresh(&later);
-        let lines = monitor::detail_lines(&later.snapshot, &nav.review, 0, 48);
+        let lines = monitor::detail_lines(&later.snapshot, &nav.review, 0, SMALL);
         assert!(lines[0].to_string().contains("Received 2.0s ago"));
     }
 }
