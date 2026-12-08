@@ -40,6 +40,7 @@ struct Picker {
     message: String,
     options: Options,
     confirming: bool,
+    review_top: usize,
 }
 
 impl Picker {
@@ -100,6 +101,7 @@ impl Picker {
             message: String::new(),
             options,
             confirming: false,
+            review_top: 0,
         })
     }
 
@@ -328,6 +330,17 @@ impl Picker {
         }
         if self.confirming {
             lines = self.options.review(self.show_tools());
+            if lines.len() > height {
+                let offset = self.review_top.min(lines.len() - height + 1);
+                let footer = lines.pop().unwrap();
+                lines.drain(1..1 + offset);
+                lines.truncate(height - 2);
+                lines.push(Line::styled(
+                    "↑↓ Review all changes · Home / End",
+                    theme::MUTED,
+                ));
+                lines.push(footer);
+            }
         }
         frame.render_widget(
             Paragraph::new(lines).style(Style::default().bg(theme::CANVAS).fg(theme::TEXT)),
@@ -380,6 +393,21 @@ impl Picker {
             if self.confirming {
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('n') => self.confirming = false,
+                    KeyCode::Up => self.review_top = self.review_top.saturating_sub(1),
+                    KeyCode::Home => self.review_top = 0,
+                    KeyCode::End | KeyCode::Down => {
+                        let max = self
+                            .options
+                            .review(self.show_tools())
+                            .len()
+                            .saturating_sub(usize::from(size.height))
+                            .saturating_add(1);
+                        self.review_top = if key.code == KeyCode::End {
+                            max
+                        } else {
+                            (self.review_top + 1).min(max)
+                        };
+                    }
                     KeyCode::Char('y') => {
                         self.confirming = false;
                         self.message = "Applying settings…".into();
@@ -486,10 +514,12 @@ impl Picker {
                     if pending && !save {
                         self.message = "Review changes with Enter or undo with Space".into();
                     } else if pending && self.selected.is_empty() {
+                        self.review_top = 0;
                         self.confirming = true;
                     } else if let Err(e) = files(root, &self.selected) {
                         self.message = e.to_string();
                     } else if pending {
+                        self.review_top = 0;
                         self.confirming = true;
                     } else {
                         return Ok(Some(save));

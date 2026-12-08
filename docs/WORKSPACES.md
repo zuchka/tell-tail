@@ -298,3 +298,7 @@ On the OpenCode project row, **i** selects local command inspection.
 **i** again turns previews off. They are bounded, visible in terminal
 Inspect and never written to the shared history. Deselect the source to
 stop the reader. There is no service configuration to undo.
+
+For a long review on a compact terminal, scroll with **↑** and **↓** or
+jump with **Home** and **End**. The confirmation keys stay visible.
+**Esc** returns to the staged choices without writing settings.

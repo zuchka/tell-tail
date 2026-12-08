@@ -191,6 +191,26 @@ def unmanaged(home):
     assert not (home / "Library/LaunchAgents").exists()
 
 
+def long_review(home):
+    project=home/"project"
+    project.mkdir()
+    (project/"api.log").touch()
+    for path in [".pi/agent/settings.json",".claude/settings.json",".cursor/hooks.json"]:
+        file=home/path
+        file.parent.mkdir(parents=True)
+        file.write_text("{}")
+    (home/".grok/hooks").mkdir(parents=True)
+    with Pane(home,"project") as t:
+        t.expect("Project sources","api.log")
+        t.expect("Review changes","Review all changes","y Apply changes",key=b"\x1b[H"+b" \x1b[B"*11+b"\r")
+        t.expect("Grok Build","y Apply changes",key=b"\x1b[F")
+        t.expect("All chats and projects","y Apply changes",key=b"\x1b[H")
+        t.expect("Project sources",key=b"\x1b")
+        t.quit()
+    assert not (home/"Library/LaunchAgents").exists()
+    assert not (home/".pi/agent/extensions").exists()
+
+
 def agent_review(home):
     root = home / "project"
     root.mkdir()
@@ -307,7 +327,7 @@ def managed(home):
 if __name__ == "__main__":
     # Keep the host's installed CLIs out of the disposable inventory.
     os.environ["PATH"] = "/usr/bin:/bin"
-    for check in [project, empty, rescan, pi_saved] + ([desktop, history, unmanaged, legacy, managed, agent_review] if sys.platform == "darwin" else []):
+    for check in [project, empty, rescan, pi_saved] + ([desktop, history, unmanaged, legacy, managed, agent_review, long_review] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")

@@ -250,7 +250,11 @@ impl Options {
 
     pub(super) fn rows(&self, width: usize, cursor: usize) -> Vec<Line<'static>> {
         let mut lines = vec![Line::styled(
-            format!("{:<n$}Now", "Codex · all chats on this Mac", n = width - 3),
+            format!(
+                "{:<n$}Now",
+                "This Mac · Codex covers all chats",
+                n = width - 3
+            ),
             theme::INFO,
         )];
         for (i, c) in self.choices.iter().enumerate() {
@@ -318,7 +322,12 @@ impl Options {
         for c in &self.choices {
             if c.changed() {
                 let action = if c.chosen { "On " } else { "Off" };
-                lines.push(Line::from(format!("{action}  {}", self.label(c.key))));
+                let label = match c.key {
+                    Monitor(Codex) => "Codex · tool calls and timing".into(),
+                    Inspect(Codex) => "Codex · inspect commands and nested calls".into(),
+                    _ => self.label(c.key),
+                };
+                lines.push(Line::from(format!("{action}  {label}")));
             }
         }
         if self.upgrade(show_tools) {
@@ -334,6 +343,11 @@ impl Options {
         {
             lines.push(Line::from(if self.tools() {
                 "Restart collector and clear live activity."
+            } else if Agent::ALL
+                .into_iter()
+                .any(|a| a != Codex && self.enabled(a))
+            {
+                "Stop Codex capture. Keep other agents running."
             } else {
                 "Stop the service and clear live activity."
             }));

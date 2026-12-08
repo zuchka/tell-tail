@@ -136,3 +136,7 @@ Verified on macOS arm64 with the official isolated OpenCode 2.4.6 binary. `cargo
 ## 7.3 · Remember optional OpenCode command inspection within the selected project
 
 Four project reader and settings tests passed with `cargo test --locked --lib -- project::opencode project::settings`. After rebuilding, `python scripts/check_opencode.py` passed real v2.4.6 picker opt-in, opt-out, tool counts and restart. Command extraction and private serialization are fixture tested. No extra plugin or OTLP destination was justified for this service. Older clients remain unavailable. Next, test mixed layouts.
+
+## 8.1a · Keep long mixed-agent reviews navigable at 48 × 14
+
+All eleven `python scripts/check_project_terminal.py` cases passed against the default build. A compact eleven-choice review kept confirmation keys visible, scrolled to the last restart warning and cancelled without creating an extension or login service. Next, exercise two files and two agent rows together.
