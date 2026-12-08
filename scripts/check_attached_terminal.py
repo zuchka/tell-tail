@@ -118,6 +118,12 @@ def exercise(root):
             first = snapshot(port)
             assert [r["label"] for r in first["rows"]] == ["api.log", "worker.log", "Codex", "docs MCP"]
             assert first["rows"][2]["measure"]["Calls"]["calls"] == 1
+            for scope, expected in [("tools", ["Codex"]), ("tools,codex", ["Codex", "docs MCP"])]:
+                data = request(port, "/api/monitor/snapshot", headers={
+                    "X-Tell-Tail-Monitor": "1", "X-Tell-Tail-Agents": scope})
+                assert [r["label"] for r in json.loads(data)["rows"]] == expected
+                assert b"checkout" not in data and b"PRIVATE" not in data
+            assert len(snapshot(port)["rows"]) == 4
             t.expect("› Codex", "Exit 1", "Host completed", key=b"\x1b[B\x1b[B")
             t.expect("FROZEN", "Recent evidence", "Exit 1", key=b"\r")
             t.resize(48, 14)

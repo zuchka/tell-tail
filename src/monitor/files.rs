@@ -70,6 +70,9 @@ impl Files {
         Ok(())
     }
     pub fn add(&mut self, path: PathBuf) -> io::Result<String> {
+        self.add_file(path, false)
+    }
+    pub fn add_file(&mut self, path: PathBuf, project: bool) -> io::Result<String> {
         if self.peers.len() >= MAX_SOURCES {
             return Err(io::Error::other("Limit of 16 extra files"));
         }
@@ -80,6 +83,7 @@ impl Files {
         let mut args = self.parser.clone();
         args.output = Output::Tui;
         args.file = Some(path.clone());
+        args.project_file = project;
         args.validate().map_err(io::Error::other)?;
         let worker = Running::start_follower(&args)?;
         let key = format!("local:{}", self.next);

@@ -53,6 +53,15 @@ impl Session {
         })
     }
 
+    pub fn project(paths: &[PathBuf]) -> io::Result<Self> {
+        let mut session = Self::new(None, &[])?;
+        session.viewer.project = true;
+        for path in paths {
+            session.files.add_file(path.clone(), true)?;
+        }
+        Ok(session)
+    }
+
     pub fn primary<'a>(&mut self, nav: &'a mut Navigation, p: &'a PublishedSnapshot) -> View<'a> {
         nav.refresh(p);
         if self.files.is_empty() {
@@ -183,6 +192,10 @@ impl Session {
             return true;
         }
         false
+    }
+
+    pub fn can_choose(&self) -> bool {
+        self.prompt.is_none() && self.viewer.project && self.viewer.editing_allowed()
     }
 
     pub fn read_only(&mut self, value: bool) {

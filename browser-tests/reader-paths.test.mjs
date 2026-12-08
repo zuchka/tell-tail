@@ -242,6 +242,9 @@ test('one execution · the comparison and Inspect export the same pinned records
   assert.ok(await failed.evaluate(el => el === document.activeElement));
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 
+  // Unload the live monitor before auditing offline requests. Its polling
+  // continues while frozen, even when the original server has stopped.
+  await page.goto('about:blank');
   await server.close();
   const offline = await openIncident(file);
   t.after(() => offline.close());
@@ -310,7 +313,9 @@ for (const replay of [false,true]) {
     const failure = replay ? 'tool_error' : 'execution_failed';
     await page.goto(server.url + (replay ? '' : '?view=tools'));
     const row = page.locator(`.event-row[data-outcome="${failure}"]`);
-    await row.click();
+    // Press near the top edge. Revealing Return to live on focus used to
+    // move this row below the pointer before the click could complete.
+    await row.click({position:{x:24,y:12}});
     const id = await row.getAttribute('data-id');
     const detail = page.locator('#detail-content');
     await detail.getByText('Synthetic replay',{exact:true}).waitFor();

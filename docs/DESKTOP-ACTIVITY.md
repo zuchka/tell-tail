@@ -1,6 +1,11 @@
 # Tell-Tail · AI Activity
 
-Run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
+For a terminal project, run [`tell-tail .`](WORKSPACES.md#watch-a-project).
+On macOS you can select desktop MCP logs and Codex tool results alongside
+application logs. The source list belongs to this directory. Agent events
+can come from other local chats.
+
+For a foreground browser session, run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
 release called this command `tell-tail desktop`.
 The agent collector combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
@@ -11,7 +16,13 @@ limits, native migration evidence and live capture results.
 
 ## Watch agent activity alongside logs
 
-In 0.7.0, **Watch** opens with available tool results and server
+Use **s** in live project Watch to reopen settings. Choose **Monitor tool
+calls and timing** to start managed capture, then check **Show Codex tools
+here**. With that source selected, the project connects to the existing
+collector for Codex results. It follows selected Claude Desktop logs
+separately. Starting a second foreground collector is unnecessary.
+
+In the 0.7.0 browser, **Watch** opens with available tool results and server
 observations. A passive collector can show desktop log counts while it waits for
 those inputs. [Inspect a tool or server](WEB-DASHBOARD.md#inspect-a-tool-or-server)
 to compare outcomes and nearby events. Choose **Sources → Coverage and trace
@@ -237,9 +248,14 @@ byte offsets can be visible to the recipient.
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
 recovery witness after restarting the desktop collector. Capture is off by default.
-Preview the fields, enable capture, then choose
-[Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window) in the browser monitor.
-An already running desktop collector picks up the setting.
+On macOS, select **Remember activity for 7 days** in `tell-tail .`, review
+the limits and confirm. A running desktop collector picks up the setting.
+For new Codex results, enable **Monitor tool calls and timing** as well.
+Choose [Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window)
+in the browser monitor to read the archive.
+
+For custom limits or scripted setup, preview the fields and choose a retention
+period and size. The picker preserves these limits when you toggle history.
 
 ```sh
 tell-tail history preview
@@ -299,14 +315,17 @@ Choose **Unmatched imports** in the time selector to inspect observations that l
 identity. They have separate counts. File imports write directly to the archive
 and never trigger live alerts.
 
-`tell-tail history disable` stops capture and leaves the retained evidence
+Clear **Remember activity** in the picker or run `tell-tail history disable`
+to stop saving new records. This leaves the retained evidence
 available for review. Opening or querying history enforces retention again
 after downtime. `tell-tail history purge` erases the saved evidence and import
 positions, rotates the store identity and disables capture.
 
 ### Workspace context and Codex CLI history
 
-Workspace attribution is opt-in for each exact root. Enable history, then
+The project picker remembers what to watch. It never associates a desktop
+call with a directory just because you opened Watch there, and it never
+imports a Codex CLI rollout. Workspace attribution is opt-in for each exact root. Enable history, then
 register the recorded working directory under an alias suitable for display
 and export. The CLI returns a store-local project ID. Two roots with the same
 basename or alias keep separate IDs, including two Git worktrees.
@@ -467,8 +486,9 @@ API or proof of support for every ChatGPT app version or surface. See the
 
 ## Persistent capture and migration
 
-New `tracing enable` installations run the `ai` collector. To migrate an owned
-installation, run the newly installed executable.
+The picker and `tracing enable` both install the `ai` collector. The
+picker offers an update if a selected Codex source needs a newer monitor.
+To migrate an owned installation manually, run the newly installed executable.
 
 ```sh
 tell-tail tracing upgrade

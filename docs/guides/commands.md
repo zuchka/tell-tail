@@ -6,15 +6,11 @@ A tool can launch a command successfully and still return a failing exit code. T
 
 ## Turn on local inspection
 
-This is a separate opt-in for Codex on an Apple Silicon Mac. It can expose private commands, local paths and secrets. The built-in demo has no real chat history.
+On a Mac, run `tell-tail .` and press **s** if Watch opens. Check **Inspect commands and nested calls** in the picker. This also selects tool monitoring. Press **Enter**, review the change for all chats and press **y**. Changing inspection restarts an existing collector and clears its in-memory activity. Restart Codex when prompted.
 
-For a **new collector**, run the following command.
+Inspection can expose private commands, local paths, chat names and secrets. It uses linked traces and matching local records. Saved history is optional. The built-in demo has no real chat history.
 
-```sh
-tell-tail tracing enable --inspect-calls
-```
-
-For an **existing collector**, run `tell-tail tracing upgrade --inspect-calls` instead. An upgrade restarts the collector and clears its in-memory activity. Restart Codex once, then use the dashboard URL from `tell-tail tracing status`.
+For the details below, open the managed collector’s dashboard in a browser. Its default address is [127.0.0.1:61193](http://127.0.0.1:61193/). If you configured a different port, use the address from [collector status](plugin-tracing.md#persistent-macos-setup).
 
 ## Find the cause
 
@@ -26,7 +22,7 @@ For an **existing collector**, run `tell-tail tracing upgrade --inspect-calls` i
 
 Tell-Tail reads matching local history on demand. Missing IDs or incomplete records can leave a request or child list unavailable. **Copy diagnostic summary** excludes chat titles, requests, commands and output.
 
-To switch back to metadata only, use `tell-tail tracing upgrade --inspect-calls=false` and restart Codex. [Read the inspection limits](plugin-tracing.md#local-call-inspection).
+To keep just the tool results and timings, uncheck **Inspect commands and nested calls**, confirm and restart Codex. [Read the inspection limits](plugin-tracing.md#local-call-inspection).
 
 [Explore past sessions →](history.md) [Check tool reliability →](reliability.md)
 { .next }

@@ -58,3 +58,5 @@ mod loopback;
 
 #[cfg(feature = "web")]
 pub mod incident;
+
+pub mod project;

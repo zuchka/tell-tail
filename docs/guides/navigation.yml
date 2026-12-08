@@ -1,10 +1,10 @@
 - Start here: index.md
-- Install the preview: install.md
+- Install Tell-Tail: install.md
 - Read the monitor:
   - Follow a file: logs.md
   - Read the numbers: metrics.md
 - Add a source:
-  - Add a worker: sources.md
+  - Watch a project: sources.md
   - Watch tool calls: watch.md
   - Check an MCP server: servers.md
 - Investigate:

@@ -34,6 +34,7 @@ pub(in crate::tui) struct Viewer {
     chosen: Option<(String, u64)>,
     fatal: bool,
     pub read_only: bool,
+    pub project: bool,
 }
 
 impl Viewer {
@@ -238,6 +239,11 @@ impl Viewer {
                 } else {
                     "   60s".into()
                 }),
+                if self.project && self.editing_allowed() {
+                    Span::styled("  s Settings", theme::BRAND)
+                } else {
+                    Span::raw("")
+                },
             ]),
             Line::from(vec![
                 label,
@@ -459,7 +465,11 @@ impl Viewer {
                     } else {
                         "  r Rename     d Remove session file"
                     },
-                    "  q Quit   Ctrl-C Interrupt",
+                    if self.project {
+                        "  s Settings in live Watch   q Quit"
+                    } else {
+                        "  q Quit   Ctrl-C Interrupt"
+                    },
                     "  Esc Close help",
                 ]
                 .map(Line::from),

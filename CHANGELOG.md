@@ -6,6 +6,11 @@ Follow a file with `tell-tail app.log` or try `tell-tail --demo`. Watch shows
 the last minute. Select an error and press Enter to inspect it while new
 lines arrive. Esc returns to the frozen selection. Space catches up.
 
+- **Project picker.** Run `tell-tail .` to select several logs and supported
+  desktop sources. The next run resumes the saved list. Press `s` in live
+  project Watch to scan again or change settings. On macOS, review and
+  apply Codex tool monitoring, command inspection and local history in
+  the same picker. Capture across chats and writing history require opt-in.
 - **One live monitor.** Start with a 48 × 14 terminal pane, resize to
   80 × 24 or open `tell-tail app.log --open` for the same time strips and
   evidence in a browser. A single input gets the full width.

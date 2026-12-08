@@ -6,6 +6,7 @@ use crate::{
     monitor::{
         collector::Collector,
         frame::{Frame, MAX_BYTES, Row},
+        scope::AgentScope,
     },
     snapshots::SnapshotReader,
 };
@@ -142,7 +143,21 @@ impl Monitor {
         {
             return Ok(bytes.clone());
         }
-        let mut frame = self.project()?;
+        let bytes = Self::encode(self.project()?)?;
+        self.latest = Some((Instant::now(), bytes.clone()));
+        Ok(bytes)
+    }
+
+    fn agents(&mut self, scope: AgentScope) -> io::Result<Bytes> {
+        let Input::Activity(collector, _) = &mut self.input else {
+            return Err(io::Error::other("No desktop activity on this collector"));
+        };
+        let mut frame = collector.frame(crate::mcp::time::now_ms())?;
+        scope.retain(&mut frame);
+        Self::encode(frame)
+    }
+
+    fn encode(mut frame: Frame) -> io::Result<Bytes> {
         // Keep all summaries when a collection of long previews is too big.
         let mut bytes = serde_json::to_vec(&frame)?;
         if bytes.len() > MAX_BYTES {
@@ -161,9 +176,7 @@ impl Monitor {
         if bytes.len() > MAX_BYTES {
             return Err(io::Error::other("Monitor frame exceeds limit"));
         }
-        let bytes = Bytes::from(bytes);
-        self.latest = Some((Instant::now(), bytes.clone()));
-        Ok(bytes)
+        Ok(Bytes::from(bytes))
     }
 }
 
@@ -178,6 +191,16 @@ fn forbidden(req: &Request) -> bool {
 }
 
 pub(super) async fn read(monitor: Arc<Mutex<Monitor>>, req: Request) -> Response {
+    let mut scopes = req.headers().get_all("x-tell-tail-agents").iter();
+    if let Some(value) = scopes.next() {
+        let Some(scope) = value.to_str().ok().and_then(AgentScope::parse) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        if scopes.next().is_some() {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        return respond(monitor, req, move |m| m.agents(scope)).await;
+    }
     respond(monitor, req, Monitor::snapshot).await
 }
 
@@ -188,7 +211,7 @@ pub(super) async fn browser(monitor: Arc<Mutex<Monitor>>, req: Request) -> Respo
 async fn respond(
     monitor: Arc<Mutex<Monitor>>,
     req: Request,
-    encode: fn(&mut Monitor) -> io::Result<Bytes>,
+    encode: impl FnOnce(&mut Monitor) -> io::Result<Bytes> + Send + 'static,
 ) -> Response {
     if forbidden(&req) {
         return StatusCode::FORBIDDEN.into_response();

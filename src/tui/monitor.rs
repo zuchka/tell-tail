@@ -53,7 +53,7 @@ fn rule(width: usize) -> Line<'static> {
 
 // Cut only at grapheme boundaries. A retained prefix may already have lost
 // bytes even when it fits in the terminal.
-fn clip(text: &str, width: usize, truncated: bool) -> String {
+pub(super) fn clip(text: &str, width: usize, truncated: bool) -> String {
     let span = Span::raw(text);
     if !truncated && span.width() <= width {
         return text.into();

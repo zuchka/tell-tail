@@ -1,5 +1,15 @@
 # Troubleshooting
 
+## I ran `tell-tail .` and the picker didn’t open
+
+If Watch opened with your files, press **s** while live. Press **Space** first if the display is frozen. If you see a directory error, check for `--choose` in `tell-tail --help`. Use the [project build](install.md#project-build) in an interactive terminal at least 48 columns wide and 14 rows high.
+
+## A log or desktop client is missing
+
+Press **s** to scan again. The picker skips hidden entries, links and common build directories. Press **a** in the picker to add a project-relative path and **Enter** to save it. A file added directly in Watch lasts for this run. [Discovery limits](workspaces.md#what-is-discovered)
+
+On macOS, desktop rows appear after the client writes a supported log. If a setting shows **?**, Tell-Tail couldn't verify it. Check for a third-party exporter, an edited setup or an unreadable history store. Linux offers project files in the picker.
+
 ## My file looks empty or shows no errors
 
 By default Tell-Tail waits for new lines. Check that the reader is connected, the display is live and your program writes complete lines. Try `tell-tail app.log --from start --open`. Choose **Inspect → Measurements and parsing**. Open **Live charts and exact totals** to see new arrivals. If session entries climb but the error count seems low, [check severity recognition](parsing.md).
@@ -16,9 +26,9 @@ Visit the exact `127.0.0.1` address and port printed by Tell-Tail. Keep the term
 
 ## I see events but no tool calls
 
-```sh
-tell-tail doctor
-```
+Open project settings. Check **Monitor tool calls and timing** and **Show Codex tools here**. **On** means capture is configured. For **No results**, restart Codex after setup and run a tool. For **Offline**, the files keep updating. When the collector returns, press **s** and **Enter** to reconnect.
+
+If results still don’t appear, [check receipt with doctor](doctor.md).
 
 Check **Sources → Coverage and trace setup** on the agent collector. Passive desktop logs show connections and server failures. [Live Codex tool results](watch.md#tracing) require an exporter and a Codex restart. [Command inspection](commands.md) is a separate choice. The demo can’t verify live receipt.
 

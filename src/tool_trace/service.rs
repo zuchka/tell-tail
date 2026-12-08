@@ -18,6 +18,7 @@ pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
+pub mod preferences;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
@@ -246,7 +247,19 @@ fn launchctl(args: &[&str]) -> io::Result<bool> {
         thread::sleep(Duration::from_millis(50));
     }
 }
-fn snapshot(port: u16) -> Option<serde_json::Value> {
+/// Read only this user's configured dashboard address. Project discovery
+/// never probes ports or reads the exporter credential or chat history.
+pub(crate) fn project_port() -> Option<u16> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let paths = Paths::discover().ok()?;
+    let install = paths.install().ok()?;
+    (install.web_port != 0 && install.web_port != install.trace_port && paths.plist.is_file())
+        .then_some(install.web_port)
+}
+
+pub(crate) fn snapshot(port: u16) -> Option<serde_json::Value> {
     let value = response_json(port, "/api/traces/snapshot")?;
     (value["adapter"] == "codex-otlp-tool-result-v1"
         && value["enabled"] == true

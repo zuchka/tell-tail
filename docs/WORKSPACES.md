@@ -1,7 +1,141 @@
 # Add a source
 
-These examples use the [0.7.0 monitor](COMMANDS.md#install-and-try-it). Each
-launch owns its inputs. Older 0.6.0 builds have a Logs / AI Activity switch.
+[Install the build with directory support](COMMANDS.md#install-and-try-it)
+to choose logs and agents together. For a single file or a running browser
+session, skip to [Add a worker](#add-a-worker).
+
+## Watch a project
+
+Run `tell-tail .` in a project directory with the CLI built from this checkout.
+The picker uses the directory you pass, even inside a larger Git repository.
+You can also run `tell-tail ~/code/api`. Allow at least 48 columns and 14 rows.
+
+### Follow an API, a worker and Codex
+
+1. Leave `logs/api.log` and `logs/worker.log` checked. Uncheck other files
+   with **Space**. If the worker hasn't started yet, press **a**, enter
+   `logs/worker.log` and press **Enter**.
+2. On macOS, move up to **Monitor tool calls and timing**. If **Now** says
+   **Off**, press **Space**. If it says **On**, go straight to **Show Codex
+   tools here** under **This project** and make sure it's checked.
+3. For server startup and connection events, also check **Codex Desktop MCP**
+   or **Claude Desktop MCP** if available. These use the clients' existing
+   logs. You can select them independently of tool results.
+4. Press **Enter**. If a review appears, check the scope and press **y**.
+   Restart Codex once if prompted. Have the application write a new line
+   and run a tool in Codex. Look for the matching file count and tool name.
+5. Move between sources with **↑/↓**. **Enter** inspects the selected
+   evidence. **Esc** returns to the frozen view and **Space** goes live.
+   Press **q** to quit. The next `tell-tail .` remembers the list.
+
+### Picker keys
+
+| Key | What happens |
+| --- | --- |
+| ↑/↓ and Space | Move and toggle a setting or source. Desktop sources start unchecked. |
+| Home / End, PgUp / PgDn | Jump to the top or bottom, or move a page at a time. |
+| c | Clear this project's sources. Capture settings stay as they are. |
+| a | Type a project-relative path, including a file that will be created later. |
+| Enter | Save the project and watch. If you changed Mac settings, review them first and press **y** to apply. |
+| w | Watch once without saving. Undo pending Mac settings first. |
+| Esc | Back out of a review or leave the picker without saving. |
+| s in live Watch | Reopen settings and scan for new files. Press **Esc** to return to the same live view. |
+| q | Quit. |
+
+The next `tell-tail .` starts Watch with the saved list. Press **s** to
+change it. You can also go straight to the picker with `tell-tail . --choose`.
+Watch starts at the end of existing files. A missing file waits for its first
+line. **a** in the picker adds to the list you can save. **a** directly
+in Watch adds a file for this run. Saving from the picker starts fresh
+readers. **Esc** returns to the existing readers without restarting them.
+
+### What do the three settings do?
+
+On macOS, the standard build shows the current settings under **Now**.
+The checkboxes show your proposed choices. A checked row with **Off**
+under **Now** means the change is waiting for your confirmation. These
+settings apply across projects and persist when Watch closes. The picker
+reads them again each time it opens.
+
+| Setting | What changes |
+| --- | --- |
+| **Monitor tool calls and timing** | Codex sends tool names, reported results and durations to a local background service. Turning this off stops the service and command inspection. |
+| **Inspect commands and nested calls** | Adds a trace exporter for linked calls and allows local inspection of available command inputs and chat names. Selecting this also selects tool monitoring. Inputs may be sensitive. [Inspection limits](PLUGIN-TRACING.md#local-call-inspection) |
+| **Remember activity for 7 days** | A running collector saves tool and MCP summaries on this Mac, up to 100 MiB by default. Prompts, commands, outputs and chat titles are excluded. Custom limits are preserved. Turning this off stops new writes and leaves existing history in place. |
+
+Under **This project**, select **Show Codex tools here** to include calls
+in this view. First-time setup selects it for you. You can hide calls in a
+project while keeping capture on for other projects. Saving your source
+list works with history off.
+
+Restart Codex once when the picker asks you to reload exporter changes.
+Changing inspection restarts the collector and clears its live view.
+Changing history alone takes effect without restarting Codex or the collector.
+A running desktop collector writes history. Selecting history by itself
+doesn't start one or archive project log lines. The terminal shows live
+activity. Use [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history)
+in the collector's browser view to revisit older evidence.
+
+### What is discovered?
+
+The picker looks for regular `.log`, `.jsonl` and `.ndjson` files down to five
+subdirectory levels. It checks names and file identities without reading
+the log bodies. It skips hidden names, symlinks, `node_modules`, `target`,
+`vendor`, `dist`, `build`, `__pycache__` and `venv`. Paths to the same file
+appear once. It checks at most 8,192 entries and lists up to 256
+candidates. **Partial** means a limit or a read error affected coverage.
+Use **a** to enter a missed path, including a different extension such as
+`run/server.out`. Use a path below the project root without symlinks or
+`..`. Up to 16 files start checked on first use. Uncheck one before adding
+a seventeenth. Numbered and compressed rotations are outside the default
+search. Selected paths follow replacement and truncation. Press **s** to
+discover new filenames.
+
+On macOS Tell-Tail checks for [supported desktop logs](MCP.md#supported-sources)
+under `~/Library/Logs/com.openai.codex` and `~/Library/Logs/Claude`.
+The three capture settings are available in the default Mac build even
+before a desktop log appears. Linux offers project files in the picker.
+Use a supported log directory with the [MCP reader](MCP.md) for server
+diagnostics on Linux.
+
+### Where are the choices saved?
+
+Tell-Tail saves only the relative file paths and the desktop sources you
+choose. Each canonical project path gets a separate private settings file in
+`~/Library/Application Support/Tell-Tail/projects` on macOS or
+`$XDG_CONFIG_HOME/tell-tail/projects` on Linux (default
+`~/.config/tell-tail/projects`). Nothing goes in the checkout. The saved list
+contains no log lines, chat text, credentials, read offsets or metrics.
+Two worktrees have separate lists. Moving a directory gives it a new list.
+Changing the list leaves the [browser's saved files](LOG-SOURCES.md#saved-settings-and-limits)
+alone. Opening a project doesn't register it for [history attribution](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
+or import Codex CLI sessions.
+
+### What do I need to install?
+
+| What you want | What you need |
+| --- | --- |
+| Project logs or piped output | The Tell-Tail CLI alone. No account, plugin or background service. |
+| Codex Desktop and Claude Desktop MCP events | On macOS, choose each client's existing logs. Tell-Tail follows supported server events as they arrive. No exporter or server wrapper. |
+| Codex tool results, command inspection or history | Choose the settings above in the macOS picker. No additional installation or setup commands are needed. |
+| A panel beside a chat | The optional [desktop plugin](PLUGIN-TRACING.md#install-the-desktop-plugin). The terminal works independently. |
+
+Codex includes the OpenTelemetry exporter. Tell-Tail configures authenticated
+local delivery to its own receiver and runs it as a macOS login service.
+There is no separate OpenTelemetry Collector, cloud backend or per-plugin
+installation. A **?** means Tell-Tail couldn't verify that setting.
+Tell-Tail leaves third-party and edited exporters untouched.
+
+**Desktop activity covers all local chats.** Choosing a project limits the
+files. It cannot establish which project caused a tool call or a server
+failure. The tool feed depends on exported results. Starts, cancellations,
+subagents and every provider error are not guaranteed. Claude Desktop MCP
+events do not include Claude Code sessions. [Coverage](PLUGIN-TRACING.md#verified-scope)
+
+If an older collector needs an update, the picker asks you to review it
+before restarting collection and clearing the live view. An offline collector
+leaves selected files running. Once it is available, press **s** followed by
+**Enter** to reconnect. [Troubleshoot collection](OPERATIONS.md)
 
 ## Add a worker
 
@@ -27,6 +161,7 @@ settings. [File controls, limits and privacy](LOG-SOURCES.md)
 
 | Start here | What you see | Where to look next |
 | --- | --- | --- |
+| `tell-tail .` | Saved project files and selected desktop activity in a terminal | Press **s** while live to reopen [project settings](#watch-a-project). |
 | `tell-tail app.log` or `my-app 2>&1 \| tell-tail` | One file or pipe fills the terminal | Enter inspects the selected error. Press `a` in live Watch to add a file. |
 | `tell-tail app.log --open` | The same minute in the browser | Select a mark or preview and expand **Measurements and parsing**. |
 | `tell-tail --demo --output web --open` | A labeled synthetic log stream | Inspect an error and watch the quiet interval. |
@@ -38,8 +173,9 @@ settings. [File controls, limits and privacy](LOG-SOURCES.md)
 
 ## Combine files with agent activity
 
-Start an agent collector first. A standalone file run cannot absorb a separate
-collector. For a practice session, run `tell-tail ai --demo --open` and add
+In the terminal, [choose logs and agents together](#watch-a-project).
+For a browser session, start the agent collector first and add the files
+in **Sources**. For a practice session, run `tell-tail ai --demo --open` and add
 the two files above. The tool and server events are synthetic. Files you
 select are real. For the terminal equivalent, use
 `tell-tail ai --demo --output tui --add-source app.log --add-source worker.log`.

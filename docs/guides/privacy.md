@@ -6,13 +6,20 @@ Tell-Tail is free and runs on your computer. The dashboard uses the local loopba
 
 | Feature | What it keeps |
 | --- | --- |
-| [Application logs](logs.md) | Metrics and up to 20 recent error previews in memory. Previews can contain secrets. Standalone runs forget added files when they exit. A managed collector saves file settings, including local paths. |
+| [Project picker](workspaces.md#where-are-the-choices-saved) | A private list of relative paths and desktop sources for each directory. It contains no log lines, chat text, metrics or credentials. **w** skips saving. |
+| [Application logs](logs.md) | Metrics and up to 20 recent error previews in memory. Previews can contain secrets. Files added directly in live terminal Watch last for that session. A managed browser collector can save local paths separately. |
 | Demos | Generated events. A file you explicitly add to a demo is still a real local input. |
 | Desktop logs and tracing | A limited set of recent events and tool metadata in memory. Live tool tracing requires setup. |
 | [Local call inspection](commands.md) | An optional chat title and up to 1,536 bytes of a command or script in memory. The inspector reads matching requests and failure excerpts from local history when opened. |
 | [Saved history](history.md) | An optional SQLite archive of outcomes, times, tool and server labels, exit codes and source references. It excludes prompts, commands, raw output and chat titles. |
 
 The default archive limits are **7 days** and **100 MiB**. On macOS it lives under `~/Library/Application Support/Tell-Tail/history`. On Linux it uses `$XDG_DATA_HOME/tell-tail/history`, normally `~/.local/share/tell-tail/history`.
+
+## Which settings affect other projects?
+
+Run `tell-tail .` and press **s** if a saved project opens. **This project** controls which inputs you see in this directory. Desktop activity can come from any local chat. Opening a repository never applies capture settings from that checkout.
+
+The three settings above the project list apply across projects. **Now** shows the saved state. You review changes before they take effect. The picker preserves third-party exporters. [What each setting does](plugin-tracing.md#what-the-picker-configures)
 
 ## What can leave this machine?
 
@@ -24,9 +31,12 @@ The default archive limits are **7 days** and **100 MiB**. On macOS it lives und
 
 ## Stop or remove capture
 
-Use `tell-tail history disable` to stop saving new evidence. **Deleting the archive is permanent.** `tell-tail history purge` also clears import checkpoints and invalidates bookmarks.
+- **Hide calls here** by clearing **Show Codex tools here**. Other projects keep their view.
+- **Stop inspecting commands** by clearing **Inspect commands and nested calls**. Tool results and timings can stay on.
+- **Stop collecting Codex results** by clearing **Monitor tool calls and timing**. This stops the login service and retains private setup files for later. Quitting Watch or removing the plugin alone leaves the service running.
+- **Stop saving new records** by clearing **Remember activity**. Existing evidence stays on disk subject to retention. **Deleting the archive is permanent.** The separate `tell-tail history purge` command also clears import checkpoints and invalidates bookmarks.
 
-For managed capture, `tell-tail tracing disable` keeps the setup for later. Restart Codex after disabling. Removing the plugin alone leaves the collector running.
+Press **Enter** to save your choices. Review any Mac changes, confirm with **y** and restart Codex if prompted.
 
 [Manage the collector →](plugin-tracing.md#upgrade-roll-back-or-uninstall-the-collector) [Review saved log settings →](log-sources.md#saved-settings-and-limits)
 { .next }

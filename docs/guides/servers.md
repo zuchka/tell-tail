@@ -2,6 +2,10 @@
 
 When a plugin disappears, check whether its MCP server started. Tell-Tail reads the startup messages your desktop client already wrote. It never calls the server itself.
 
+On macOS, run `tell-tail .` and select **Codex Desktop MCP** or **Claude Desktop MCP** if the client has written a supported log. Press **s** if the project is already live. Press **Enter** to save the list. Server events can appear even when [tool results](watch.md#tracing) are off.
+
+For a browser exercise with synthetic events, start the demo.
+
 ```sh
 tell-tail mcp --demo --open
 ```

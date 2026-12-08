@@ -14,6 +14,7 @@ const state={view:initialView,filters:{activity:defaults(),tools:defaults(),prob
 const labels={activity:'Activity',tools:'Tools & MCP',problems:'Problems',sources:'Sources'};
 const narrow=matchMedia('(max-width:1099px)');
 let refreshTimer, searchTimer, stream;
+let pressedPointer=null;
 const frozen=()=>state.paused||state.held||state.cursor!==null||state.selected!==null||$('times-dialog').open;
 const filter=()=>state.filters[state.view]||state.filters.activity;
 
@@ -40,6 +41,9 @@ async function json(path,signal){
 function newer(){return state.latest!==null&&(state.latestEpoch!==state.epoch||state.at===null||BigInt(state.latest)>BigInt(state.at));}
 function hold(){if(!frozen())cancelView();state.held=true;updateStatus();}
 function updateStatus(){
+  // Freeze immediately, but don't move the pressed row or bin by inserting
+  // Return to live above it between pointerdown and pointerup.
+  if(pressedPointer!==null)return;
   $('pause').disabled=!state.snapshot;
   const pending=newer();
   $('pause').textContent=state.paused?'Resume display':'Pause display';$('pause').setAttribute('aria-pressed',String(state.paused));
@@ -72,7 +76,11 @@ function syncControls(){
   $('mcp-link').hidden=$('reliability-link').hidden=state.view!=='tools';
   const f=filter();$('scope-filter').hidden=!f.scope;$('scope-filter').textContent=f.scope ? `×  ${f.scopeLabel}` : '';
   $('view-title').textContent=labels[state.view];
-  document.querySelectorAll('[data-view]').forEach(n=>{if(n.dataset.view===state.view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+  for(const button of document.querySelectorAll('[data-view]')){
+    button.disabled=false;
+    if(button.dataset.view===state.view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
   $('query-controls').hidden=state.view==='sources';$('sources-view').hidden=state.view!=='sources';$('rows').hidden=state.view==='sources';$('list-heading').hidden=state.view==='sources';$('pagination').hidden=state.view==='sources';
   for(const id of ['client','source','plugin','server','outcome','historical'])$(id).value=f[id];
   $('search').value=f.q;$('diagnostics').checked=f.diagnostics;
@@ -228,8 +236,20 @@ $('pending').onclick=returnLive;$('latest').onclick=returnLive;
 $('older').onclick=()=>{if(!state.next)return;closeInspector(false);state.held=true;state.cursor=state.next;$('feed').scrollTop=0;load();};
 $('feed').addEventListener('scroll',()=>{if($('feed').scrollTop>8)hold();},{passive:true});
 window.addEventListener('scroll',()=>{if(matchMedia('(max-width:759px)').matches&&window.scrollY>64)hold();},{passive:true});
-$('rows').addEventListener('focusin',hold);
-$('lanes').addEventListener('focusin',hold);
+for(const target of [$('rows'),$('lanes')]){
+  target.addEventListener('focusin',hold);
+  target.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0||!event.target.closest('button'))return;
+    pressedPointer=event.pointerId;
+    hold();
+  });
+}
+function releasePointer(event){
+  if(pressedPointer===null||(event.type!=='blur'&&event.pointerId!==pressedPointer))return;
+  pressedPointer=null;
+  updateStatus();
+}
+for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,releasePointer);
 $('close-detail').onclick=()=>closeInspector();
 $('inspector').addEventListener('cancel',event=>{event.preventDefault();closeInspector();});
 narrow.addEventListener('change',()=>{if($('inspector').open){$('inspector').close();showInspector();}});

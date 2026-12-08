@@ -2,8 +2,9 @@
 
 # Commands and alerts
 
-Follow a file with `tell-tail app.log`. Run `tell-tail --help` for every log
-option or add `--help` after a subcommand.
+Run `tell-tail .` to [choose project sources](WORKSPACES.md#watch-a-project)
+or `tell-tail app.log` to follow one file. Run `tell-tail --help` for log
+options or add `--help` after a subcommand.
 
 [Inputs and output](#inputs-and-output) · [Browser](#local-web-dashboard) ·
 [Webhooks](#webhook-alerts) · [Counting rules](#what-is-counted) ·
@@ -11,11 +12,14 @@ option or add `--help` after a subcommand.
 
 ## Install and try it
 
-These examples use Tell-Tail 0.7.0. To build it from this checkout, run
-`cargo build --locked` with Rust 1.89 or later and substitute
-`./target/debug/tell-tail` for `tell-tail`.
+These examples describe this checkout. To try the picker before its release,
+run `cargo install --locked --path .` from the repository root with Rust 1.89
+or later. Use the binary in `~/.cargo/bin` with the default Cargo installation.
+To test without installing, build with `cargo build --locked` and run
+`./target/debug/tell-tail /path/to/project` from the checkout.
 
-Install the release on Apple Silicon with macOS 14+ or x86_64 or ARM64 Linux.
+The release installer supports Apple Silicon with macOS 14+ and x86_64
+or ARM64 Linux. The 0.6.0 release predates the picker.
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
@@ -24,14 +28,32 @@ curl -fsSL https://tell-tail.dev/install.sh | bash
 
 Add `~/.local/bin` to your `PATH` or keep using the full path. Other options
 are `brew install ding-labs/tap/tell-tail`, `cargo install tell-tail --locked`
-and [native archives](https://github.com/zuchka/tell-tail/releases/tag/v0.7.0).
+and [native archives](https://github.com/zuchka/tell-tail/releases/latest).
 For an existing Homebrew install, run `brew upgrade ding-labs/tap/tell-tail`.
 Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
 
+## Project directories
+
+A directory opens the interactive terminal picker. Use a terminal at least
+48 columns wide and 14 rows high. `tell-tail .` uses the current directory
+as the project root. You can also pass a relative or absolute directory.
+The picker accepts `--choose` and terminal output (`auto` or `tui`). For
+`--from start`, custom parsing, scripts, redirected output or a browser,
+pass a file or stream instead.
+
+Press **s** in live project Watch to rescan and change the saved sources.
+On macOS the default build also lets you [manage capture and history](WORKSPACES.md#what-do-the-three-settings-do)
+without running individual setup commands. The `--choose` option in
+`tell-tail --help` identifies a build with directory support.
+
 <a id="watch-your-own-logs"></a>
+
+## Command quick reference
 
 | Command | Purpose |
 | --- | --- |
+| `tell-tail .` | [Choose project logs and desktop sources](WORKSPACES.md#watch-a-project) in the terminal, or resume a saved selection. |
+| `tell-tail . --choose` | Open the picker immediately, even with a saved list. |
 | `tell-tail app.log` | Follow new records. Add `--from start` to include existing ones. |
 | `my-app 2>&1 \| tell-tail` | Measure stdout and stderr. Tell-Tail consumes the stream and emits reports. |
 | <span id="built-in-demo"></span>`tell-tail --demo` | Try a [synthetic log stream](DEMO.md) offline. |
@@ -47,7 +69,11 @@ Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
 
 ## Everyday workflows
 
-Replace the example filenames and commands with your own.
+To watch several logs without saving a project, repeat `--add-source`.
+For example, `tell-tail api.log --add-source worker.log --add-source queue.log`
+starts three followers. To save that selection instead, run `tell-tail .`
+and check the three files. Replace the example filenames and commands
+with your own.
 
 ```sh
 # Watch a service while deploying or debugging it
