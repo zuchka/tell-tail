@@ -13,6 +13,7 @@ async fn dashboard_assets_are_embedded_fixed_routes_with_local_security_headers(
     for (path, mime, marker) in [
         ("/", "text/html", "/monitor.mjs"),
         ("/monitor", "text/html", "/monitor.mjs"),
+        ("/time-strip.mjs", "text/javascript", "drawStrip"),
         ("/logs", "text/html", "/dashboard.mjs"),
         ("/dashboard.css", "text/css", ".metrics-grid"),
         ("/dashboard.mjs", "text/javascript", "./frame.mjs"),

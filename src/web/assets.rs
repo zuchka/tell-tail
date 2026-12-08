@@ -35,6 +35,11 @@ pub(super) fn files<S: Clone + Send + Sync + 'static>() -> Router<S> {
             include_str!("../../web/monitor-frame.mjs"),
         ),
         (
+            "/time-strip.mjs",
+            "text/javascript; charset=utf-8",
+            include_str!("../../web/time-strip.mjs"),
+        ),
+        (
             "/monitor.mjs",
             "text/javascript; charset=utf-8",
             include_str!("../../web/monitor.mjs"),

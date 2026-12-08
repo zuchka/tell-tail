@@ -1,3 +1,4 @@
+import { drawStrip } from './time-strip.mjs';
 import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
 
@@ -33,47 +34,23 @@ function last(frame, row) {
 }
 
 function strip(target, row, mini = false) {
-  if (!target.children.length) {
-    for (let i = 0; i < 30; i++) {
-      const mark = node(mini ? 'span' : 'button', 'mark');
-      if (!mini) {
-        mark.onclick = () => inspect(i, 0);
-        mark.tabIndex = i === 29 ? 0 : -1;
-      }
-      mark.append(node('i'));
-      target.append(mark);
-    }
-  }
-  const rates = row.marks.map(m => Number(m.records) / (row.measure.Log && m.seconds || 1));
-  const max = Math.max(1, ...rates);
-  row.marks.forEach((m, i) => {
-    const mark = target.children[i], bar = mark.firstChild;
+  const cells = row.marks.map((m, i) => {
+    const rate = Number(m.records) / (row.measure.Log && m.seconds || 1);
     const error = m.errors !== '0';
     const empty = !m.seconds && m.records === '0';
     const cue = row.cues[i];
     const glyph = error ? '!' : cue === 'Recovery' ? '+' : cue === 'OtherRun' ? 'o' : '';
+    let value;
     if (!mini) {
       const unit = row.measure.Log ? 'record' : row.measure.Calls ? 'result' : 'event';
-      const value = empty ? 'Unobserved' : [plural(m.records, unit), m.seconds + 's covered',
+      value = empty ? 'Unobserved' : [plural(m.records, unit), m.seconds + 's covered',
         plural(m.errors, row.measure.Log ? 'error' : 'failure'),
         row.measure.Log && m.seconds && average(m.records, m.seconds) + ' records/s',
         cue === 'OtherRun' ? 'Other run' : cue === 'Recovery' && 'Recovery'].filter(Boolean).join(' · ');
-      const label = `−${60 - i * 2}s to −${58 - i * 2}s · ${value}`;
-      mark.classList.remove('chosen');
-      if (mark.title !== label) {
-        mark.title = label;
-        mark.setAttribute('aria-label', label);
-      }
     }
-    const tone = error ? 'failure' : cue === 'Recovery' ? 'recovery' : rates[i] ? '' : 'idle';
-    if (bar.className !== tone) bar.className = tone;
-    const height = empty ? '0px' : !rates[i] ? '3px' : `max(${glyph ? mini ? 12 : 16 : 4}px, ${100 * rates[i] / max}%)`;
-    if (bar.dataset.size !== height) {
-      bar.style.height = height;
-      bar.dataset.size = height;
-    }
-    text(bar, glyph);
+    return { rate, empty, glyph, value };
   });
+  drawStrip(target, cells, mini ? null : i => inspect(i, 0));
 }
 
 // Only expand complete structured evidence. The original preview stays available.
@@ -293,16 +270,6 @@ $('inspect').onclick = () => inspect();
 $('back').onclick = () => leave(false);
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
-$('strip').onkeydown = event => {
-  if (!['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
-  event.preventDefault();
-  const peer = event.key === 'ArrowRight' ? event.target.nextElementSibling : event.target.previousElementSibling;
-  if (peer) {
-    event.target.tabIndex = -1;
-    peer.tabIndex = 0;
-    peer.focus();
-  }
-};
 
 let latest, shown, frozen = false;
 function paint() {
