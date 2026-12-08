@@ -15,8 +15,9 @@ async function launch(t, start, width) {
   });
   server = await start(dir);
   browser = await chromium.launch();
-  const page = await browser.newPage({viewport:{width, height:780}});
-  page.setDefaultTimeout(8000);
+  const context = await browser.newContext({viewport:{width, height:780}});
+  context.setDefaultTimeout(8000);
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
@@ -49,6 +50,38 @@ async function checkGuide(guide) {
   assert.match(text, /existing local collector/i);
   assert.ok(await guide.evaluate(el => el.scrollWidth <= el.clientWidth));
 }
+
+test('standalone activity bookmarks survive reload, history and a second tab without reading logs', async t => {
+  const {page,server} = await launch(t, () => monitor(), 360);
+  const reads = observe(page,server);
+  const url = server.url + 'activity?view=tools#setup';
+  async function bookmark(tab) {
+    assert.equal(tab.url(),url);
+    await checkGuide(tab.getByRole('main'));
+    assert.equal(await tab.getByRole('link',{name:'Log diagnostics'}).getAttribute('href'),'/logs');
+    assert.equal(await tab.getByRole('link',{name:/Monitor/}).getAttribute('href'),'/monitor');
+  }
+  await page.goto(url);
+  await bookmark(page);
+  await page.reload();
+  await bookmark(page);
+  const second = await page.context().newPage();
+  await second.goto(url);
+  await bookmark(second);
+  server.child.stdin.write('ERROR only in Watch\n');
+  await second.close();
+  assert.deepEqual(reads,['/activity','/activity','/activity']);
+
+  await page.getByRole('link',{name:/Monitor/}).click();
+  await page.locator('#notes').getByText(/only in Watch/).waitFor();
+  await page.goBack();
+  await bookmark(page);
+  assert.doesNotMatch(await page.locator('body').innerText(),/only in Watch/);
+  await page.goForward();
+  await page.locator('#notes').getByText(/only in Watch/).waitFor();
+  assert.equal(page.url(),server.url+'monitor');
+  assert.deepEqual([...new Set(reads)],['/activity','/monitor','/api/monitor/browser']);
+});
 
 for (const [input, width] of [['file',1280], ['stdin',360]]) {
   test(input + ' · agent instructions leave the launch input running', async t => {
