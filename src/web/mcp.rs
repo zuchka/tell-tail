@@ -400,7 +400,16 @@ async fn history(State(app): State<App>, request: Request) -> Response {
         64 * 1024,
     )
 }
+fn monitor_page(has_activity: bool) -> Html<String> {
+    let kind = if has_activity { "activity" } else { "mcp" };
+    Html(include_str!("../../web/monitor.html").replace(
+        r#"data-collector="standalone""#,
+        &format!(r#"data-collector="managed" data-kind="{kind}""#),
+    ))
+}
+
 fn router(app: App, log_app: super::App) -> Router {
+    let has_activity = app.activity.is_some();
     let routes = Router::new()
         .route(
             "/",
@@ -474,12 +483,7 @@ fn router(app: App, log_app: super::App) -> Router {
         .merge(super::assets::files())
         .route(
             "/monitor",
-            get(|| async {
-                Html(include_str!("../../web/monitor.html").replace(
-                    "data-collector=\"standalone\"",
-                    "data-collector=\"managed\"",
-                ))
-            }),
+            get(move || async move { monitor_page(has_activity) }),
         )
         .route(
             "/logs",

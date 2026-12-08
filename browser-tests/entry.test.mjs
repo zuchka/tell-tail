@@ -55,3 +55,21 @@ test('the MCP-only monitor includes live exported calls without inspection input
   await page.locator('#inspect').click();
   assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE/);
 });
+
+test('collector evidence links retain the selected revision and expose only supported investigations', async t => {
+  const {server,page} = await launch(t,monitorDesktop,['--demo']);
+  await page.goto(server.url+'monitor');
+  await page.locator('#inspect').click();
+  const id = (await page.locator('#when').textContent()).match(/#(\d+)/)[1];
+  const link = page.locator('#record-link');
+  const pin = new URL(await link.getAttribute('href'),server.url).searchParams;
+  assert.equal(pin.get('id'),id);
+  assert.ok(pin.get('as_of') && pin.get('epoch'));
+  await link.click();
+  await page.locator('#results').getByText(/Record /).first().waitFor();
+  await page.goto(server.url+'monitor');
+  await page.locator('#explore').click();
+  assert.equal(await page.locator('a[data-mcp]').isVisible(),false);
+  await page.getByText('Sources and trace setup').click();
+  await page.locator('#capture-sources').getByRole('heading', {name:'Tool telemetry'}).waitFor();
+});

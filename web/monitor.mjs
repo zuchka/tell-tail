@@ -2,6 +2,16 @@ import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
 
 const $ = id => document.getElementById(id);
+const activity = document.body.dataset.kind === 'activity';
+$('explore').hidden = document.body.dataset.collector !== 'managed';
+for (const link of document.querySelectorAll('[data-ai]')) link.hidden = !activity;
+for (const link of document.querySelectorAll('[data-mcp]')) link.hidden = activity;
+$('explore').onclick = () => {
+  const panel = $('investigations');
+  panel.hidden = !panel.hidden;
+  $('explore').setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) panel.scrollIntoView({block:'nearest'});
+};
 function text(el, value) {
   if (el.textContent !== value) el.textContent = value;
 }
@@ -230,6 +240,12 @@ function detail(row) {
   $('prev').disabled = !index;
   $('next').disabled = index + 1 >= notes.length;
   text($('position'), notes.length ? `${index+1}/${notes.length}` : '0/0');
+  const record = $('record-link');
+  record.hidden = !(activity && note && (row.measure.Calls || row.measure.Server));
+  if (!record.hidden) {
+    const pin = new URLSearchParams({id:note.id, epoch:row.revision, as_of:row.generation, clock:'receipt'});
+    record.href = '/activity/reliability?' + pin;
+  } else record.removeAttribute('href');
   const interval = mark === null ? '' : $('strip').children[mark].title;
   text($('when'), [interval, note && `Received ${clock(note.received_ms)} · #${note.id}`].filter(Boolean).join(' · ') || 'Source details');
   const missing = mark !== null && row.marks[mark].errors !== '0';
@@ -325,8 +341,10 @@ function paint() {
   const link = $('diagnostics');
   const managed = /^managed:[0-9]+$/.test(row.key);
   link.hidden = managed && document.body.dataset.collector !== 'managed';
-  link.href = managed ? '/logs?source=' + row.key.slice(8) : row.measure.Calls ? '/activity' : row.measure.Server ? '/mcp' : '/logs';
-  text(link, row.measure.Calls ? 'Activity details' : row.measure.Server ? 'MCP diagnostics' : 'Log diagnostics');
+  link.href = managed ? '/logs?source=' + row.key.slice(8) : row.measure.Calls
+    ? activity ? '/activity?view=tools' : '/mcp?view=traces'
+    : row.measure.Server ? '/mcp?view=timeline' : '/logs';
+  text(link, row.measure.Calls ? 'Tool details' : row.measure.Server ? 'MCP diagnostics' : 'Log diagnostics');
   strip($('strip'), row);
   detail(row);
   evidence(row);

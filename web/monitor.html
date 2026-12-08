@@ -37,6 +37,7 @@
         <strong id="when"></strong>
         <pre id="preview"></pre>
         <div id="facts"></div>
+        <a id="record-link" hidden>Full record at this snapshot</a>
         <details id="context"><summary>Source details</summary><div></div></details>
       </div>
       <div id="watch">
@@ -65,7 +66,30 @@
   <nav aria-label="Monitor options">
     <button id="manage-monitor">Manage sources</button>
     <a id="diagnostics" href="/logs">Log diagnostics</a>
+    <button id="explore" aria-expanded="false" aria-controls="investigations" hidden>More</button>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
+  <section id="investigations" aria-label="Collection and evidence" hidden>
+    <div>
+      <h2>Collection</h2>
+      <a href="/activity?view=sources" data-ai>Sources and trace setup</a>
+      <a href="/logs">Desktop log counts</a>
+      <p>Run <code>tell-tail doctor</code> to check local collection.</p>
+    </div>
+    <div>
+      <h2>Investigate</h2>
+      <a href="/activity" data-ai>Activity timeline</a>
+      <a href="/activity?view=tools" data-ai>Tool calls</a>
+      <a href="/activity?view=problems" data-ai>Problems</a>
+      <a href="/mcp?view=timeline">MCP diagnostics</a>
+      <a href="/mcp?view=traces" data-mcp>Tool results and trace setup</a>
+    </div>
+    <div data-ai>
+      <h2>Evidence</h2>
+      <a href="/activity/reliability">Reliability and export</a>
+      <a href="/activity/reliability?dataset=saved&amp;range=all">Saved history</a>
+      <a href="/activity/reliability?dataset=unmatched&amp;range=all">Unmatched imports</a>
+    </div>
+  </section>
 </body>
 </html>

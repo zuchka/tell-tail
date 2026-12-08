@@ -139,4 +139,9 @@ connect();
 
 setInterval(() => { if (paused || document.hidden) return; for (const element of document.querySelectorAll('[data-modified]')) { const stamp = Number(element.dataset.modified); element.textContent = `Last file write: ${date(stamp)} (${age(stamp)})`; } }, 1000);
 
+const entry = new URLSearchParams(location.search).get('view');
+if (['timeline','traces'].includes(entry)) {
+  viewChosen = true;
+  selectView(entry);
+}
 initTraces({ chooseDefault: () => { if (!viewChosen) selectView('traces'); }, pause: setPaused });
