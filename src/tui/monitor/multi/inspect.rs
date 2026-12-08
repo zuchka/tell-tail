@@ -8,7 +8,7 @@ impl Viewer {
     pub(super) fn detail_lines(&self, row: &Row) -> (usize, Vec<Line<'static>>) {
         let at = self.pin.as_ref().map_or(row.observed_ms, |p| p.at_ms);
         let e = self.evidence(row, at);
-        let i = self.detail.unwrap_or_default();
+        let i = self.detail.map_or(0, |d| d.index);
         let mut lines = vec![];
         if super::super::standard_size(self.area) && i < e.items.len() {
             lines = overview(row, at, &e, i, usize::from(self.area.width));
@@ -28,7 +28,8 @@ impl Viewer {
         (e.items.len(), lines)
     }
 
-    pub(super) fn inspect(&self, row: &Row, i: usize, lines: &mut Vec<Line<'static>>) {
+    pub(super) fn inspect(&self, row: &Row, detail: Inspect, lines: &mut Vec<Line<'static>>) {
+        let i = detail.index;
         let width = usize::from(self.area.width);
         let height = usize::from(self.area.height);
         let page = height - 5;
@@ -52,7 +53,7 @@ impl Viewer {
             lines.extend([title, rule(width)]);
         }
         let len = body.len();
-        let offset = self.offset.min(len.saturating_sub(page));
+        let offset = detail.scroll.min(len.saturating_sub(page));
         lines.extend(body.into_iter().skip(offset).take(page));
         lines.resize(height - 2, Line::default());
         lines.push(rule(width));

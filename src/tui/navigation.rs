@@ -81,10 +81,7 @@ impl Navigation {
             }
             KeyCode::Enter if monitor::fits(area) => {
                 self.frozen.get_or_insert(current);
-                self.review.inspect = Some(Inspect {
-                    index: self.review.offset,
-                    scroll: 0,
-                });
+                self.review.inspect = Some(Inspect::new(self.review.offset));
             }
             KeyCode::Char('f') => {
                 self.review.fatal_only = !self.review.fatal_only;
@@ -106,36 +103,48 @@ impl Navigation {
     }
 }
 
+impl Inspect {
+    pub fn new(index: usize) -> Self {
+        Self { index, scroll: 0 }
+    }
+
+    pub fn navigate(&mut self, key: KeyCode, area: Rect, count: usize, lines: usize) {
+        let page = usize::from(area.height.saturating_sub(5)).max(1);
+        let max = lines.saturating_sub(page);
+        let pos = self.scroll.min(max);
+        self.scroll = match key {
+            KeyCode::Left | KeyCode::Right if count > 0 => {
+                self.index = if key == KeyCode::Left {
+                    (self.index + 1).min(count - 1)
+                } else {
+                    self.index.saturating_sub(1)
+                };
+                0
+            }
+            KeyCode::Up => pos.saturating_sub(1),
+            KeyCode::Down => pos + 1,
+            KeyCode::PageUp => pos.saturating_sub(page),
+            KeyCode::PageDown => pos + page,
+            KeyCode::Home => 0,
+            KeyCode::End => max,
+            _ => pos,
+        }
+        .min(max);
+    }
+}
+
 impl Review {
     fn detail_key(&mut self, key: KeyCode, s: &Snapshot, area: Rect) {
         let Some(mut detail) = self.inspect else {
             return;
         };
-        let page = usize::from(area.height) - 5;
-        if matches!(key, KeyCode::Left | KeyCode::Right) && !self.expired {
-            let last = self.entries(s).len().saturating_sub(1);
-            detail.index = if key == KeyCode::Left {
-                (detail.index + 1).min(last)
-            } else {
-                detail.index.saturating_sub(1)
-            };
-            detail.scroll = 0;
+        let count = if self.expired {
+            0
         } else {
-            let max = monitor::detail_lines(s, self, detail.index, area)
-                .len()
-                .saturating_sub(page);
-            let pos = detail.scroll.min(max);
-            detail.scroll = match key {
-                KeyCode::Up => pos.saturating_sub(1),
-                KeyCode::Down => pos + 1,
-                KeyCode::PageUp => pos.saturating_sub(page),
-                KeyCode::PageDown => pos + page,
-                KeyCode::Home => 0,
-                KeyCode::End => max,
-                _ => pos,
-            }
-            .min(max);
-        }
+            self.entries(s).len()
+        };
+        let lines = monitor::detail_lines(s, self, detail.index, area).len();
+        detail.navigate(key, area, count, lines);
         self.inspect = Some(detail);
     }
 
@@ -203,6 +212,23 @@ mod tests {
             generation,
             snapshot: engine.snapshot(t, State::Reading, None),
         }
+    }
+
+    #[test]
+    fn detail_scroll_clamps_after_resize_and_resets_only_when_stepping_through_evidence() {
+        let mut detail = Inspect::new(0);
+        detail.navigate(KeyCode::PageDown, SMALL, 2, 30);
+        assert_eq!(detail.scroll, 9);
+        detail.navigate(KeyCode::End, SMALL, 2, 30);
+        assert_eq!(detail.scroll, 21);
+        detail.navigate(KeyCode::Up, Rect::new(0, 0, 80, 24), 2, 30);
+        assert_eq!(detail.scroll, 10);
+        detail.navigate(KeyCode::Left, SMALL, 0, 30);
+        assert_eq!((detail.index, detail.scroll), (0, 10));
+        detail.navigate(KeyCode::Left, SMALL, 2, 30);
+        assert_eq!((detail.index, detail.scroll), (1, 0));
+        detail.navigate(KeyCode::Right, SMALL, 2, 30);
+        assert_eq!(detail.index, 0);
     }
 
     #[test]

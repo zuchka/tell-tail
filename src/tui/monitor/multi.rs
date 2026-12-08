@@ -5,6 +5,7 @@ use super::{
 };
 use crate::monitor::activity::quantity;
 use crate::monitor::frame::{Cue, Frame, Measure, Note, Request, Row};
+use crate::tui::navigation::Inspect;
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -29,9 +30,8 @@ pub(in crate::tui) struct Viewer {
     area: Rect,
     index: usize,
     start: usize,
-    detail: Option<usize>,
+    detail: Option<Inspect>,
     chosen: Option<(String, u64)>,
-    offset: usize,
     fatal: bool,
     help: bool,
     pub read_only: bool,
@@ -103,27 +103,8 @@ impl Viewer {
                     return;
                 };
                 let (count, body) = self.detail_lines(row);
-                let last = count.saturating_sub(1);
-                let page = usize::from(self.area.height.saturating_sub(5)).max(1);
-                let max = body.len().saturating_sub(page);
-                self.offset = self.offset.min(max);
-                let i = self.detail.unwrap();
-                match key {
-                    KeyCode::Left | KeyCode::Right => {
-                        self.detail = Some(if key == KeyCode::Left {
-                            (i + 1).min(last)
-                        } else {
-                            i.saturating_sub(1)
-                        });
-                        self.offset = 0;
-                    }
-                    KeyCode::Up => self.offset = self.offset.saturating_sub(1),
-                    KeyCode::Down => self.offset = (self.offset + 1).min(max),
-                    KeyCode::PageUp => self.offset = self.offset.saturating_sub(page),
-                    KeyCode::PageDown => self.offset = (self.offset + page).min(max),
-                    KeyCode::End => self.offset = max,
-                    KeyCode::Home => self.offset = 0,
-                    _ => (),
+                if let Some(detail) = &mut self.detail {
+                    detail.navigate(key, self.area, count, body.len());
                 }
             }
             KeyCode::Enter if !self.displayed(live).rows.is_empty() => {
@@ -131,8 +112,7 @@ impl Viewer {
                     return;
                 };
                 self.pin.get_or_insert_with(|| live.clone());
-                self.offset = 0;
-                self.detail = Some(index);
+                self.detail = Some(Inspect::new(index));
             }
             KeyCode::Char('f')
                 if self
@@ -162,7 +142,7 @@ impl Viewer {
 
     fn diagnostics(&self, row: &Row, lines: &mut Vec<Line<'static>>) {
         let mut add = |s: &str, c| wrap(lines, s, self.area.width.max(48), c);
-        if let Some(note) = self.notes(row).get(self.detail.unwrap_or_default()) {
+        if let Some(note) = self.notes(row).get(self.detail.map_or(0, |d| d.index)) {
             if let Some(ms) = note.received_ms {
                 add(
                     &format!("Received {} UTC", clock(ms as f64 / 1000.)),
@@ -473,10 +453,10 @@ impl Viewer {
             let footer = lines.pop().unwrap();
             lines.resize(height - 1, Line::default());
             lines.push(footer);
-        } else if let Some(i) = self.detail
+        } else if let Some(detail) = self.detail
             && let Some(row) = f.rows.get(self.index)
         {
-            self.inspect(row, i, &mut lines);
+            self.inspect(row, detail, &mut lines);
         } else if let [row] = f.rows.as_slice()
             && super::standard_size(area)
             && matches!(row.measure, Measure::Log { .. })
