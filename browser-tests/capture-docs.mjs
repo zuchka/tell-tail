@@ -257,14 +257,36 @@ async function investigations() {
 }
 
 async function history() {
+  const env = {...process.env, TELL_TAIL_HISTORY_DIR:join(home,'saved-examples')};
+  const run = (...args) => execFileSync(resolve(root, process.env.TELL_TAIL_BIN || 'target/debug/tell-tail'), args, {env,encoding:'utf8'});
   const file = join(home, 'rollout.jsonl');
   await writeFile(file, await fixture('codex-rollout/exec-0.171.jsonl'));
-  cli('history', 'enable', '--days', '7', '--mib', '100');
-  const project = JSON.parse(cli('history', 'workspace', '--path', '/PRIVATE/worktree', '--alias', 'backend')).id;
+  run('history', 'enable', '--days', '7', '--mib', '100');
+  const project = JSON.parse(run('history', 'workspace', '--path', '/PRIVATE/worktree', '--alias', 'backend')).id;
   const args = ['history', 'import', '--format', 'codex-rollout', '--file', file];
-  cli(...args, '--dry-run');
-  cli(...args, '--apply');
-  await capture(await monitorDesktop(desktop), all + '&dataset=saved&client=codex_cli&project=' + project, async (p, shot) => {
+  run(...args, '--dry-run');
+  run(...args, '--apply');
+  run('history','import','--file',join(root,'tests/fixtures/tool-trace/reliability.ndjson'),'--apply');
+  run('history','disable');
+  await capture(await monitorDesktop(desktop,env), '', async (p, shot, url) => {
+    const time = p.getByLabel('Time window',{exact:true});
+    async function savedShot(name) {
+      await p.getByText(/Capture disabled · 7 days · 100 MiB/).waitFor();
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const bottom = await p.locator('#history-panel').evaluate(el => Math.ceil(el.getBoundingClientRect().bottom));
+      assert.ok(bottom <= p.viewportSize().height);
+      await shot(name,null,bottom);
+    }
+    await time.selectOption('saved');
+    await p.locator('.archive-rail button').filter({hasText:'docs.search'}).click();
+    await p.locator('.archive-focus [data-metric=calls]').getByText('4',{exact:true}).waitFor();
+    await savedShot('saved-groups');
+    await p.setViewportSize({width:360,height:940});
+    await time.selectOption('unmatched');
+    await p.getByRole('button',{name:'Uncorrelated observations, 1'}).waitFor();
+    await savedShot('unmatched');
+    await p.setViewportSize({width:1120,height:940});
+    await p.goto(url + all + '&dataset=saved&client=codex_cli&project=' + project);
     await p.locator('td > a[data-metric=calls]').waitFor();
     await shot('history', 'main', 678);
     await p.locator('td > a[data-metric=calls]').click();

@@ -21,6 +21,9 @@ also captures file-controls.png with two synthetic paths under /project
 and the file rows from the shared minute. No local project is read.
 CAPTURE=review opens the synthetic agent demo, follows a reported failure
 in its execution and previews the complete incident at 360 px.
+CAPTURE=history imports two fixtures into an isolated archive and stops
+capture. It shows the saved groups, a single unmatched record at 360 px
+and the full reader filtered to the example workspace.
 Only copy images used in a guide. The exact clock and demo rates may vary.
 
 Task links refer to filenames in the staged MkDocs site. The Ding builder

@@ -17,7 +17,15 @@ tell-tail history enable --days 7 --mib 100
 tell-tail history status
 ```
 
-Open **More → Saved history**. Set **Evidence** to **Saved history**, choose **All retained**, then **Apply filters**. Select a count and bookmark the resulting page. At the same dashboard address, the bookmark reopens that exact revision or says it expired.
+## Revisit a count
+
+In the browser monitor on an agent collector, open **Last 60s → Saved history**. You can do this even when the current source is missing. The monitor shows the capture setting, retention limits and saved snapshot. Opening it leaves capture unchanged.
+
+![Two saved tool groups with four identified calls for docs.search and two reported failures](screens/saved-groups.png "Capture has stopped. The four calls are still available within the archive limits.")
+
+Select a tool or switch **Tools** to **MCP servers**. Choose a count to see the contributing records. **Last hour** narrows the interval. **First receipt** uses the time the collector saw each record. The snapshot stays fixed until you choose **Refresh**.
+
+**Back** or Esc restores the frozen minute, including any open investigation. **Go live** catches up with the collector.
 
 ## Add one Codex CLI session
 
@@ -34,13 +42,21 @@ Check the selected calls, interrupted turns and unfinished calls. To import that
 tell-tail history import --format codex-rollout --file rollout.jsonl --apply
 ```
 
+In **Saved history**, open **Source and workspace filters**. Choose **Codex CLI rollout** and the workspace, then **Apply filters**. Bookmark the resulting page to reopen the same revision at the same dashboard address. If retention or a purge removes it, the bookmark reports that it expired.
+
 ![Reliability filtered to saved Codex CLI results for the backend workspace](screens/history.png "Select Codex CLI rollout and the registered workspace. This project has one saved shell call.")
 
 Choose **Calls** and open a record. Check its branch or revision when available. Under **Codex CLI rollout evidence**, each offset points to a location in the original file.
 
 ![Request, result and output markers with different byte offsets in one session file](screens/offsets.png "The request starts at byte 690. The result and output marker follow in the same file.")
 
-A verified match with a live exporter result counts once under **All sources**. Check **Unmatched imports** for ambiguous calls. [Worktrees and import options](desktop-activity.md#workspace-context-and-codex-cli-history)
+## Check an unmatched import
+
+A verified match with a live exporter result counts once under **All sources**. In the monitor’s time selector, choose **Unmatched imports** to review ambiguous records separately. Select **Uncorrelated observations** to open a result without a reliable call identity.
+
+![One unmatched observation with no source timestamp in a narrow browser](screens/unmatched.png "Both counts refer to the same record. The export preview covers one record.")
+
+[Worktrees and import options](desktop-activity.md#workspace-context-and-codex-cli-history)
 
 Use `tell-tail history disable` to stop saving new records. Existing history remains subject to retention.
 
