@@ -63,7 +63,7 @@ current source. Dependencies and Chromium may need network access during setup.
 | Weighted comparison of adjacent 30-second intervals, including empty denominators | [`frame.test.mjs`](../browser-tests/frame.test.mjs) |
 | Record ages, freeze/resume, retained final values, exact history tables | [`dashboard.test.mjs`](../browser-tests/dashboard.test.mjs) |
 | Stale/disconnected status, burst coalescing, session reset and live history wrap | [`live.test.mjs`](../browser-tests/live.test.mjs) |
-| Terminal layout, severity sparklines, compact coverage and activity | [`tui.rs`](../src/tui.rs), [48 × 14 cell tests](../src/tui/monitor/tests.rs), [`check_terminal.py`](../scripts/check_terminal.py) |
+| Terminal chart, error focus, inspection and resize | [48 × 14 and 80 × 24 cell tests](../src/tui/monitor/tests.rs), [visible terminal checks](../scripts/terminal_monitor.py) |
 | Demo phases, mixed-format evidence, intentional numeric/conflicting unknowns, partial reads without an accumulating queue | [`demo.rs`](../src/input/demo.rs) |
 | Demo profiles, custom/escaped paths, literal fields, and Docker/CRI combinations across read boundaries | [`demo.rs`](../src/input/demo.rs), [`cli.rs`](../src/cli.rs) |
 | Demo stdin independence, profile/envelope/selector CLI wiring, and cancellation with a final report | [`live.rs`](../tests/live.rs) |
@@ -127,9 +127,11 @@ comparison. Use the [phase table](DEMO.md#what-happens-during-each-cycle) for ex
    relying only on color. Stop the server with Ctrl+C.
 
 Repeat in the terminal with `./target/debug/tell-tail --demo --window 5`. Use
-space, `?`, Escape, arrows, `f`, and `q`. Resize through 100 × 26, 60 × 20,
-60 × 18, 48 × 14 and 47 × 13. The full dashboard shows previews at 60 × 20.
-At 48 × 14 try a file and a pipe. Move to an error, press Enter, append a new
+Space, `?`, Escape, arrows, `f`, and `q`. Try both a followed file and a pipe.
+At 48 × 14 select the second error. Widen through 60 × 18, 79 × 24 and
+80 × 23. The dock stays anchored and the selection stays live. At 80 × 24
+the chart should expand with the same error selected. Press Enter and verify
+the marker under its interval. Scroll down to the diagnostics. Append a new
 line and resize below the minimum and back. Verify that Esc restores the
 frozen selection and Space shows new data. The terminal must restore after
 quitting, signals and input completion.
@@ -191,6 +193,10 @@ work/validation-venv/bin/python scripts/check_freshness.py
 The monitor check reconstructs the visible terminal cells from PTY output.
 It covers a followed file, `--from start`, stdin, `NO_COLOR`, partial lines,
 rotation, truncation, live selection, Inspect, alerts and terminal restoration.
+It resizes from 48 × 14 to 120 × 40 and back, including both sides of the
+80 × 24 threshold. The [one-file tests](../src/tui/monitor/tests.rs) compare
+the structured minute against all 14 [compact rows](DESIGN.md#one-file-or-pipe)
+and all 24 [standard rows](../tests/fixtures/monitor/one-80x24.txt).
 The [four-source cell test](../src/tui/monitor/multi/tests.rs) compares all
 14 rows with [the approved reference](DESIGN.md#several-sources). The multi-source
 PTY check adds, pauses, renames and removes files, exercises stdin and checks

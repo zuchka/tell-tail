@@ -10,11 +10,12 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-**Phases 1 and 2 are implemented in this checkout.** Try
-[one file or pipe](MONITORING.md#one-file-or-pipe-at-48--14) or
-[several sources](MONITORING.md#several-sources-at-48--14).
-**Next up is [Phase 3, the 80 × 24 terminal](#3-expand-to-80--24).**
-Phases 3–5 remain proposals.
+**Phases 1, 2 and 3a are implemented in this checkout.** Try one file or
+pipe at [48 × 14](MONITORING.md#one-file-or-pipe-at-48--14) and
+[80 × 24](MONITORING.md#one-file-or-pipe-at-80--24), or
+[several sources at 48 × 14](MONITORING.md#several-sources-at-48--14).
+**Next up is [Phase 3b, four sources at 80 × 24](#3b-four-sources-in-the-same-pane).**
+The remaining terminal checks, browser and rollout follow.
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -39,7 +40,7 @@ In 0.6.0, `draw_review` returned a resize prompt below 60 × 18. The new
 from 48 × 14 up to that threshold. [Navigation](../src/tui/navigation.rs)
 tracks a chosen record across live publications and pins one generation for
 [Inspect](../src/tui/monitor/inspect.rs). Smaller panes retain the summary.
-The full dashboard keeps its existing scroll and resume behavior.
+Phase 1 retained the larger dashboard until Phase 3a replaced it.
 
 ### Phase 1 implementation checklist (completed)
 
@@ -272,15 +273,24 @@ after the [one-file reference](design/monitor-one-file.png) passes.
 
 ### Why start with resize
 
-At 60 × 18, [single-file routing](../src/tui.rs) switches to the old
-dashboard. [Navigation](../src/tui/navigation.rs) starts freezing on scroll
-and stops offering Enter from Watch. Meanwhile the [multi-source view](../src/tui/monitor/multi.rs)
-and [file prompts](../src/tui/session.rs) cap their drawing area at 48 × 14.
-Resizing currently changes what the keys do, and adding a file can shrink
-the interface. Fix both within the existing terminal commands. Keep collection,
-attachment, machine output and the browser unchanged.
+Before Phase 3a, [single-file routing](../src/tui.rs) switched to the old
+dashboard at 60 × 18. Scrolling began to freeze the display and Enter no
+longer opened Inspect. [Navigation](../src/tui/navigation.rs) now keeps the
+same controls across sizes. [File prompts](../src/tui/session.rs) use the
+available single-file pane. Adding a second source still switches to the
+[compact list](../src/tui/monitor/multi.rs) until Phase 3b.
 
 ### 3a. One file or stdin
+
+**Implemented and verified.** The [standard renderer](../src/tui/monitor/standard.rs)
+uses the same completed seconds and selected record as the compact view.
+During a paced run with a real file, all 24 Watch rows matched the
+[reference](../tests/fixtures/monitor/one-80x24.txt) after allowing for the
+running clock. The minute contained 7,240 records, 182/s in the last second,
+178/s in the final pair and 120.7/s on average. GNU Screen checks with a
+followed file and stdin kept the selected record through resize, Inspect,
+new input, Back and resume. The [regression checks](TESTING-DASHBOARDS.md#freshness-performance-and-evidence)
+cover both sizes. The original checklist follows.
 
 1. **Define the layout and key behavior.** Use one size decision for drawing,
    keys, help, prompts and Inspect. Below 48 columns or 14 rows keep the safe
@@ -346,6 +356,10 @@ Use this row budget at exactly 80 × 24. Row numbers start at one.
    Preserve frozen evidence through restart, removal and disconnect.
 
 ### 3c. Switch defaults and verify the transition
+
+Phase 3a switched the single-input default, added checks and removed the
+old renderer in separate commits. Complete the mixed-source checks below after 3b and
+recheck the transition back to one file.
 
 - Compare all 24 rows against each approved reference using a fixed clock.
   Check selected backgrounds, the newest mark, dock, footer, long Unicode
@@ -447,9 +461,9 @@ Use small commits with their own tests. Run focused tests after each change
 and the relevant integration checks before moving a default. Run feature
 builds sequentially because external scripts share the debug binary.
 
-**For the small monitor**, run the [cell comparisons](../src/tui/monitor/tests.rs)
+**For the terminal monitor**, run the [cell comparisons](../src/tui/monitor/tests.rs)
 and the [visible-screen checks](../scripts/terminal_monitor.py) alongside
-the full dashboard tests.
+the output and shutdown tests.
 
 ~~~sh
 cargo test --locked --lib -- monitor:: tui:: stats::tests engine::tests recent::tests
