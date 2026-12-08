@@ -28,7 +28,7 @@ export function requestFields(note) {
   } catch { return null; }
 }
 
-export function toolFacts(list, e) {
+export function toolFacts(list, e, formatTime = timestamp) {
   const v = e.verdict;
   if (e.plugin) field(list, 'Plugin', e.plugin);
   field(list, 'Host', e.host[0].toUpperCase() + e.host.slice(1));
@@ -39,8 +39,8 @@ export function toolFacts(list, e) {
   if (v.nonzero_exit !== null) field(list, 'Process', 'Exit ' + v.nonzero_exit, 'bad');
   const basis = e.duration_basis === 'source_timestamps' ? 'source timestamps' : 'source reported';
   field(list, 'Duration', e.duration_ms === null || !e.duration_basis ? 'Unknown' : integer(e.duration_ms) + ' ms · ' + basis);
-  field(list, 'First receipt', timestamp(e.first_ms) + (e.start_observed ? ' · start seen' : ' · start unseen'));
-  field(list, 'Result receipt', e.result_ms === null ? 'No result observed' : timestamp(e.result_ms));
+  field(list, 'First receipt', formatTime(e.first_ms) + (e.start_observed ? ' · start seen' : ' · start unseen'));
+  field(list, 'Result receipt', e.result_ms === null ? 'No result observed' : formatTime(e.result_ms));
   if (e.gap) field(list, 'Coverage', 'Missing observations', 'bad');
 }
 

@@ -92,6 +92,10 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
   const deploy = page.locator('.find-hit').filter({hasText:'demo-deploy'});
   await deploy.click();
   await page.locator('#find-detail').getByText('194 ms · source reported').waitFor();
+  const facts = await page.locator('#find-detail dl').innerText();
+  assert.match(facts, /Result receipt\s+\d{4}-\d\d-\d\d .* UTC/);
+  assert.doesNotMatch(facts, /Result received|tool-[a-f0-9]{32}/);
+  assert.match(await page.locator('#find-detail details').textContent(), /Local scope · tool-/);
   assert.equal(await page.locator('#find-rail').isVisible(), true);
   await page.setViewportSize({width:320, height:740});
   await page.locator('#find-back').getByText(/Results/).waitFor();

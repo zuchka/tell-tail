@@ -258,7 +258,7 @@ nav { flex-wrap: wrap }
 .find-pages button:focus-visible { outline-color: #7ee787 }
 .find-hit { border-bottom: 1px solid var(--tt-border); gap: 4px 8px; min-height: 66px; padding: 9px 16px }
 .find-hit strong { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere }
-.find-hit time { text-align: left }
+.find-hit time { text-align: left; font-weight: 400; white-space: normal }
 .find-hit .outcome { font-size: 12px; font-weight: 400; white-space: normal }
 #find-detail { padding: 18px 22px; min-width: 0; color: var(--tt-muted) }
 #find-detail h1, #find-message p { color: var(--tt-text); font-size: 20px; letter-spacing: -.5px; margin: 5px 0 }
