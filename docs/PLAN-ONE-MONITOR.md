@@ -8,7 +8,7 @@ Product direction selected December 7, 2026 · Baseline 0.6.0
 
 The first user is a developer running something locally. They have a terminal pane to spare and want to know when to look closer. A single file, a pipe and an agent are each sufficient reasons to use Tell-Tail. The product earns its space on a good day by showing that work is moving. On a bad day the same screen leads to the evidence.
 
-The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. The [documentation plan](#one-path-through-the-docs) below covers the transition.
+The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. Next proposals cover [the documentation](#one-path-through-the-docs) and [what to remove](#what-to-simplify-next).
 
 <a id="why-the-current-design-breaks-down"></a>
 
@@ -144,6 +144,50 @@ Make **terminal** and **browser** examples within each task. Use the same source
 6. **Publish in order.** Align the website headline, CLI examples, README and quickstart. A log-first demo works on the released version today. Keep new controls and screenshots in preview until the matching binary ships. Follow the [release procedure](RELEASING.md#hosted-documentation) for source pins and verify rendered pages, including the revision in `build-info.json`. After migration, Tell-Tail owns versioned instructions and Ding owns presentation and delivery.
 
 Use the [six-developer check](#layout-test) for the proposed wording as well as the layout. Start without a tour. Record the first command people copy, where they get stuck and whether they can explain why a quiet worker differs from a disconnected reader. Fix the first wrong turn before adding another page.
+
+## What to simplify next
+
+**Proposal.** A developer with one file should be able to use Tell-Tail every day without learning what a collector, workspace, adapter, exporter or investigation is. An agent user should be able to start directly with a tool call and learn the same controls.
+
+### 1. Make the shortest path obvious
+
+- Put one file, stdin, the demo and the browser example before the option list. In this checkout the first example starts around line 130 of `--help`. Keep every supported flag in full help and put its explanation with the relevant task. With no input on an interactive terminal, show a short start screen. Leave redirected input and machine output alone.
+- Make `tell-tail app.log --open` an additive shorthand for `--output web --open` when output is Auto and a path is supplied. Today the long form is required. Test conflicting formats, one-shot scans, CLI-only builds, stdin and literal filenames like `./ai`. Keep `desktop`, `ai` and `mcp` as direct shortcuts to sources.
+- Give the monitor one **Sources** control. Show the inputs already in this session, their state and how to add an allowed input. Put setup, access and persistence beside the affected source. The chat panel still requires an explicit desktop switch. A standalone session must explain when a separate collector is needed.
+
+### 2. Retire the directory of dashboards
+
+The [managed AI monitor](../web/monitor.html) can show nine links in **More**. The same tool results are also reachable via **Tool details**. Move each action to the place where someone would first want it.
+
+| Current destination | Proposed home |
+| --- | --- |
+| Sources and trace setup, desktop counts, doctor | Sources → selected reader → coverage or setup |
+| Log charts and parsing details | Inspect a file → measurements and parsing |
+| Activity timeline, tool calls and Problems | Inspect the selected interval → nearby events, with an explicit filter for failures or all sources |
+| MCP diagnostics | Inspect a server → failed start, matching ready event and other runs |
+| Reliability and export | Select a count → contributing records → save this selection |
+| Saved history and unmatched imports | Time selector → saved evidence, with the scope and retention shown |
+
+Start with log charts. Prove that a user can inspect an error, check parsing and return to that frozen error. Then migrate tool calls and MCP. Keep **More** as a temporary fallback until every destination has a tested replacement, including an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+
+Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
+
+### 3. Remove duplicated work inside the project
+
+| Current split | First small change | Delete only after proving parity |
+| --- | --- | --- |
+| Single-file [navigation](../src/tui/navigation.rs) and multi-source [viewer](../src/tui/monitor/multi.rs) | Run the same key sequences through one file, two files and back to one. Share focus, pin, Back and resume transitions. | Duplicate navigation branches in the [terminal loop](../src/tui.rs). Keep the optimized single-file read path and both layouts. |
+| [Terminal session files](../src/monitor/files.rs) and [browser registry](../src/log_sources.rs) | Share file limits, validation and follower lifecycle tests. Keep session-only ownership, permissions and registry writes explicit. | Duplicate worker startup and stop logic once pause, edit, rotation, shutdown and persistence tests agree. |
+| Browser Watch, individual readers and the panel | Reuse the existing [monitor frame](../src/monitor/frame.rs), common controls and evidence fixtures. Introduce shared rendering a piece at a time. | Replaced headers, navigation, selection code and page-specific styling. Keep the panel’s restricted bridge and the offline viewer’s local-only routes. |
+| Website, repository guides and onboarding examples | Maintain one tested example per task beside the product. Link to it from shorter introductions. | Duplicated setup prose, screenshot variants from obsolete layouts and README scraping after the last supported pin moves. Preserve release evidence. |
+
+Keep one distributable binary. Keep a plain file or pipe useful offline with bounded memory, no account, no background service and no saved history by default. Avoid a new shared database, frontend rewrite or service split. Those changes would add work to the simplest case.
+
+### 4. Stop when the job is easy
+
+Prioritize the docs and first-run help together, then **Sources** and one file investigation. Run the [layout test](#layout-test) before extending that pattern to every reader. Measure how often people leave the monitor to answer a question and whether they can return to the same evidence. Use local test sessions, with no new product telemetry.
+
+Keep a short list in each change of what disappears for users and which old implementation can now be removed. Prefer a reversible change with a visible benefit. If the only benefit is a cleaner module diagram, defer it. Preserve the latency, memory, terminal restoration and compatibility checks in the [implementation plan](PLAN-MONITOR-IMPLEMENTATION.md#verification-and-delivery).
 
 ## Migration principles
 
