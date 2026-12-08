@@ -31,7 +31,7 @@ timeouts appear around 16 seconds. Output pauses at 24 seconds and resumes at 30
 
 - [Read the monitor](MONITORING.md) or [explore the demo](DEMO.md).
 - [Add a source](WORKSPACES.md), starting with a worker.
-- [Investigate quiet logs](OPERATIONS.md#diagnosing-unexpected-results), [tool failures](DESKTOP-ACTIVITY.md#investigate-reliability) or [MCP servers](MCP.md).
+- [Investigate a change](OPERATIONS.md#investigate-a-change) in a file, tool or MCP server.
 - [Reference](COMMANDS.md) for commands and alerts. [Parsing](LOG-FORMATS.md) · [Browser](WEB-DASHBOARD.md)
 
 <a id="integrating-and-developing"></a>

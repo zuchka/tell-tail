@@ -1,15 +1,22 @@
 # Operating Tell-Tail
 
-The file/stdin log monitor keeps bounded in-memory statistics for one source. Terminal and web
-dashboards also retain the latest 20 error/fatal previews, capped at 512 UTF-8
-bytes each; other record contents are discarded after classification. Restarting
-starts a new session; it does not resume from a checkpoint or recover prior
-counters or previews. Use a log store independently when retention is required.
+## Investigate a change
 
-Start with [Understanding a live log stream](MONITORING.md) for the meanings of
-coverage, severity history, and activity ages. The [built-in demo](DEMO.md) gives
-a predictable first session without external logs. Those features require
-0.3.0 or later.
+Start with the affected source. In the [source build](COMMANDS.md#install-and-try-it),
+press Enter or select an observation in the browser. Esc or **Back** keeps
+the view frozen. Press Space or choose **Go live** to see new arrivals.
+
+| What you noticed | What to check |
+| --- | --- |
+| A worker went quiet | Check that the reader is live and the last record is getting older. A missing file, a partial line or a disconnected reader can all explain a gap. [Check input and connection states](#diagnosing-unexpected-results) |
+| An API timeout | Inspect the selected preview and nearby marks. Three error lines can describe one request. [Check the counting rules](COMMANDS.md#what-is-counted) |
+| A command failed near the timeout | Check the exit code even when the tool host completed the call. Timing alone cannot tell you which event caused the other. [Review tool evidence](DESKTOP-ACTIVITY.md#investigate-reliability) |
+| A server returned | Look for a later ready event from the same execution. A different run leaves the original failure unresolved. [Check server evidence](MCP.md) |
+
+Each monitored log keeps bounded counters and up to 20 recent error or
+fatal previews, each capped at 512 UTF-8 bytes. Restarting clears them.
+For tool and MCP evidence, [saved history](DESKTOP-ACTIVITY.md#saved-reliability-history)
+is opt-in. To preserve one investigation, [export a frozen incident](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident).
 
 ## Missing AI Activity or tool results
 
@@ -94,11 +101,13 @@ journal for runtime errors and the metric timestamp for freshness.
 
 | Symptom | Check |
 | --- | --- |
+| `tell-tail` printed examples and exited | In an interactive shell, give it a file or run `tell-tail --demo`. Use `tell-tail --help` for the full option list. Piped input is read automatically. |
+| `tell-tail app.log --open` asks for web output | On 0.6.0 use `tell-tail app.log --output web --open`. For stdin or the log demo also specify `--output web --open`. |
+| Following an existing file shows no records | Following starts at EOF. Append a complete new line, or restart with `--from start` to include existing contents. Use `--once` for a finite text/JSON scan. |
 | `--demo` is an unexpected argument | Upgrade to 0.3.0 or later. Check `command -v tell-tail` and `tell-tail --version` to detect an older installation on `PATH`. |
 | `--demo --profile pino` is rejected even though `--demo` works | An earlier development build rejected parser flags in demos. Install 0.3.0 or later and check the binary on `PATH`. See the [demo flag guide](DEMO.md#try-parser-flags-without-a-log-file). |
 | The default demo has unknowns and parser hints | Warning/error phases deliberately include numeric and conflicting-field records: coverage settles near 80%, with zero parse failures at the default size limit. Hints are session totals and persist through recovery. |
 | A selected-profile demo works but real input still has unknowns | Demo selectors generate matching JSON examples. Real-input flags only configure the parser; confirm the producer's field and numeric convention. Follow the [transition guide](DEMO.md#move-from-the-demo-to-your-logs). |
-| Following an existing file shows no records | Following starts at EOF. Append a complete new line, or restart with `--from start` to include existing contents. Use `--once` for a finite text/JSON scan. |
 | Bytes arrive but activity still says none observed | Check pending bytes: a partial line is not yet a record. Ensure the producer flushes and terminates records with newlines. A nonempty unterminated line counts at finite EOF; stopping with a signal does not complete it. Apple stream metadata is skipped. |
 | Coverage is unavailable | The rolling window contains no records, including after idle expiry. Session totals and last-record age can remain nonzero. This differs from 0% coverage, where records exist but none have recognized severity. |
 | High unknown count | Current main recognizes common JSON fields, logfmt, leading text levels/colors, and syslog priority headers. Use `--level-field` for a literal key, `--level-path` for nested JSON, or `--profile` for numeric conventions. Inspect parser hints and the [format reference](LOG-FORMATS.md). Multiline grouping and arbitrary layouts remain unsupported. Unknowns stay in ratio denominators. |
