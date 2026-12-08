@@ -1,6 +1,6 @@
 # One monitor with fewer implementations
 
-Phase 13 implemented locally · Phases 14–17 proposed · December 7, 2026
+Phases 13–14 implemented locally · Phases 15–17 proposed · December 7, 2026
 
 This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
@@ -49,8 +49,10 @@ exposed a clipped frozen indicator. The corrected reattach warning fits 48 × 14
 ## Phase 14 · Share file rules and worker ownership
 
 [Terminal Files](../src/monitor/files.rs) and the [browser Manager](../src/log_sources.rs)
-already share file identity checks and the underlying `Running` worker. Their
-policies differ. Preserve the [documented file controls](LOG-SOURCES.md).
+use the same [file rules](../src/file_policy.rs) and [worker lifecycle](../src/runtime.rs).
+Each added file has its own stop signal. Stopping a reader waits for it to finish.
+The launch command keeps ownership of its original input. The interfaces retain
+their [different file controls](LOG-SOURCES.md).
 
 | Decision | Terminal session | Browser session or managed collector |
 | --- | --- | --- |
@@ -59,30 +61,34 @@ policies differ. Preserve the [documented file controls](LOG-SOURCES.md).
 | Pause and resume | Release the worker and resume at end | Retain final totals when available and restart at the configured position |
 | Persistence | Session only | Session by default, private registry when configured |
 
-1. Add table-driven cases to both owners for missing and newly created files,
-   symlinks, hard links, aliases of the primary, invalid files, name and path
-   boundaries, and the 16th and 17th added files. Recheck aliases on resume
-   after path replacement. Record any behavior difference before changing it.
-2. Move the shared limits, name and path checks and existing `duplicate` helper
-   to a small file-policy module available without the web feature. Leave
-   permission checks, registry self-exclusion and request validation in their
-   current owners. Never reopen the launch file to create a second follower.
-3. Reproduce the [Linux ARM64 registry reopen failure](https://github.com/zuchka/tell-tail/actions/runs/48007738032/job/147278084287)
-   before changing worker lifetime. Test a second writer while locked, immediate
-   reopen after drop, and reopen with unrelated child processes running.
-   Establish which process holds the lock. Keep the exclusion assertion intact.
-4. Share worker creation, cancellation and join only where the lifecycle agrees.
-   Exercise rotation, truncation, failed start, failed save, pause, removal and
-   shutdown. A failed replacement must drop its candidate, retain the prior
-   worker and configuration, and leave no reader behind. Keep atomic writes,
-   permissions, stable IDs and locking in Manager.
+**File identity** — [Shared tests](../src/monitor/file_contract.rs) exercise
+both owners with missing files, linked directories, hard links, symlinks,
+invalid inputs, multibyte names and the 16-file limit. Paused files keep their
+slots. Resume checks the path again. On restart, the collector keeps a conflicting
+saved entry available for repair and skips starting its reader.
 
-**Exit check** — [Source API](../tests/log_sources_web.rs),
-[browser controls](../browser-tests/log-sources.test.mjs) and the terminal
-scenarios agree on common behavior. Two tabs and a read-only attachment leave
-one active follower per configured input. Removing a file leaves it intact.
-Re-run with and without web support. Delete superseded validators and worker
-setup branches in the commits that replace them.
+**Failed changes** — Manager owns the private registry, stable IDs and atomic
+writes. An edit or resume only replaces the old reader after a successful save.
+Tests force a failed write and verify the candidate closes, the original session
+survives and a rejected addition consumes no ID. Removing a source leaves its
+file intact.
+
+**Registry lock** — A Linux ARM64 experiment reproduced the
+[immediate reopen error](https://github.com/zuchka/tell-tail/actions/runs/48007738032/job/147278084287)
+when a child paused between fork and exec. After the old manager dropped,
+`/proc` showed zero lock descriptors in the parent and one in the child.
+The original CI log did not identify its lock holder. Manager now explicitly
+unlocks after joining all readers. The same experiment allowed immediate
+reopen with the child still alive and rejected a second active writer.
+The regression test duplicates the descriptor to avoid a scheduling race.
+
+**Local verification** — Rust tests ran with and without web support, including
+the [live file tests](../tests/live.rs) for rotation and truncation. The
+[source API](../tests/log_sources_web.rs) passed on macOS and Linux ARM64.
+With [two Chromium tabs](../browser-tests/monitor-sources.test.mjs) and a
+[read-only terminal](../scripts/check_attached_terminal.py) open together,
+`lsof` counted one handle to the log in the collector and zero in the terminal.
+Pause closed the handle, resume restored one and detaching left it open.
 
 ## Phase 15 · Render the same evidence consistently
 

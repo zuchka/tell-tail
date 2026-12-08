@@ -127,6 +127,10 @@ When only one remains, its strip and previews expand in place. A frozen view
 preserves its evidence if the source is paused, removed or restarted. Returning
 live keeps the same source when possible, otherwise the nearest remaining one.
 
+If a paused path now points to the launch file or another added file, pressing
+`p` shows **File already monitored** and leaves it paused. Restore the path to
+a distinct file and press `p` again. The reader starts at the end of that file.
+
 In live Watch, select an older error on an attached file. If another source
 appears, the list shows the latest evidence. Keep focus on the file and the
 earlier selection returns when the file fills the pane again. If the reader

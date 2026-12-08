@@ -64,6 +64,13 @@ stored locally with private file permissions and atomic replacement. Invalid
 registries fail explicitly and are preserved. A lock prevents two collectors from
 writing the same registry concurrently. A failed save leaves active sources unchanged.
 
+The source build checks for duplicate files on add, edit, resume and collector
+restart. A hard link or symlink to a monitored file counts as the same file.
+Paused entries keep their paths reserved. If two saved paths point to the same
+file at restart, the earlier entry keeps the path. A later enabled entry stays
+visible under **Sources** as **Needs attention**. Choose **Edit** to give it a
+distinct path, or **Remove** to forget that entry. Neither action changes the log.
+
 Standalone file, pipe and system log sessions keep additions until exit.
 Standalone `ai` or `mcp` web sessions also keep sources only for that process unless
 a registry is selected explicitly:
