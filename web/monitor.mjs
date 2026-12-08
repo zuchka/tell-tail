@@ -247,14 +247,17 @@ function detail(row) {
   text($('facts'), facts.join('\n'));
   // These counts belong to the same publication as the selected preview.
   // The independent metrics reader can already be on a later revision.
-  const file = row.key !== 'desktop' && !!row.measure.Log;
+  const managed = /^managed:[0-9]+$/.test(row.key);
+  const file = managed || (row.key !== 'desktop' && !!row.measure.Log);
   text($('context').querySelector('summary'), file ? 'Measurements and parsing' : 'Source details');
-  text($('observed'), file ? 'Frozen at ' + clock(row.observed_ms) : '');
-  text($('measurements'), row.context.join('\n') || 'No retained measurements. Check this input in Sources.');
+  text($('observed'), file && row.measure.Log ? 'Frozen at ' + clock(row.observed_ms) : '');
+  text($('measurements'), row.context.join('\n') || 'No measurements in Watch. Check this input in Sources.');
   const charts = $('charts');
   charts.hidden = !file;
-  if (file) charts.href = /^managed:[0-9]+$/.test(row.key) ? '/logs?source=' + row.key.slice(8) : '/logs';
-  else charts.removeAttribute('href');
+  if (file) {
+    charts.href = managed ? '/logs?source=' + row.key.slice(8) : '/logs';
+    text(charts, row.measure.Log ? 'Live charts and exact totals (new tab)' : 'Check for retained totals (new tab)');
+  } else charts.removeAttribute('href');
   if (!note) $('context').open = true;
   const cursor = mark ?? note?.mark;
   if (cursor != null) $('strip').children[cursor].classList.add('chosen');

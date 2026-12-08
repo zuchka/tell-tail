@@ -198,7 +198,10 @@ function edit(source = null) {
   form.hidden = false;
   dialog.querySelector('h2').textContent = source ? 'Edit log file' : 'Add log file';
   showStatus('');
-  form.querySelector('[data-edit-note]').hidden = !source;
+  const note = form.querySelector('[data-edit-note]');
+  note.hidden = !source;
+  if (source) note.textContent = source.enabled ? 'Saving changes starts a new metrics session.'
+    : 'Saving clears retained metrics. The file stays paused until you resume it.';
   form.elements.namedItem(source ? 'name' : 'path').focus();
 }
 async function saveFile() {
@@ -213,7 +216,9 @@ async function saveFile() {
   const result = await request(id ? '/' + id : '', id ? 'PUT' : 'POST', value);
   data = await request();
   back();
-  showStatus(id ? 'File updated. A new metrics session has started.'
+  const paused = id && data.sources.find(s => s.id === id)?.enabled === false;
+  showStatus(paused ? 'File updated. Monitoring is still paused.'
+    : id ? 'File updated. A new metrics session has started.'
     : data.persistent ? 'File settings saved on this computer.' : 'File added to this session.');
   if (location.pathname === '/logs') location.assign(logUrl(result.id));
 }
