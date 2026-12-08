@@ -36,7 +36,9 @@ In this [four-source example](sources.md), run A failed at 10:42:13. Run B repor
 
 ![Server startup failure 9 matched to Ready 11 in run A with run B excluded](screens/inspect-server.png "The plus sign marks recovery. The o belongs to another run.")
 
-For a record you can reopen, use **More → Reliability and export** in an [agent session](watch.md). Group by **Passive MCP server**, apply the filters and open the recovered count.
+In an [agent session](watch.md), inspect a server observation and expand **Reliability and export**. Select **Groups with evidenced recovery**. Open the group to check its failures and the Ready record to verify the match. To keep that evidence, [preview and save the incident](incidents.md).
+
+The full reader also lets you compare servers. Choose **Passive MCP server**, apply the filters and open the recovered count.
 
 ![Recovered MCP group with one failure linked to Ready record 3](screens/recovery.png "Ready record 3 belongs to the failed run. An earlier ready event from another run could not close it.")
 

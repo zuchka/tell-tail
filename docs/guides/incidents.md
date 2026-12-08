@@ -4,7 +4,15 @@ Keep the calls behind a failure rate or slow percentile. Open them again after t
 
 ## Pick the evidence
 
-Start with the [four-call search example](reliability.md) or **More → Reliability and export** in a live agent session.
+In an [agent session](watch.md), select a tool call or server event. Expand **Reliability and export** in Inspect. Pick the group and time range you want to save. Select a count to check its records.
+
+In the [failed status example](reliability.md#start-with-one-failed-call), choose **This execution**. Only one call failed. **The file contains all four calls** so the failure rate and timing samples can be checked offline. To save only the status check, switch back to **This tool**.
+
+![Incident preview on a narrow screen with four records and the fields included and omitted](screens/inspect-export.png "Select the record count to review every record in the file. Changing the selection clears this preview.")
+
+## Start from the full reader
+
+For a replay, follow the [search example](reliability.md#compare-calls-from-a-replay). On a live agent collector, **More → Activity timeline → Tools & MCP → Reliability** works even when the source is missing from Watch.
 
 1. Filter by workspace, time or server. Choose **Tool execution** to follow one run across servers, or **MCP server execution** for a single server run.
 2. Select **Investigate** on the row you want. **Highlights** links to the first failure, slowest call, observed gap and confirmed recovery when available.
@@ -14,7 +22,7 @@ Start with the [four-call search example](reliability.md) or **More → Reliabil
 
 ## Review before sharing
 
-Choose **Preview incident export**. Confirm the date range, number of records and fields. Choose **Save selected incident** only after checking the preview.
+In either view, choose **Preview incident export**. Confirm the date range, number of records and fields. Choose **Save selected incident** only after checking the preview.
 
 ![Export preview listing included evidence and omitted private fields above Save selected incident](screens/export.png "The export omits requests, commands, output and paths. Tool names, server labels, workspace aliases and branch details may still identify your project.")
 

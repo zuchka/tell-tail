@@ -1,6 +1,20 @@
 # Find slow and unreliable tools
 
-Four search calls ran. Two reported problems. One took **240 ms**. Open the underlying calls to see whether the slowest one also failed.
+## Start with one failed call
+
+Run `tell-tail ai --demo --open`. Select **Codex** in Watch, then open the failed **status** call. Expand **Reliability and export**. Inspect starts with this tool and the 60 seconds ending at the frozen snapshot.
+
+1. Choose **This execution** to include the other calls in the run.
+2. Select **1** beside **Reported failure**. Open the record to see the failed status check. Choose **Return to counts**.
+3. Select **p95**. Three calls have durations. The slowest took **265 ms**. The failed call took **194 ms**.
+
+![One reported failure among four calls in the frozen execution](screens/inspect-count.png "Only two calls have a known execution verdict. Select either side of a ratio to see which records it counts.")
+
+The strip places a tool result when it arrives. Reliability groups calls by first receipt. If the call began earlier, widen the range to **All retained**. Choose **Back** to keep the snapshot frozen or **Go live** to catch up.
+
+## Compare calls from a replay
+
+In this separate example, four search calls ran. Two reported problems. One took **240 ms**. Open the underlying calls to see whether the slowest one also failed.
 
 [Download the sample trace](reliability.ndjson){ download="reliability.ndjson" }. Run this command in the folder where you saved it. Replay reads the sample locally and leaves your client settings alone.
 
