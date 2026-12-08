@@ -78,6 +78,62 @@ test('the time selector isolates saved and unmatched records and restores a froz
   assert.equal(await panel.locator('.members').count(),0);
 });
 
+test('saved group pages and time filters hold the same commit until Refresh',async t=>{
+  const {tmp,cli,start}=await fixture(t);
+  cli('history','enable');
+  const file=join(tmp,'groups.ndjson');
+  async function add(first,n) {
+    await writeFile(file,Array.from({length:n},(_,i)=>JSON.stringify({
+      schema_version:1,source:'fixture',source_epoch:'one',execution_id:'PRIVATE_ID',
+      call_id:'c'+(first+i),tool:'tool'+(first+i),phase:'completed',duration_ms:31,
+      timestamp_ms:first+i,execution_success:true,
+    })).join('\n'));
+    cli('history','import','--file',file,'--apply');
+  }
+  await add(1,28);
+  const server=await start();
+  const {time,panel,page}=await monitorPage(t,server,'monitor?source=999');
+  await page.locator('#missing').waitFor();
+  await time.selectOption('saved');
+  const scope=panel.getByRole('link',{name:/Source and workspace/});
+  const query=async()=>new URL(await scope.getAttribute('href'),server.url).searchParams;
+  const first=await query();
+  const group=panel.getByLabel('Group saved evidence by');
+  const title=panel.locator('.archive-title');
+  const initial=await title.innerText();
+  await panel.locator('.archive-rail button').first().press('ArrowDown');
+  assert.notEqual(await title.innerText(),initial);
+  await add(29,1);
+  await panel.getByText(/New committed evidence/).waitFor();
+  await panel.getByText('Next groups').click();
+  assert.ok((await query()).has('cursor'));
+  await panel.getByText('Previous groups').click();
+  assert.equal(await title.innerText(),initial);
+  await group.selectOption('execution');
+  const count=panel.locator('[data-metric=calls]');
+  await count.getByText('28',{exact:true}).waitFor();
+  assert.equal(await panel.locator('.archive-rail').count(),0);
+  await panel.getByText('Preview incident export').click();
+  await panel.getByText('Save selected incident').waitFor();
+  await panel.getByLabel('Saved time range').selectOption('hour');
+  await panel.getByText(/No retained observations/).waitFor();
+  assert.equal(await panel.getByText('Save selected incident').count(),0);
+  const hour=await query();
+  assert.equal(hour.get('until')-hour.get('since'),3600000);
+  await panel.getByLabel('Saved time basis').selectOption('receipt');
+  const receipt=await query();
+  for (const key of ['epoch','as_of','floor']) assert.equal(receipt.get(key),first.get(key));
+  assert.equal(receipt.get('until'),hour.get('until'));
+  assert.equal(receipt.get('clock'),'receipt');
+  await panel.getByLabel('Saved time range').selectOption('all');
+  await count.getByText('28',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'Refresh'}).click();
+  await count.getByText('29',{exact:true}).waitFor();
+  assert.notEqual((await query()).get('as_of'),first.get('as_of'));
+  await panel.getByRole('button',{name:/Back/}).click();
+  await page.locator('#missing').waitFor();
+});
+
 test('saved and unmatched groups preview exactly their own retained incident',async t=>{
   const {cli,start}=await fixture(t);
   cli('history','enable');
@@ -157,6 +213,13 @@ test('saved MCP recovery opens the same ready witness after restart and expires 
   capture();
   await utimes(join(claude,'mcp-server-docs.log'),1700000003,1700000003);
   capture();server=await start();
+  await page.goto(server.url);
+  await page.getByLabel('Time window').selectOption('saved');
+  await page.getByLabel('Group saved evidence by').selectOption('mcp');
+  await page.locator('#history-results [data-metric=recovered]').click();
+  await page.getByRole('button',{name:/^Ready record/}).click();
+  await page.getByText('2026-11-19T12:00:03.000Z',{exact:true}).waitFor();
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
   await page.goto(server.url+'activity/reliability');
   await page.locator('[name=dataset]').selectOption('saved');await page.locator('[name=range]').selectOption('all');
   await page.locator('[name=by]').selectOption('mcp');await page.getByRole('button',{name:'Apply filters'}).click();

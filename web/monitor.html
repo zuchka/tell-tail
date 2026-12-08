@@ -107,6 +107,23 @@
     </div>
     <p id="history-scope"></p>
     <p id="history-status" role="status"></p>
+    <div class="nearby-filters" id="history-filters" hidden>
+      <select id="history-group" aria-label="Group saved evidence by">
+        <option value="tool">Tools</option>
+        <option value="transport">Tool transports</option>
+        <option value="execution">Tool executions</option>
+        <option value="mcp">MCP servers</option>
+        <option value="mcp_execution">MCP server runs</option>
+      </select>
+      <select id="history-range" aria-label="Saved time range">
+        <option value="all">All retained</option>
+        <option value="hour">Last hour</option>
+      </select>
+      <select id="history-clock" aria-label="Saved time basis">
+        <option value="source">Source time</option>
+        <option value="receipt">First receipt</option>
+      </select>
+    </div>
     <div id="history-results" class="review"></div>
   </main>
   <nav aria-label="Monitor options">

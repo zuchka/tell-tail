@@ -1,13 +1,29 @@
 import {el} from './activity-format.mjs';
 import {watchHistory} from './history-status.mjs';
 import {readerLink, reviewGroup} from './monitor-reliability.mjs';
-import {coverageText, savedGroups} from './reliability-render.mjs';
+import {coverageText, savedGroups, stamp} from './reliability-render.mjs';
 
 export function readHistory(dataset, lifetime) {
   const status = document.getElementById('history-status');
   const target = document.getElementById('history-results');
+  const filters = document.getElementById('history-filters');
+  const [by,range,clock] = filters.children;
+  for (const option of by.options) option.hidden = dataset === 'unmatched' && option.value.startsWith('mcp');
   const previous = [];
-  let pending;
+  const end = Date.now() + 1;
+  let pending, snapshot;
+
+  function filter() {
+    previous.length = 0;
+    const q = new URLSearchParams({dataset,by:by.value,clock:clock.value});
+    if (snapshot) for (const key of ['epoch','as_of','floor']) q.set(key,snapshot.get(key));
+    if (range.value === 'all') q.set('range','all');
+    else {
+      q.set('since', end - 3_600_000);
+      q.set('until', end);
+    }
+    load('/api/activity/reliability?'+q);
+  }
 
   async function load(href) {
     pending?.abort();
@@ -16,6 +32,7 @@ export function readHistory(dataset, lifetime) {
     function expired() {
       if (signal.aborted) return;
       pending.abort();
+      filters.hidden = true;
       target.replaceChildren();
       status.textContent = 'This snapshot expired. Refresh to read the remaining history.';
     }
@@ -34,13 +51,17 @@ export function readHistory(dataset, lifetime) {
       if (signal.aborted) return;
       const pin = new URL(data.href, location.origin).searchParams;
       if (pin.get('dataset') !== dataset || !pin.has('floor')
-        || pin.get('epoch') !== data.epoch || pin.get('as_of') !== data.as_of) throw Error();
+        || pin.get('epoch') !== data.epoch || pin.get('as_of') !== data.as_of
+        || snapshot && ['epoch','as_of','floor'].some(k => pin.get(k) !== snapshot.get(k))) throw Error();
+      snapshot = pin;
+      filters.hidden = false;
       watchHistory(pin,signal,message => {status.textContent = message;},expired);
-      const meta = el('p','context','All retained · Source time · Snapshot ' + data.as_of + ' · ');
-      meta.append(readerLink('Filters and bookmark (new tab)',data.href));
+      const bounds = pin.has('until') ? stamp(+pin.get('since'))+' to '+stamp(+pin.get('until'))+' (exclusive) · ' : '';
+      const meta = el('p','context',bounds+'Snapshot ' + data.as_of + ' · ');
+      meta.append(readerLink('Source and workspace filters (new tab)',data.href));
       target.append(meta);
       if (!data.rows.length) {
-        target.append(el('p','','No retained tool groups in this selection.'),el('p','context',coverageText(data.coverage)));
+        target.append(el('p','','No retained observations match this selection.'),el('p','context',coverageText(data.coverage)));
         return;
       }
       if (previous.length || data.next_href) {
@@ -66,5 +87,6 @@ export function readHistory(dataset, lifetime) {
       status.textContent = 'History unavailable. Refresh to retry.';
     }
   }
-  load('/api/activity/reliability?dataset='+dataset+'&range=all');
+  filters.addEventListener('change',filter,{signal:lifetime});
+  filter();
 }

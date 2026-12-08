@@ -361,9 +361,13 @@ async function openHistory() {
   const dataset = $('time-window').value;
   if (dataset === 'minute') return returnToMinute(false);
   const y = archive?.y ?? scrollY;
+  if (archive?.dataset !== dataset) {
+    for (const select of $('history-filters').children) select.selectedIndex = 0;
+  }
+  $('history-filters').hidden = true;
   archive?.controller.abort();
   const controller = new AbortController();
-  archive = {controller, y};
+  archive = {controller, y, dataset};
   frozen = true;
   document.body.classList.add('past');
   $('history-panel').hidden = false;
