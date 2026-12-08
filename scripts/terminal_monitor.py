@@ -83,22 +83,24 @@ def exercise(child, screen, master, slave, path, action, drain, check_alert):
     expect('Add file', key=b'a')
     assert screen.display[-1].startswith('Add file')
     expect('Space Freeze', key=b'\x1b')
-    wide = expect('FROZEN', 'ERROR #2', 'Recent evidence', 'Esc Back', key=b'\r')
+    # A PTY read can split the footer after "Esc Back". Wait for the right
+    # edge before saving a screen that subsequent redraws must match exactly.
+    wide = expect('FROZEN', 'ERROR #2', 'Recent evidence', 'Esc Back', 'Space Live', key=b'\r')
     assert screen.display[5].strip() == '^'
     expect('Window ', 'MiB/s', key=b'\x1b[6~')
-    assert expect('Recent evidence', 'ERROR #2', key=b'\x1b[H') == wide
+    expect(wide, key=b'\x1b[H')
     expect('Close help', key=b'?')
     resize(48, 14)
     expect('Close help', 'UTC receipt')
-    pinned = expect('FROZEN', 'ERROR #2', 'ERROR second', 'Esc Back', key=b'\x1b')
+    pinned = expect('FROZEN', 'ERROR #2', 'ERROR second', 'Esc Back', 'Space Live', key=b'\x1b')
     write(b'ERROR fourth\n')
     check_alert(4, 75)
     drain(.3)
-    assert '\n'.join(screen.display) == pinned
+    assert '\n'.join(screen.display) == pinned, (pinned, screen.display)
     resize(80, 24)
-    assert expect('FROZEN', 'Recent evidence', 'ERROR #2') == wide
+    expect(wide)
     resize(48, 14)
-    assert expect('FROZEN', 'ERROR #2', 'Pending 0 B') == pinned
+    expect(pinned)
     expect('FATAL #3', key=b'\x1b[C')
     expect('ERROR #2', key=b'\x1b[D')
     expect('Close help', key=b'?')
@@ -106,7 +108,7 @@ def exercise(child, screen, master, slave, path, action, drain, check_alert):
     resize(47, 13)
     expect('Resize to 48')
     resize(48, 14)
-    assert expect('ERROR #2', 'Space Live') == pinned
+    expect(pinned)
     frozen = expect('FROZEN', 'Enter Inspect', key=b'\x1b')
     assert 'fourth' not in frozen and screen.display[10].startswith('›')
     expect('LIVE', 'ERROR fourth', 'ERROR second', key=b' ')
