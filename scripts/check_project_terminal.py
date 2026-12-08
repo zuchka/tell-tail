@@ -75,7 +75,7 @@ def desktop(home):
         t.expect("[ ] Monitor tool calls and timing", "[ ] Inspect commands and nested calls",
                  "[ ] Remember activity for 7 days", "Off")
         # Inspection also needs tool results. Neither is applied until confirmed.
-        t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[x] Codex tools",
+        t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[x] Show Codex tools",
                  "Enter reviews", key=b"\x1b[A\x1b[A ")
         t.expect("Review changes with Enter", key=b"w")
         t.expect("Review changes", "login service", "Restart Codex", "may be private",
@@ -129,6 +129,23 @@ def history(home):
         t.quit()
 
 
+def unmanaged(home):
+    # An existing third-party exporter must stay private and untouched.
+    config = home / ".codex/config.toml"
+    config.parent.mkdir()
+    original = "[otel]\nexporter = 'private-fixture'\n"
+    config.write_text(original)
+    (home / "app.log").touch()
+    with Pane(home, ".") as t:
+        t.expect("[-] Monitor tool calls", "[-] Inspect commands", "[x] app.log")
+        t.expect("left unchanged", key=b"\x1b[H ")
+        t.expect("LIVE", "app.log", key=b"\r")
+        assert b"private-fixture" not in t.raw
+        t.quit()
+    assert config.read_text() == original
+    assert not (home / "Library/LaunchAgents").exists()
+
+
 def managed(home):
     from check_attached_terminal import collector, result, manage, event
     root = home / "project"
@@ -150,20 +167,22 @@ def managed(home):
         plist.touch()
         manage(port, "", {"name": "unselected", "path": str(home / "api.log")})
         with Pane(home, "project") as t:
-            t.expect("[ ] Codex tools", "all chats", "1 selected", "[x] Monitor tool calls",
+            t.expect("[ ] Show Codex tools", "all chats", "1 selected", "[x] Monitor tool calls",
                      "[x] Inspect commands", "[ ] Remember activity")
             t.expect("[ ] Inspect commands", "[ ] Monitor tool calls", key=b"\x1b[H ")
             t.expect("Stop the service", "Restart Codex", key=b"\r")
             t.quit()
         with Pane(home, "project") as t:
-            t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[ ] Codex tools")
-            t.expect("2 selected", key=b" ")
+            t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[ ] Show Codex tools",
+                     "Capture stays on")
+            t.expect("0 selected", "[x] Monitor tool calls", "[x] Inspect commands", key=b"c")
+            t.expect("2 selected", key=b" \x1b[B ")
             t.expect("LIVE", "local.log", "Codex", key=b"\r", absent=["unselected"])
             result(home, trace, 1, 1)
             event(home, 21, "other", "ready")
             append(log, "ERROR mixed-example")
             t.expect("1 failed", "mixed-example", absent=["unselected", "docs MCP"])
-            t.expect("Project sources", "[x] Codex tools", "[x] Inspect commands", key=b"s")
+            t.expect("Project sources", "[x] Show Codex tools", "[x] Inspect commands", key=b"s")
             t.expect("LIVE", "1 failed", "mixed-example", key=b"\x1b")
             t.expect("FROZEN", "Host", key=b"\x1b[B\r")
             t.quit()
@@ -172,7 +191,7 @@ def managed(home):
         claude.parent.mkdir(parents=True)
         claude.touch()
         with Pane(home, "project", "--choose") as t:
-            t.expect("[x] Codex tools", "[ ] Claude Desktop MCP")
+            t.expect("[x] Show Codex tools", "[ ] Claude Desktop MCP")
             t.expect("3 selected", key=b"\x1b[B ")
             t.expect("LIVE", "Claude MCP", "Codex", "local.log", "No events", key=b"\r")
             stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -195,7 +214,7 @@ def managed(home):
 
 
 if __name__ == "__main__":
-    for check in [project, empty] + ([desktop, history, managed] if sys.platform == "darwin" else []):
+    for check in [project, empty] + ([desktop, history, unmanaged, managed] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")

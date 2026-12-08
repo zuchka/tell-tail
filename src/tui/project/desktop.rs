@@ -107,8 +107,8 @@ pub(super) fn receiver() -> Option<(u16, bool)> {
 pub(super) fn offline(at: i64) -> Row {
     let mut row = Row::empty("tools:codex".into(), "Codex".into(), "Offline", at);
     row.context = vec![
-        "Check tell-tail tracing status".into(),
-        "Run tell-tail . again after reconnecting".into(),
+        "Local collector unavailable".into(),
+        "s Settings, then Enter to reconnect".into(),
     ];
     row
 }
@@ -142,7 +142,7 @@ pub(super) fn managed(
             }
             if !f.rows.iter().any(|r| r.key == "tools:codex") {
                 let (status, hint) = if f.connection.is_some() {
-                    ("Offline", "Check tell-tail tracing status")
+                    ("Offline", "s Settings, then Enter to reconnect")
                 } else if setup {
                     ("No results", "Restart Codex once after first setup")
                 } else {

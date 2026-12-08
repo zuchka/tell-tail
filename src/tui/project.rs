@@ -172,19 +172,19 @@ impl Picker {
             lines.extend(self.options.rows(width, self.cursor));
         }
         let count = format!(
-            "{} selected · {} found{}",
+            "This project · {} selected · {} found{}",
             self.selected.len(),
             self.rows.len(),
-            if self.partial { " · partial scan" } else { "" }
+            if self.partial { " · partial" } else { "" }
         );
-        lines.push(Line::styled(format!("This project · {count}"), theme::INFO));
+        lines.push(Line::styled(count, theme::INFO));
         for (i, source) in self.rows.iter().enumerate().skip(start).take(capacity) {
             let focus = self.cursor == option_count() + i;
             let checked = self.selected.contains(source);
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
-                Source::CodexTools => "Codex tools · all chats".into(),
+                Source::CodexTools => "Show Codex tools here · all chats".into(),
             };
             let line = Line::from(vec![
                 Span::styled(if focus { "› " } else { "  " }, theme::BRAND),
@@ -221,7 +221,12 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    if option_count() > 0 {
+                    if self.cursor == option_count()
+                        && self.rows.first() == Some(&Source::CodexTools)
+                        && !self.options.pending(self.show_tools())
+                    {
+                        "Show or hide calls here. Capture stays on."
+                    } else if option_count() > 0 {
                         self.options.hint(self.cursor, self.show_tools())
                     } else {
                         "Use Space to choose files for this project"
@@ -231,7 +236,11 @@ impl Picker {
             });
             lines.push(Line::from("↑↓ Move   Space Toggle   a Add file   c Clear"));
             lines.push(Line::styled(
-                "Enter Save & watch   w Watch once   q Quit",
+                if self.options.pending(self.show_tools()) {
+                    "Enter Review changes   Esc Cancel   q Quit"
+                } else {
+                    "Enter Save & watch   w Watch once   q Quit"
+                },
                 theme::BRAND,
             ));
         }
