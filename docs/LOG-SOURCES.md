@@ -1,10 +1,23 @@
 # Application log sources in Tell-Tail
 
-[Add a worker](WORKSPACES.md#add-a-worker) to a file, pipe or running
-collector. The terminal keeps additional files for this run. The browser
-shows whether the collector will save the selected paths across restarts.
+Run [`tell-tail .`](WORKSPACES.md#watch-a-project) to remember a list of
+files per project. Or [add a worker](WORKSPACES.md#add-a-worker) to a file,
+pipe or running collector.
+
+| Where you choose files | How long the choice lasts |
+| --- | --- |
+| Project picker, including **s** in live project Watch | **Enter** saves the list privately for this directory. **w** uses it once. |
+| **a** directly in live terminal Watch or `--add-source` | This session. The saved project list stays the same. |
+| Browser **Sources** | The browser says whether the collector saves its own file registry. |
+
+A project opens its own file readers. Selecting Codex tools only adds the
+chosen agent activity from the managed collector. Files registered in that
+collector's browser stay out of the terminal project unless you select them
+there too.
 
 ## Add and inspect a file
+
+The following steps apply to the browser.
 
 1. In 0.7.0, choose **Sources** in Watch. On a 0.6.0
    installation, use **Logs → Manage sources** or **AI Activity → Sources → Application logs**.
