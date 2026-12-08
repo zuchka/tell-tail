@@ -14,7 +14,7 @@ function query(frame, row, note, mark, by, range) {
     q.set('since', Math.max(0, end - (range === 'mark' ? 2000 : 60000)));
     q.set('until', end);
   }
-  return '/api/activity/reliability?' + q;
+  return q;
 }
 
 function choice(label, options) {
@@ -172,18 +172,23 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
   });
   function load() {
     body.textContent = 'Reading frozen counts…';
-    reader.read(query(frame,row,note,mark,by.value,range.value), (data,current) => {
+    const q = query(frame,row,note,mark,by.value,range.value);
+    reader.read('/api/activity/reliability?' + q, (data,current) => {
       if (data.epoch !== row.revision || data.as_of !== row.generation) throw Error();
+      const call = note.investigation;
+      const late = call?.kind === 'tool' && q.has('since') && call.first_ms < Number(q.get('since'))
+        && call.result_ms >= Number(q.get('since')) && call.result_ms < Number(q.get('until'));
+      const timing = late ? 'The result arrived in this interval. Its first receipt was earlier, so these counts exclude this call. ' : '';
       const [group] = data.rows;
       if (!group) {
-        body.textContent = 'No matching first receipt in this range. Choose a wider range or go live to check the source.';
+        body.textContent = (timing || 'No matching first receipt in this range. ') + 'Choose a wider range or go live to check the source.';
         return;
       }
       const d = group.dimensions;
       const client = frame.demo ? 'Demo' : clientNames[d.client] || d.client;
       const title = [d.provider,d.tool,d.server,d.scope && 'Run containing #' + note.id,client].filter(Boolean).join(' · ');
       body.replaceChildren(el('strong','',title),
-        el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'));
+        el('p','context',timing + 'First receipt · snapshot ' + data.as_of + '. Select a count for records.'));
       reviewGroup(body,data,group,current,expired).id = 'members';
     });
   }

@@ -179,6 +179,50 @@ mod tests {
     use crate::tool_trace::model::Status;
 
     #[test]
+    fn a_result_can_land_in_watch_and_find_after_its_first_receipt_left_the_minute() {
+        use crate::activity::store::query::{Filter as Search, WatchClock};
+        use crate::monitor::{fixture, frame::Measure};
+
+        let mut batch = fixture::batch();
+        batch.items.truncate(1);
+        let call = &mut batch.items[0];
+        call.received_ms = 9_999;
+        call.terminal_received_ms = Some(10_000);
+        call.occurred_ms = Some(10_001);
+        let minute = Search {
+            watch: Some(WatchClock {
+                at_ms: 70_000,
+                demo: false,
+            }),
+            since_ms: Some(10_000),
+            until_ms: Some(70_000),
+            ..Default::default()
+        };
+        assert!(minute.matches(call));
+        assert_eq!(call.watch_receipt(70_000), 10_000);
+        let frame = batch.project(70_000);
+        assert_eq!(frame.rows[0].notes[0].mark, Some(0));
+        assert!(matches!(
+            frame.rows[0].measure,
+            Measure::Calls {
+                calls: 0,
+                results: 1,
+                ..
+            }
+        ));
+
+        let mut params = Params::from([
+            ("since".into(), "10000".into()),
+            ("until".into(), "70000".into()),
+        ]);
+        let source = Filter::parse(&params, true).unwrap();
+        assert_eq!(cohorts(&source, &batch.items).len(), 1);
+        params.insert("clock".into(), "receipt".into());
+        let receipt = Filter::parse(&params, true).unwrap();
+        assert!(cohorts(&receipt, &batch.items).is_empty());
+    }
+
+    #[test]
     fn dimensions_are_exact_and_source_time_never_falls_back_to_receipt() {
         let rows: Vec<_> = [
             (Some("A"), Some("p"), "search", Some(10)),

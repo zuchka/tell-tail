@@ -315,6 +315,35 @@ test('an expired download clears the preview and never substitutes the current c
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
 
+test('a late result explains the missing call without silently widening the interval', async t => {
+  const page = await launch(t);
+  await page.route('**/api/monitor/browser', async route => {
+    const frame = await (await route.fetch()).json();
+    const note = frame.rows.find(row => row.measure.Calls).notes.find(n => n.title === 'status');
+    note.investigation.first_ms = frame.at_ms - 90000;
+    await route.fulfill({json:frame});
+  });
+  const queries = [];
+  await page.route('**/api/activity/reliability?*', async route => {
+    const q = new URL(route.request().url()).searchParams;
+    queries.push(q);
+    const data = await (await route.fetch()).json();
+    if (q.has('since')) data.rows = [];
+    await route.fulfill({json:data});
+  });
+  await page.reload();
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  await page.locator('#reliability > summary').click();
+  await page.locator('#review').getByText(/first receipt was earlier/).waitFor();
+  assert.equal(queries.length,1);
+  assert.equal(queries[0].get('clock'),'receipt');
+  await page.getByLabel('Reliability range').selectOption('all');
+  await page.locator('[data-metric=calls]').waitFor();
+  assert.doesNotMatch(await page.locator('#review').innerText(),/first receipt was earlier/);
+  assert.equal(queries[1].get('range'),'all');
+  for (const k of ['epoch','as_of','anchor']) assert.equal(queries[0].get(k),queries[1].get(k));
+});
+
 test('a strip investigation uses exact receipt bounds and drops late evidence when the range changes', async t => {
   const page = await launch(t);
   await page.locator('#strip .failure').first().click();
