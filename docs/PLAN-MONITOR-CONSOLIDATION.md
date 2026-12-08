@@ -1,6 +1,6 @@
 # One monitor with fewer implementations
 
-Phases 13–14 implemented locally · Phases 15–17 proposed · December 7, 2026
+Phases 13–15 implemented locally · Phases 16–17 proposed · December 7, 2026
 
 This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
@@ -92,36 +92,69 @@ Pause closed the handle, resume restored one and detaching left it open.
 
 ## Phase 15 · Render the same evidence consistently
 
-Start with the existing [time strip](../web/time-strip.mjs),
-[tool facts](../web/monitor-inspect.mjs), [reliability details](../web/reliability-render.mjs)
-and [history status](../web/history-status.mjs). Extend one at a time. Keep
-each reader responsible for fetching data and deciding what may be disclosed.
+Inspect, Find and the timeline now use the same [tool fields](../web/tool-facts.mjs).
+A successful host execution can still report a process exit of 1. Missing
+verdicts stay unknown. The [source labels and references](../web/activity-format.mjs)
+identify the same record in Find and the timeline. The formatter ignores
+command and chat data and sends no requests. Local inspection still
+controls those reads.
 
-1. Compare the same failed call, unknown verdict, successful host with exit 1,
-   delayed result, normal close and verified recovery across Inspect,
-   [Find](../web/monitor-find.mjs) and [timeline detail](../web/activity-detail.mjs).
-   Extract only the repeated evidence fields and labels. Keep command disclosure
-   and turn lookup behind the existing explicit controls.
-2. Share formatting and links for counts, missing denominators and percentile
-   witnesses between [inline counts](../web/monitor-reliability.mjs) and the
-   [full reader](../web/reliability.mjs). Test exact large counters, zero,
-   unavailable values and links to both sides of a ratio. Keep the compact
-   list and comparison table suited to their respective widths.
-3. Test a delayed response after Back, a superseded filter request, tab hide
-   and restore, expired history and a restarted collector. Share request
-   cancellation and stale-response checks where identical. Keep live polling,
-   timeline streams and saved-history metadata refresh separate. Opening a
-   disclosure must never silently widen the query or start another live feed.
-4. Remove each superseded formatter, listener and orphaned style once its
-   callers have migrated. Leave the chat bridge and offline server independent.
-   Reuse pure display functions there only when their existing inputs suffice.
+| Investigation | What the user can verify |
+| --- | --- |
+| A result arrived after the start left the interval | Watch and Find place the result by receipt. [Inspect](../web/monitor-reliability.mjs) explains why first-receipt counts exclude it. Only an explicit range change includes earlier calls. The full comparison also offers source time. |
+| A server failed and then reported Ready | [Problems](../src/activity/store/query.rs) uses the [same recovery rule](../src/activity/reliability/mcp.rs) as Watch and Find. The first matching Ready must follow the last failure in the same run. A tie, another run or a normal close cannot prove recovery. Filtering out a later failure cannot manufacture a recovery. |
+| A ratio or percentile needs checking | [Shared links](../web/reliability-render.mjs) lead to the contributing records in both the compact list and comparison table. Unknown denominators and unavailable timings stay distinct from zero. |
+| A timeline row has related evidence | Linked and nearby records keep the filters and snapshot that produced the row. Nearby intersects the selected interval with five seconds on either side of the source timestamp. |
 
-**Exit check** — At desktop width and 360 px, check one and four sources,
-keyboard focus, Results → detail → Previous → Back, and explicit Go live during
-new intake. Compare identity, counts, provenance and requests as well as pixels.
-Watch uses result receipt time, Find uses the receipt clock, and reliability
-can group by first receipt or source time. Explain differences and test a call
-that crosses the selected interval. Keep saved and unmatched evidence separate.
+The [shared reader](../web/frozen-read.mjs) cancels superseded requests and
+checks again after decoding the response. Back discards unfinished work.
+Revealing a tab retries only an unfinished read at its original URL. The
+[comparison page](../web/reliability.mjs) owns its stream. Restoring it during
+a slow response used to append the result twice. [Saved history](../web/monitor-history.mjs)
+checks retention independently and keeps unmatched imports separate. The
+offline server and restricted chat bridge keep their own access boundaries.
+
+**Local verification** — [Browser checks](TESTING-DASHBOARDS.md#automated-checks)
+cover keyboard focus, Results → detail → Previous → Back during intake,
+explicit Go live, expiry and a restarted collector reusing IDs. The
+[late-result test](../src/web/activity/reliability/cohort.rs) follows one call
+across the exact start of the minute. All 135 headless checks, both native
+tab tests and the separate [chat isolation test](../browser-tests/panel/activity.test.mjs)
+passed. Library tests and Clippy passed in the default, no-default and
+snapshot-notifications builds. The opt-in macOS launchd test stayed skipped.
+
+Watch and Inspect matched Phase 14 pixel for pixel with one
+and four sources at 360 and 1280 px. All nine standard Watch captures matched
+the checked-in images. The [connection](guides/screens/search.png) and
+[command](guides/screens/command.png) examples show the updated details.
+
+**Local comparison** — Three runs per debug build on the same Mac, with two
+1280 px Chromium tabs following one temporary file. The table reports medians.
+After the first error appeared in both tabs, 10,001 more errors evicted it.
+
+| Measurement | Phase 14 | Phase 15 |
+| --- | ---: | ---: |
+| Collector handles to the file | 1 | 1 |
+| Reads per tab in three idle seconds | 7 | 7 |
+| Collector CPU while idle | 1.66% | 1.66% |
+| First error visible in both tabs | 289 ms | 292 ms |
+| Last error visible after the burst | 790 ms | 791 ms |
+| Collector RSS after eviction | 13,488 KiB | 13,392 KiB |
+| Shutdown | 258 ms | 254 ms |
+
+Two [activity benchmark](../scripts/activity_benchmark.py) runs per build
+used 6,000 observations and a 10,000-record burst. All four retained 2,257
+items including the quiet MCP event, with zero retries. Phase 15 had higher
+sampled peak RSS in both pairs (38,032–39,920 vs 34,480–36,592 KiB) and
+higher p95 latency from POST to a matching query (118–123 vs 113–117 ms).
+Host load varied during the runs. This benchmark queries items and never
+opens Problems.
+
+In a separate check of 400 failed runs with matching Ready events, 24
+alternating requests per build each counted 400 groups. Every displayed
+group pointed to the expected recovery time. Median Problems response time
+was 69.5 ms before and 62.6 ms after. Repeat on an idle machine with release
+builds before drawing conclusions about performance.
 
 ## Phase 16 · Prove each remaining workflow
 
