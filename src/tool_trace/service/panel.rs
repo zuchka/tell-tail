@@ -180,7 +180,19 @@ impl ServerHandler for Panel {
                 None,
             ));
         }
-        let panel = ResourceContents::text(include_str!("../../../web/tool-panel.html"), PANEL_URI)
+        // Embed the same local assets without granting the panel any network access.
+        let html = include_str!("../../../web/tool-panel.html")
+            .replace(
+                "/* workspace */",
+                include_str!("../../../web/workspace.css"),
+            )
+            .replace("/* monitor */", include_str!("../../../web/monitor.css"))
+            .replace("<!-- mark -->", include_str!("../../../web/logo.svg"))
+            .replace(
+                "/* time strip */",
+                include_str!("../../../web/time-strip.mjs"),
+            );
+        let panel = ResourceContents::text(html, PANEL_URI)
             .with_mime_type(MIME)
             .with_meta(MetaObject(
                 [(

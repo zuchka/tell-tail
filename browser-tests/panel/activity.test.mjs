@@ -74,8 +74,8 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const feed = (args, meta) => request('tools/call', {name:'tell_tail_recent_calls',arguments:args,_meta:meta});
-    const row = tool => ({tool,status:'completed',received_ms:1700000000000,completed_ms:null,
-      duration_ms:47,execution_success:true,historical:false,inspection:{chat:'PRIVATE'}});
+    const row = tool => ({tool,status:'completed',received_ms:Date.now()-2500,completed_ms:null,
+      duration_ms:47,execution_success:tool==='alpha'?false:null,historical:false,inspection:{chat:'PRIVATE'}});
     for (const [index,useResource] of [true,false].entries()) {
       calls = [];
       const current = index === 0 ? chatA : chatB;
@@ -93,7 +93,7 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
         }
         return result;
       });
-      await page.setContent('<iframe title="Tell-Tail" sandbox="allow-scripts"></iframe>');
+      await page.setContent('<iframe width="360" height="540" title="Tell-Tail" sandbox="allow-scripts"></iframe>');
       await page.evaluate(({html,useResource}) => {
         const frame = document.querySelector('iframe');
         window.addEventListener('message', async event => {
@@ -113,6 +113,11 @@ test('panel isolates each chat, switches to desktop and rejects stale scope resu
       calls = [{chat:chatA, row:row('alpha')}, {chat:chatB, row:row('beta')}];
       await frame.getByRole('row').filter({hasText:ownTool}).waitFor();
       assert.equal(await frame.getByRole('row').filter({hasText:otherTool}).count(), 0);
+      assert.equal(await frame.locator('#strip .mark').count(), 30);
+      assert.equal(await frame.locator('#record-rate').innerText(), '1');
+      assert.equal(await frame.locator('#strip .failure').count(), index === 0 ? 1 : 0);
+      assert.equal(await frame.locator('tbody td:nth-child(2)').innerText(), index === 0 ? 'Execution failed' : 'Host completed');
+      assert.equal(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await toggle.check();
       await frame.getByRole('row').filter({hasText:otherTool}).waitFor();
       assert.equal(await frame.locator('tbody tr').count(), 2);

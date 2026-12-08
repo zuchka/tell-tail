@@ -3,31 +3,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tell-Tail · Tool activity</title>
+<style>/* workspace */</style>
+<style>/* monitor */</style>
 <style>
-:root { color-scheme:light dark; font:14px/1.45 system-ui,sans-serif; color:CanvasText; background:Canvas }
-* { box-sizing:border-box }
-body { margin:0 auto; max-width:56rem; padding:18px }
-header { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-h1 { font-size:19px; letter-spacing:-.03em; margin:0; flex:auto }
-#status { display:flex; align-items:center; gap:6px; font-size:12px }
-#status::before { content:""; width:7px; height:7px; border-radius:50%; background:GrayText }
-#status[data-state="receiving"]::before { background:light-dark(#127450,#70d8ab) }
-.scope { display:inline-flex; align-items:center; gap:6px; margin-top:12px; cursor:pointer }
-.scope input { accent-color:light-dark(#127450,#70d8ab) }
-#message { color:GrayText; margin:5px 0 16px }
-table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums }
-th,td { padding:9px 2px; border-bottom:1px solid color-mix(in srgb, CanvasText 15%, transparent); text-align:left; vertical-align:top }
-th { font-weight:500; color:GrayText }
-td:first-child { width:56%; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,monospace }
-time { display:block; color:GrayText; font:11px/1.5 system-ui,sans-serif }
-th:last-child, td:last-child { text-align:right; white-space:nowrap }
-td[data-failed="true"] { color:light-dark(#983b20,#ffaf92) }
+body { max-width: 56rem; margin: auto }
+.top { flex-wrap: wrap; gap: 8px }
+.brand svg { width: 28px; height: 28px; padding: 4px; background: var(--graphite); border-radius: 6px }
+#status { margin-left: auto; color: var(--info) }
+#message, .scope { font-size: 13px; color: var(--tt-muted) }
+.scope { display: flex; align-items: center; gap: 6px; padding: 12px; cursor: pointer; border-top: 1px solid var(--tt-border) }
+.scope input { accent-color: var(--good) }
+#message { padding: 10px 12px }
+#focus { padding: 12px }
+#strip { height: 46px }
+#summary { margin-bottom: 12px }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px; font-size: 12px }
+th, td { padding: 8px 2px; border-bottom: 1px solid var(--tt-border); text-align: left; vertical-align: top; overflow-wrap: anywhere }
+th, time { font-weight: 500; color: var(--tt-muted) }
+time { display: block; font-size: 11px }
+th:first-child { width: 44% }
+td:first-child { font-family: var(--mono) }
+th:last-child, td:last-child { width: 24%; text-align: right }
 </style>
-<header><h1>Tool activity</h1><span id="status" role="status">Connecting</span></header>
-<label class="scope"><input id="desktop" type="checkbox" role="switch" autocomplete="off">All desktop activity</label>
+<header class="top">
+  <div class="brand"><!-- mark -->tell-tail</div>
+  <span id="status" role="status">Connecting</span>
+</header>
 <p id="message">Recent tool results from this chat.</p>
-<table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
+<main id="focus" hidden>
+  <div class="identity"><h1>Tool calls</h1><span id="age"></span></div>
+  <div class="measure">
+    <div><span id="record-rate"></span> <span id="unit">calls / 60s</span></div>
+    <span id="finding"></span>
+  </div>
+  <div class="plot">
+    <div id="strip" class="strip" aria-label="Retained calls by first receipt"></div>
+    <div class="axis"><span>−60s</span><span>2s each</span><span id="edge">Now</span></div>
+  </div>
+  <p id="summary">First receipt · Up to 30 calls. Gaps may reflect missing evidence.</p>
+  <table hidden><thead><tr><th scope="col">Tool</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody></tbody></table>
+</main>
+<label class="scope"><input id="desktop" type="checkbox" role="switch" autocomplete="off">All desktop activity</label>
 <script type="module">
+/* time strip */
+const $ = id => document.getElementById(id);
 const status = document.querySelector('#status');
 const message = document.querySelector('#message');
 const table = document.querySelector('table');
@@ -45,6 +64,28 @@ const states = {
   upgrade_required: ['Upgrade needed', 'Ask Tell-Tail to upgrade the local collector for chat filtering.'],
   unavailable: ['Unavailable', 'The collector could not return recent calls. Retrying…'],
 };
+const labels = {completed:'Host completed',failed:'Failed',denied:'Denied',incomplete:'Incomplete',cancelled:'Cancelled',running:'Running',conflict:'Conflict'};
+const failed = call => call.status === 'failed' || (call.status === 'completed' && call.execution_success === false);
+function outcome(call) {
+  if (call.status === 'completed' && call.execution_success != null)
+    return call.execution_success ? 'Execution succeeded' : 'Execution failed';
+  return labels[call.status] ?? 'Unknown';
+}
+function snapshot(calls) {
+  const end = Math.floor(Date.now() / 1000) * 1000;
+  const bins = Array.from({length:30}, () => []);
+  for (const call of calls) {
+    const index = Math.floor((call.received_ms - end + 60000) / 2000);
+    bins[index]?.push(call);
+  }
+  return {calls, bins, end};
+}
+function resetView() {
+  $('focus').hidden = table.hidden = true;
+  rows.replaceChildren();
+  $('strip').replaceChildren();
+  for (const id of ['age','record-rate','finding']) $(id).textContent = '';
+}
 function render(data) {
   if (!data || data.scope !== scope() || !Object.hasOwn(states, data.status) || !Array.isArray(data.calls)) throw new Error('Invalid feed');
   const [label, note] = states[data.status];
@@ -52,8 +93,23 @@ function render(data) {
   status.textContent = label;
   message.textContent = note ?? (data.calls.length ? description()
     : (desktop.checked ? 'No tool results retained for this desktop yet.' : 'No tool results retained for this chat yet.'));
+  if (note) return resetView();
+  paint(snapshot(data.calls.slice(0, 30)));
+}
+function paint({calls, bins, end}) {
+  $('focus').hidden = !calls.length;
+  const recent = bins.flat();
+  const failures = recent.filter(failed).length;
+  $('record-rate').textContent = recent.length;
+  $('finding').textContent = failures ? `! ${failures} failed` : recent.length ? 'No reported failures' : 'No receipts in window';
+  $('finding').className = failures ? 'bad' : '';
+  const age = Math.floor((end - Math.max(...calls.map(c => c.received_ms))) / 1000);
+  $('age').textContent = calls.length ? `Last ${age < 60 ? Math.max(0, age) + 's' : Math.floor(age / 60) + 'm'} ago` : '';
+  drawStrip($('strip'), bins.map(bucket => ({
+    rate:bucket.length, empty:!bucket.length, glyph:bucket.some(failed) ? '!' : '',
+  })));
   const fragment = document.createDocumentFragment();
-  for (const call of data.calls) {
+  for (const call of calls) {
     const row = document.createElement('tr');
     const name = row.insertCell();
     name.textContent = call.tool;
@@ -63,16 +119,14 @@ function render(data) {
     time.dateTime = received.toISOString();
     time.title = 'Received ' + received.toLocaleString();
     name.append(time);
-    const outcome = row.insertCell();
-    const labels = {completed:'Completed',failed:'Failed',denied:'Denied',incomplete:'Incomplete',cancelled:'Cancelled',running:'Running',conflict:'Conflict'};
-    const success = call.status === 'completed' && call.execution_success === true;
-    outcome.textContent = success ? 'Succeeded' : (labels[call.status] ?? 'Unknown');
-    outcome.dataset.failed = String(['failed','denied'].includes(call.status));
+    const verdict = row.insertCell();
+    verdict.textContent = outcome(call);
+    if (failed(call)) verdict.className = 'bad';
     row.insertCell().textContent = call.duration_ms == null ? '—' : call.duration_ms + ' ms';
     fragment.append(row);
   }
   rows.replaceChildren(fragment);
-  table.hidden = !data.calls.length;
+  table.hidden = !calls.length;
 }
 
 // MCP Apps bridge. Only the parent sandbox can handshake or supply tool results.
@@ -162,8 +216,7 @@ async function refresh() {
 }
 desktop.addEventListener('change', () => {
   generation++;
-  rows.replaceChildren();
-  table.hidden = true;
+  resetView();
   status.textContent = 'Loading';
   status.dataset.state = 'loading';
   message.textContent = description();
