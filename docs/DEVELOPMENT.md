@@ -13,6 +13,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo build --locked
 python3 scripts/check_terminal.py --monitor --alerts
+python3 scripts/check_project_terminal.py
 python3 scripts/check_backpressure.py
 cargo build --release --locked
 python3 scripts/benchmark.py
