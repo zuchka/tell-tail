@@ -1,6 +1,10 @@
 # One-command monitoring for coding agents
 
-Implementation handoff · December 8, 2026 · proposed work on `main`
+Implementation record · December 8, 2026 · `codex/agent-support`
+
+See the [integration result](VALIDATION-AGENTS.md#integration-result) for
+the tested versions, setup and recovery paths, and outstanding checks.
+Steps 4.5, 6.2 and 6.3 remain open for native client verification.
 
 ## Start here in a new chat
 
@@ -435,7 +439,7 @@ smoke result or label exactly what is still fixture-only.
   [plugin guidance](../packaging/codex-plugin/skills/tell-tail/SKILL.md).
   Use synthetic data in screenshots. Verify links, anchors, labels, keys and
   platform claims. Keep checkout instructions distinct from published releases.
-- [ ] **8.5 — Record the integration result.** Summarize checks, outstanding
+- [x] **8.5 — Record the integration result.** Summarize checks, outstanding
   version gaps, setup paths and recovery behavior in the validation record.
   Keep a small commit for each remaining correction. Report the branch and
   commits, what works in real clients and what remains unverified. Leave

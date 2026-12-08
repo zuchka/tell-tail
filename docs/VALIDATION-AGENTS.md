@@ -1,6 +1,7 @@
 # Coding agent validation
 
-[Implementation checklist](PLAN-AGENT-SUPPORT.md) · December 8, 2026.
+[Integration result](#integration-result) · [Implementation checklist](PLAN-AGENT-SUPPORT.md) · December 8, 2026.
+
 Unless specified below, checks use macOS 27.0 arm64, Rust 1.89.0,
 the 0.7.0 development executable and disposable homes. All examples are
 synthetic. “Fixture” covers adapter or UI behavior only. Real client
@@ -238,3 +239,75 @@ A final walkthrough found collector-backed inputs were available only in the bro
 ## 8.1e · Publish the first demo batch before pinning terminal source order
 
 A repeat of `python scripts/check_multi_terminal.py` occasionally showed the first MCP server ahead of the seeded tools, putting the calendar below the four visible slots. Demo startup now waits up to two seconds for the first poll. Live readers do not wait. Eight repeated AI and MCP PTY pairs and the complete multi-source script passed, including a new compact order assertion. `cargo test --locked --lib -- mcp::demo tui::monitor::multi` passed 19 tests. `cargo test --locked --test mcp_cli --test activity_cli` passed eight. All 76 browser tests across the nine suites using `--demo` passed with `node --test --test-concurrency=3`. Default Clippy and formatting passed.
+
+<a id="integration-result"></a>
+
+## 8.5 · Integration result
+
+Development branch `codex/agent-support` starts at `origin/main` `0410d4d`.
+The plan was brought over in `f84e21c`. Terminal inspection landed in
+`b9856cf`. The final demo startup fix is `f94d8ef`. Use `git log --reverse --oneline 0410d4d..HEAD` for the
+individual changes, tests and documentation. No release, version change,
+publication, live installation or change to the production service.
+
+### Using this checkout
+
+Run **`tell-tail .`**. Select logs and agents together with **Space**.
+**Enter** saves the private project list. **y** confirms reviewed Mac
+changes. Reload only the named clients when prompted. **w** tries the
+list once if no machine changes are pending. Project choices resume even
+with history off. **s** scans again and leaves new candidates unchecked.
+**v** tests local delivery separately from the last real client result.
+**r** stages collector repair. An unavailable client leaves the other
+readers running. Hiding a source in one project preserves shared capture.
+The [walkthrough](WORKSPACES.md#watch-a-project) covers scope and removal.
+
+### Evidence and remaining client work
+
+All client checks below used disposable homes, local inference fixtures
+and real client executables unless marked otherwise. The
+[version table](PLUGIN-TRACING.md#development-client-checks) separates
+working transports from unverified UI behavior.
+
+| Source | Result and next verification |
+| --- | --- |
+| Codex CLI 0.171.0-alpha.13.2 | Interactive and exec, shared settings, alternate home, shell input and exit code verified. Repeat Desktop alongside CLI in a disposable profile to check concurrent delivery. |
+| Claude Code CLI 2.1.220 | Parallel reads, denial, timed results, optional file paths, Agent and child Read verified. No proven parent in these logs. Bash input has fixture coverage. |
+| Claude Desktop 1.24012.9 | Bundled Code runtime 2.1.209 verified as an isolated CLI process. Step 4.5 remains open for the Code tab, policy and remote delivery. Chat and Cowork are excluded. |
+| Pi 1.5.2 | Saved and unsaved sessions, optional command reveal, deduplication and reinstall verified. Parent links, interruption and reload during execution still need interactive checks. |
+| Cursor editor and Grok Build terminal | Steps 6.2 and 6.3 have passive observer and offline fixture coverage. Neither application was installed. Verify trust, event identity, permission outcomes and nesting independently before claiming native support. Legacy Cursor terminal remains unverified. |
+| OpenCode 2.4.6 | Authenticated loopback service, scoped results, command opt-in, restart and opt-out verified. Requires a running v2 service. Version 1.19.6 lacks this path. Forks and retries use fixtures. |
+| Linux arm64 | Kernel 6.10.14, 25 focused tests and a log plus synthetic saved Pi session in a real PTY. Recheck live OpenCode and x86_64 Linux separately. Managed setup uses macOS launchd. |
+
+### Integration checks
+
+- macOS 27 arm64, Rust 1.89.0 and Node 24.15.0. `cargo fmt --check`
+  and all three `cargo clippy --all-targets --locked -- -D warnings`
+  variants in the [verification recipe](PLAN-AGENT-SUPPORT.md#verification-recipe-for-the-implementing-chat)
+  passed. Full `cargo test --locked` passed 386 tests. Without default
+  features, 296 passed. With only `snapshot-notifications`, 303 passed.
+  After the terminal preview change, the library reruns passed 291
+  default and 224 minimal tests. The notifications count includes that change.
+  A default build overwrote a notifications-only test binary in
+  an earlier run. Running the variants sequentially resolved that failure.
+  The two default opt-in tests passed separately with a real OpenCode
+  service and a temporary launchd job.
+- Default and optimized builds passed. All five terminal scripts in the
+  recipe passed, including twelve project scenarios. The extracted
+  package test exercised two worktrees, cancellation, rollback, repair,
+  removal, reinstall, restart and the first saved Pi calls. Both Inspect
+  sizes and the four-source layout passed. The client probes are listed in
+  [development checks](DEVELOPMENT.md) and [installed checks](TESTING-DASHBOARDS.md#installed-agent-picker-checks).
+- `npm --prefix browser-tests test` passed 145 tests and skipped two
+  headed cases. `RUN_HEADED_TESTS=1 node --test browser-tests/visibility.test.mjs`
+  passed both. The same counts passed at `b9856cf` with
+  `node --test --test-concurrency=3 *.test.mjs` from the browser test
+  directory and a separate headed run. The desktop-panel build passed
+  `node --test browser-tests/panel/activity.test.mjs`. Both failures on the
+  original main run passed locally. Linux browser CI has not been rerun.
+- `cargo package --locked --offline --no-verify` included both README
+  images and the Pi extension. The local `aarch64-apple-darwin` archive
+  from `scripts/package_release.py` passed `scripts/check_release_archive.py`
+  for the executable, embedded web assets, installed MCP and opener failure.
+  All 399 local documentation targets resolved. The two optional 24-hour
+  soaks were left independent of this work.
