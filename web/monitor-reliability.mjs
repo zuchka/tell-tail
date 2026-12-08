@@ -1,4 +1,5 @@
 import {clientNames, el} from './activity-format.mjs';
+import {frozenReader} from './frozen-read.mjs';
 import {offerSave} from './incident-export.mjs';
 import {coverageText, evidence, hasCount, metricLink, metricName, rateLabels, ratio, record} from './reliability-render.mjs';
 
@@ -68,7 +69,11 @@ function counts(group, link) {
 // retracing steps, not an accumulating copy of a busy collector's records.
 function drill(target, pin, lifetime, expired) {
   const selection = new URL(pin.href, location.origin).searchParams;
-  let pending, origin;
+  let content, origin;
+  function failed() {
+    content.textContent = 'Records unavailable. Select the count to retry.';
+  }
+  const reader = frozenReader(lifetime, expired, failed);
   const trail = [];
   function link(label, href) {
     const button = el('button','drill',label);
@@ -84,18 +89,16 @@ function drill(target, pin, lifetime, expired) {
     };
     return button;
   }
-  async function show(href) {
-    pending?.abort();
-    pending = new AbortController();
-    const signal = AbortSignal.any([lifetime,pending.signal]);
+  function show(href) {
+    reader.cancel();
     const close = el('button','','Return to counts');
     close.onclick = () => {
-      pending.abort();
+      reader.cancel();
       target.replaceChildren();
       origin.removeAttribute('aria-pressed');
       origin.focus();
     };
-    const content = el('div');
+    content = el('div');
     content.setAttribute('role','region');
     content.setAttribute('aria-label','Contributing records');
     content.textContent = 'Reading frozen records…';
@@ -107,19 +110,14 @@ function drill(target, pin, lifetime, expired) {
     }
     target.append(content);
     close.focus();
-    try {
-      const url = new URL(href,location.origin);
-      const id = url.pathname.match(/^\/api\/activity\/item\/(\d+)$/)?.[1];
-      if (url.origin !== location.origin || (!id && url.pathname !== '/api/activity/reliability/evidence')
-        || url.searchParams.has('input') || url.searchParams.get('epoch') !== pin.epoch
-        || url.searchParams.get('as_of') !== pin.as_of
-        || ['dataset','floor'].some(key => url.searchParams.get(key) !== selection.get(key))) throw Error();
-      const r = await fetch(url,{signal,cache:'no-store'});
-      if (signal.aborted) return;
-      if (r.status === 410) return expired();
-      if (!r.ok) throw Error();
-      const data = await r.json();
-      if (signal.aborted) return;
+    let url;
+    try { url = new URL(href,location.origin); } catch { return failed(); }
+    const id = url.pathname.match(/^\/api\/activity\/item\/(\d+)$/)?.[1];
+    if (url.origin !== location.origin || (!id && url.pathname !== '/api/activity/reliability/evidence')
+      || url.searchParams.has('input') || url.searchParams.get('epoch') !== pin.epoch
+      || url.searchParams.get('as_of') !== pin.as_of
+      || ['dataset','floor'].some(key => url.searchParams.get(key) !== selection.get(key))) return failed();
+    reader.read(url, data => {
       content.replaceChildren();
       if (id) {
         if (data.id !== id) throw Error();
@@ -129,9 +127,7 @@ function drill(target, pin, lifetime, expired) {
         evidence(content,data,link,{inline:true});
         if (data.next_href) content.append(link('Next page',data.next_href));
       }
-    } catch {
-      if (!signal.aborted) content.textContent = 'Records unavailable. Select the count to retry.';
-    }
+    });
   }
   return link;
 }
@@ -167,24 +163,16 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
   controls.append(by,range);
   const body = el('div');
   target.replaceChildren(controls, body);
-  let pending;
-  async function load() {
-    pending?.abort();
-    pending = new AbortController();
-    const current = AbortSignal.any([signal,pending.signal]);
-    function expired() {
-      if (current.aborted) return;
-      pending.abort();
-      body.textContent = 'This snapshot expired. Go live and select a new observation.';
-    }
+  function expired() {
+    reader.cancel();
+    body.textContent = 'This snapshot expired. Go live and select a new observation.';
+  }
+  const reader = frozenReader(signal, expired, () => {
+    body.textContent = 'Reliability unavailable. Reopen to retry.';
+  });
+  function load() {
     body.textContent = 'Reading frozen counts…';
-    try {
-      const r = await fetch(query(frame,row,note,mark,by.value,range.value), {signal:current,cache:'no-store'});
-      if (current.aborted) return;
-      if (r.status === 410) return expired();
-      if (!r.ok) throw Error();
-      const data = await r.json();
-      if (current.aborted) return;
+    reader.read(query(frame,row,note,mark,by.value,range.value), (data,current) => {
       if (data.epoch !== row.revision || data.as_of !== row.generation) throw Error();
       const [group] = data.rows;
       if (!group) {
@@ -197,9 +185,7 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
       body.replaceChildren(el('strong','',title),
         el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'));
       reviewGroup(body,data,group,current,expired).id = 'members';
-    } catch {
-      if (!current.aborted) body.textContent = 'Reliability unavailable. Reopen to retry.';
-    }
+    });
   }
   by.onchange = range.onchange = load;
   load();

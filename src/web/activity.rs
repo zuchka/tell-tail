@@ -410,6 +410,15 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route(
+            "/frozen-read.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/frozen-read.mjs"),
+                )
+            }),
+        )
+        .route(
             "/history-status.mjs",
             get(|| async {
                 (

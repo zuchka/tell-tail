@@ -142,6 +142,55 @@ test('compact and full counts keep exact values, units and both sides of each dr
   }
 });
 
+test('a hidden tab retries only its unfinished count at the same pin and Back cancels a drill', async t => {
+  const page = await inspectDemo(t);
+  const reads = [];
+  page.on('request', r => {
+    if (r.url().includes('/api/activity/')) reads.push(r.url());
+  });
+  const hide = hidden => page.evaluate(value => {
+    if (value) Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    else delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  const first = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route('**/api/activity/reliability?*', async route => {
+    first.resolve();
+    await release.promise;
+    await route.fulfill({status:410}).catch(() => {});
+  }, {times:1});
+  await page.locator('#reliability > summary').click();
+  await first.promise;
+  await hide(true);
+  release.resolve();
+  await hide(false);
+  const calls = page.locator('#review [data-metric=calls]');
+  await calls.waitFor({timeout:3500});
+  assert.deepEqual(reads,[reads[0],reads[0]]);
+  await hide(true);
+  await hide(false);
+  // Hold the body after the response headers have arrived. Even a decoder
+  // that finishes after Back must not expire or repaint a reopened review.
+  await page.evaluate(() => {
+    const json = Response.prototype.json;
+    Response.prototype.json = async function() {
+      const data = await json.call(this);
+      if (this.url.includes('reliability/evidence?')) {
+        await new Promise(resolve => { window.releaseDrill = resolve; });
+      }
+      return data;
+    };
+  });
+  await calls.click();
+  await page.waitForFunction(() => window.releaseDrill);
+  await page.locator('#back').click();
+  await page.evaluate(() => window.releaseDrill());
+  assert.equal(await page.locator('#review').textContent(),'');
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+  assert.equal(reads.length,3);
+  assert.ok(reads[2].includes('reliability/evidence?'));
+});
+
 test('Inspect follows ranked timings and individual calls without leaving the selected failure', async t => {
   const page = await inspectDemo(t);
   const receipt = await page.locator('#when').innerText();
