@@ -1,5 +1,7 @@
 //! Bounded current calls, revision snapshots, and source-scoped delivery dedup.
-use super::agent::{Agent, Origin};
+#[cfg(any(feature = "web", test))]
+use super::agent::Agent;
+use super::agent::Origin;
 use super::{correlate::Tracked, identity::Identity, model::*};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

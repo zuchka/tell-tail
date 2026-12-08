@@ -464,9 +464,12 @@ mod tests {
             assert!(!raw.contains("PRIVATE"));
             let item = serde_json::from_str::<Fact>(&raw).unwrap().item(1, 1);
             assert_eq!(item.client, agent.client());
-            let bundle = crate::incident::record::normalize(&[&item]).unwrap();
-            assert!(!serde_json::to_string(&bundle).unwrap().contains("PRIVATE"));
-            assert_eq!(bundle[0].item().unwrap().client, agent.client());
+            #[cfg(feature = "web")]
+            {
+                let bundle = crate::incident::record::normalize(&[&item]).unwrap();
+                assert!(!serde_json::to_string(&bundle).unwrap().contains("PRIVATE"));
+                assert_eq!(bundle[0].item().unwrap().client, agent.client());
+            }
             if agent == Agent::Codex {
                 let legacy = raw.replace(
                     &format!(

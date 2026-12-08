@@ -172,3 +172,7 @@ The fixture generator changed only tool note details. `cargo test --locked --lib
 ## 8.3c · Offer reviewed collector repair without reconfiguring clients
 
 macOS 27 arm64, default build. `cargo test --locked --lib service::preferences` passed both lifecycle selection tests. `cargo build --locked` and the managed and empty picker PTYs passed at 48 × 14, including staging repair, reviewing and undoing it. Resume keeps the files usable when ownership has drifted. Next, verify the feature-reduced builds and apply repair in the disposable installation.
+
+## 8.3d · Keep archive checks available in builds without incident replay
+
+`cargo fmt --check`, default clippy and `cargo test --locked` passed (383 passed, two isolated tests ignored). The first minimal and notifications runs exposed a web-only import and incident test dependency. Gated those assertions while preserving the archive tests. `cargo clippy --all-targets --locked --no-default-features -- -D warnings` now passes. Full reduced suites are running. Next, exercise the interactive client.
