@@ -83,11 +83,7 @@ impl Batch {
 
     fn tools(&self, mut items: Vec<&Item>, at: i64) -> Row {
         let mut row = self.row("tools:codex".into(), "Codex".into(), at);
-        let receipt = |i: &&Item| {
-            i.terminal_received_ms
-                .filter(|t| *t <= at)
-                .unwrap_or(i.received_ms)
-        };
+        let receipt = |i: &&Item| i.watch_receipt(at);
         items.sort_by_key(|i| std::cmp::Reverse((receipt(i), i.id)));
         row.last_ms = items.first().map(receipt);
         let members = reliability::tools(items.iter().copied());
