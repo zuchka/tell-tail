@@ -237,7 +237,7 @@ nav { flex-wrap: wrap }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
 
-.past #find-open, .finding :is(#layout, #omitted, footer, #timeline, #find-open, #time-window) { display: none }
+.past :is(#find-open, #find-unavailable), .finding :is(#layout, #omitted, footer, #timeline, #find-open, #time-window) { display: none }
 #find-open { color: var(--tt-accent) }
 #find-panel { font-size: 13px; overflow-wrap: anywhere }
 .find-controls, .find-meta, .find-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px 0 }

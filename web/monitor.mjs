@@ -9,7 +9,6 @@ const activity = document.body.dataset.kind === 'activity';
 const mcp = document.body.dataset.kind === 'mcp';
 $('time-window').hidden = !activity;
 $('minute-label').hidden = activity;
-$('timeline').hidden = !activity;
 $('diagnostics').hidden = !mcp;
 if (activity || mcp) $('tool-search').href = activity ? '/activity?view=tools' : '/mcp?view=traces';
 for (const link of document.querySelectorAll('[data-ai]')) link.hidden = !activity;
@@ -309,7 +308,6 @@ let latest, shown, frozen = false;
 function paint() {
   if (!frozen) shown = latest;
   if (!shown) return;
-  $('find-open').hidden = !activity || !shown.activity;
   const row = currentRow();
   key = row?.key ?? requestedKey;
   $('missing').hidden = !requestedKey || !!row;
@@ -439,6 +437,8 @@ let connection = 'Connecting';
 function status(value) {
   connection = value;
   const trouble = ['Stale', 'Invalid frame', 'Reconnecting'].includes(value);
+  $('find-open').hidden = !activity || !shown?.activity;
+  $('find-unavailable').hidden = $('timeline').hidden = !activity || !!shown?.activity || (!shown && !trouble);
   updateInputs(latest, trouble ? value : null);
   $('freeze').disabled = !archive && !frozen && !currentRow();
   $('freeze').setAttribute('aria-pressed', String(frozen));

@@ -131,6 +131,7 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   assert.equal(await page.getByRole('button',{name:'More'}).count(),0);
   assert.equal(await page.getByRole('combobox',{name:'Time window'}).count(),0);
   assert.equal(await page.getByRole('link',{name:'Activity timeline'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Find activity'}).count(),0);
   assert.equal(await page.getByRole('link',{name:'MCP diagnostics'}).count(),1);
   await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
   await page.locator('#facts').getByText(/reauthentication required/).waitFor();
@@ -157,7 +158,7 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#traces-tab[aria-selected=true]').waitFor();
 });
 
-test('the time selector and timeline replace More even without a selected source', async t => {
+test('Watch offers Find activity and the time selector even without a selected source', async t => {
   const {server,page} = await launch(t,monitorDesktop,['--demo']);
   for (const path of ['', 'monitor?source=999']) {
     await page.goto(server.url + path);
@@ -171,20 +172,42 @@ test('the time selector and timeline replace More even without a selected source
       assert.equal((await resume.boundingBox()).height,(await time.boundingBox()).height);
     }
     assert.deepEqual(await time.locator('option').allTextContents(),['Last 60s','Saved history','Unmatched imports']);
-    const links = page.locator('nav a:visible');
-    assert.deepEqual(await links.allTextContents(),['Activity timeline']);
-    assert.equal(await links.getAttribute('href'),'/activity');
+    assert.equal(await page.locator('nav a:visible').count(),0);
+    await page.getByRole('button',{name:'Find activity'}).click();
+    const link = page.getByRole('link',{name:'Full timeline (live, new tab)'});
+    assert.equal(await link.getAttribute('href'),'/activity');
+    assert.equal(await link.getAttribute('target'),'_blank');
+    await page.locator('#find-back').click();
+    assert.equal(await page.locator('#state').innerText(), 'Frozen');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+});
+
+test('an older frame without a collector revision keeps the live timeline available', async t => {
+  const {server, page} = await launch(t, monitorDesktop, ['--demo']);
+  const frame = await (await fetch(server.url + 'api/monitor/browser', {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  delete frame.activity;
+  await page.route('**/api/monitor/browser', r => r.fulfill({json:frame}));
+  await page.goto(server.url);
+  await page.locator('#find-unavailable').waitFor();
+  assert.equal(await page.locator('#find-open').isVisible(), false);
+  assert.equal(await page.getByRole('link', {name:'Activity timeline'}).getAttribute('href'), '/activity');
 });
 
 test('the timeline reaches tools, problems, reliability and MCP diagnostics without a source at 360px', async t => {
   const dir = await mkdtemp(join(tmpdir(),'tt-empty-'));
   t.after(() => rm(dir, {recursive:true,force:true}));
-  const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
-  await page.goto(server.url + 'monitor?source=999');
-  await page.locator('#missing').waitFor();
-  await page.getByRole('link',{name:'Activity timeline'}).click();
+  const {server,page:watch} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
+  await watch.goto(server.url + 'monitor?source=999');
+  await watch.locator('#missing').waitFor();
+  await watch.getByRole('button',{name:'Find activity'}).click();
+  await watch.getByText('No retained activity yet.').waitFor();
+  await watch.getByText('Tool telemetry · disabled').waitFor();
+  const popup = watch.waitForEvent('popup');
+  await watch.getByRole('link',{name:/Full timeline/}).click();
+  const page = await popup;
+  await page.setViewportSize({width:360,height:800});
+  assert.equal(await watch.locator('#state').innerText(), 'Frozen');
   for (const view of ['problems', 'tools']) {
     await page.locator('[data-view='+view+']').click();
     await page.locator('[data-view='+view+'][aria-current=page]').waitFor();

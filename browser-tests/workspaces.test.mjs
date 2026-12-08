@@ -10,7 +10,8 @@ test('desktop diagnostics share real input, branding and appearance without expo
  const file=join(dir,'desktop.log');await writeFile(file,'2026-11-19T12:00:00Z info [electron-message-handler] chatgpt_pubsub_transport_opened\nERROR PRIVATE_BODY\n');
  const server=await monitorDesktop(['--source','codex-desktop','--log-dir',dir]);t.after(()=>server.close());
  const browser=await chromium.launch();t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ let page=await browser.newPage({viewport:{width:1280,height:800}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
  async function investigate(name) {
   await page.locator('.tt-monitor').click();
   if(name==='Desktop log counts')await page.getByRole('button',{name:'Sources',exact:true}).click();
@@ -27,7 +28,12 @@ test('desktop diagnostics share real input, branding and appearance without expo
  assert.equal(await page.locator('#recent-title').isVisible(),false);
  assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE_BODY/);
  await page.locator('#theme').click();
- await investigate('Activity timeline');
+ await page.locator('.tt-monitor').click();
+ await page.getByRole('button',{name:'Find activity'}).click();
+ const popup=page.waitForEvent('popup');
+ await page.getByRole('link',{name:/Full timeline/}).click();
+ page=await popup;
+ page.on('pageerror',e=>errors.push(e.message));
  await page.waitForFunction(()=>document.querySelector('.event-row'));
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
  await appendFile(file,'WARN another observation\n');
@@ -52,6 +58,7 @@ test('stdin opens Watch and keeps collecting while diagnostics are open',async t
  assert.equal(await page.locator('#rail').isVisible(),false);
  assert.equal(await page.getByRole('combobox',{name:'Time window'}).count(),0);
  assert.equal(await page.getByRole('link',{name:'Activity timeline'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Find activity'}).count(),0);
  const charts=await openCharts(page);
  await charts.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
  assert.equal(await charts.locator('.tt-workspaces').count(),0);
