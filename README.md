@@ -140,3 +140,7 @@ Run `tell-tail .` to select files and agent sources together. New sources
 start unchecked. **s** reopens the list. On macOS the picker can configure
 the shared Codex CLI and Desktop exporter after review. See the
 [client checks](docs/VALIDATION-AGENTS.md) for versions and limits.
+
+Claude Code CLI can send tool outcomes and durations to that receiver.
+Select **Claude Code · All projects** and restart Claude Code after review.
+Passive Claude Desktop MCP diagnostics are a separate source.

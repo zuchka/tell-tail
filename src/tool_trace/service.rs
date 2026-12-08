@@ -15,6 +15,7 @@ use std::{
 };
 
 pub mod change;
+pub mod claude;
 pub mod clients;
 pub(crate) mod health;
 mod lifecycle;

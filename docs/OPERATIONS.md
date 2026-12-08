@@ -204,3 +204,7 @@ automatic replacement.
 For a shared Codex home, restart clients using that home after exporter
 changes. Check for an actual tool result after restart. An interactive
 session using another home may have a different destination.
+
+Claude Code changes apply to fresh local processes. If an inherited OTLP
+destination or managed setting controls delivery, keep that policy and
+skip the row. Neither a project file nor a remote relay is needed.

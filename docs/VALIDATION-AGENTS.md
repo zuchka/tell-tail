@@ -75,3 +75,7 @@ Verified with Codex CLI 0.171.0-alpha.13.2 on macOS arm64. `python scripts/check
 ## 4.2 · Decode authenticated Claude Code binary results and rejected decisions
 
 Verified with Claude Code CLI 2.1.220 on macOS arm64. An isolated probe confirmed the resource, body, short event name and string scalars. `cargo test --locked --lib -- tool_trace::otlp tool_trace::receiver` passed 13 tests. After `cargo build --locked`, `python scripts/check_agent_clients.py claude` passed twice against the real receiver with mock inference, two Read calls, success and failure, duration and no private canary. Rejection is fixture only. Raw error strings and prompt identifiers are discarded. Next, integrate user settings.
+
+## 4.3 · Stage Claude Code user telemetry in the project picker
+
+`cargo test --locked --lib service::claude` passed repeat, signal isolation and exact disable fixtures. All nine `python scripts/check_project_terminal.py` cases passed after a default build, including Claude review, cancel, watch-once protection and managed skip. The CLI probe used isolated user settings with the same fields. Full installed picker-to-client acceptance remains separate. Next, bound optional inspection.

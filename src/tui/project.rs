@@ -64,7 +64,7 @@ impl Picker {
                 rows.push(Source::Agent { agent, scope });
             }
         }
-        let options = Options::read();
+        let options = Options::for_project(root, &inventory);
         let mut agents = desktop::candidates();
         if options.tools() {
             agents.insert(0, Source::CodexTools);
@@ -95,8 +95,23 @@ impl Picker {
 
     fn toggle(&mut self, root: &Path) -> io::Result<()> {
         if self.cursor < self.options.len() {
+            let agent = self.options.focused_agent(self.cursor);
+            let previous = agent.is_some_and(|a| self.options.enabled(a));
             let before = self.options.tools();
             self.options.toggle(self.cursor)?;
+            if let Some(a) = agent
+                && a != Agent::Codex
+                && previous != self.options.enabled(a)
+                && let Some(row) = self
+                    .rows
+                    .iter()
+                    .find(|s| matches!(s,Source::Agent{agent,..} if *agent==a))
+            {
+                self.selected.retain(|s| s != row);
+                if self.options.enabled(a) {
+                    self.selected.push(row.clone())
+                }
+            }
             if before != self.options.tools() {
                 self.sync_tools();
                 if self.options.tools() {
@@ -110,10 +125,9 @@ impl Picker {
         };
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
-        } else if matches!(s, Source::Agent { .. }) {
-            return Err(io::Error::other(
-                "Detected · capture unavailable in this build",
-            ));
+        } else if let Source::Agent { agent, .. } = s {
+            self.options.select(*agent)?;
+            self.selected.push(s.clone());
         } else {
             let mut next = self.selected.clone();
             next.push(s.clone());
@@ -254,11 +268,16 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    if matches!(
-                        self.rows.get(self.cursor.wrapping_sub(self.options.len())),
-                        Some(Source::Agent { .. })
-                    ) {
-                        "Detected · capture unavailable in this build"
+                    if let Some(Source::Agent { agent, .. }) =
+                        self.rows.get(self.cursor.wrapping_sub(self.options.len()))
+                    {
+                        if self.options.pending(self.show_tools()) {
+                            "Enter reviews changes · Now shows saved state"
+                        } else if self.options.available(*agent) {
+                            "Space selects here · v checks local delivery"
+                        } else {
+                            "Managed or unsupported · left unchanged"
+                        }
                     } else if self.cursor == self.options.len()
                         && self.rows.first() == Some(&Source::CodexTools)
                         && !self.options.pending(self.show_tools())
@@ -341,7 +360,7 @@ impl Picker {
                         self.message = "Applying settings…".into();
                         terminal.draw(|f| self.draw(f, root))?;
                         let result = self.options.apply(self.show_tools());
-                        self.options = Options::read();
+                        self.options = Options::for_project(root, &agents::discover(root));
                         self.sync_tools();
                         match result {
                             Ok(()) if !self.selected.is_empty() => return Ok(Some(true)),

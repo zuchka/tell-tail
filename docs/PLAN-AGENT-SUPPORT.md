@@ -292,7 +292,7 @@ restart clears, and what a managed policy prevents.
   booleans and numeric strings, `session.id`, `prompt.id`, `tool_use_id`,
   MCP identity, reported duration and safe error categories. Rejected requests
   may have only a decision event. Never count a denial as an executed failure.
-- [ ] **4.3 — Configure Claude Code CLI from the picker.** Use the supported
+- [x] **4.3 — Configure Claude Code CLI from the picker.** Use the supported
   user settings environment block. Confirm `CLAUDE_CODE_ENABLE_TELEMETRY`,
   `OTEL_LOGS_EXPORTER`, a signal-specific local OTLP endpoint, protocol and
   auth headers on the target version. Prefer HTTP/protobuf. Keep unrelated

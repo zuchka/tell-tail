@@ -167,6 +167,32 @@ def unmanaged(home):
     assert not (home / "Library/LaunchAgents").exists()
 
 
+def agent_review(home):
+    root = home / "project"
+    root.mkdir()
+    (root / "api.log").touch()
+    config = home / ".claude/settings.json"
+    config.parent.mkdir()
+    original = b'{ "env": { "OTHER": "PRIVATE" } }'
+    config.write_bytes(original)
+    with Pane(home, "project") as t:
+        t.expect("[ ] Claude Code", "[ ] api.log", "0 selected")
+        t.expect("2 selected", "[x] Claude Code", key=b" \x1b[B ")
+        t.expect("Review changes with Enter", key=b"w")
+        t.expect("Restart Claude Code", "login service", key=b"\r")
+        t.expect("Project sources", key=b"\x1b")
+        assert b"PRIVATE" not in t.raw
+        t.quit()
+    assert config.read_bytes() == original
+    assert not (home / "Library/LaunchAgents").exists()
+    config.write_text('{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"PRIVATE"}}')
+    with Pane(home, "project") as t:
+        t.expect("[-] Claude Code", "[ ] api.log")
+        t.expect("left unchanged", key=b"\x1b[B ")
+        t.expect("LIVE", "api.log", key=b"\x1b[A \r")
+        t.quit()
+
+
 def legacy(home):
     root = home / "project"
     root.mkdir()
@@ -255,7 +281,9 @@ def managed(home):
 
 
 if __name__ == "__main__":
-    for check in [project, empty, rescan] + ([desktop, history, unmanaged, legacy, managed] if sys.platform == "darwin" else []):
+    # Keep the host's installed CLIs out of the disposable inventory.
+    os.environ["PATH"] = "/usr/bin:/bin"
+    for check in [project, empty, rescan] + ([desktop, history, unmanaged, legacy, managed, agent_review] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")

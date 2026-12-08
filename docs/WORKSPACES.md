@@ -254,3 +254,12 @@ shows whether that agent has sent a tool result since the collector started.
 Codex CLI and Desktop can share one exporter in the same configuration
 home. Choosing Codex keeps its all-chats scope. A custom `CODEX_HOME`
 selects the client configuration to review.
+
+### Claude Code
+
+Select **Claude Code · All projects** to stage local tool monitoring.
+Review the machine-wide change with Enter and confirm with **y**. Restart
+Claude Code so a fresh process reads the user settings. The logs contain
+no verified local project root on the tested CLI. Hiding the project row
+keeps delivery active. Clear the Claude Code timing setting to remove it.
+Existing telemetry destinations and managed setups are left alone.

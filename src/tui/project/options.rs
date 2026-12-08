@@ -1,12 +1,21 @@
 //! Machine preferences are staged separately from the project source list.
 use super::{Line, Span, theme};
+use crate::project::agents::Inventory;
 #[cfg(feature = "web")]
 use crate::tool_trace::service::preferences::Capture;
+#[cfg(feature = "web")]
+use crate::tool_trace::service::{self, clients::Client};
 use crate::{
     history::{self, diagnostics::Retention},
     tool_trace::agent::Agent,
 };
-use std::io;
+use std::{io, path::Path};
+#[cfg(feature = "web")]
+struct Adapter {
+    client: Client,
+    settings: fn(&Client, bool) -> io::Result<String>,
+    restart: &'static str,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Key {
@@ -35,6 +44,8 @@ pub(super) struct Options {
     retention: Option<Retention>,
     choices: Vec<Choice>,
     legacy: bool,
+    #[cfg(feature = "web")]
+    adapters: Vec<Adapter>,
 }
 
 impl Options {
@@ -46,6 +57,51 @@ impl Options {
         });
     }
 
+    pub(super) fn for_project(root: &Path, inventory: &Inventory) -> Self {
+        let mut options = Self::read();
+        #[cfg(feature = "web")]
+        if cfg!(target_os = "macos")
+            && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
+        {
+            for c in &inventory.candidates {
+                if c.agent == Agent::ClaudeCode && (c.executable || c.settings_present) {
+                    options.adapter(
+                        c.agent,
+                        service::claude::read(root, &home),
+                        service::claude::settings,
+                        false,
+                        "Restart Claude Code to reload user settings.",
+                    );
+                }
+            }
+        }
+        let _ = (&mut options, root, inventory);
+        options
+    }
+    #[cfg(feature = "web")]
+    fn adapter(
+        &mut self,
+        agent: Agent,
+        client: io::Result<Client>,
+        settings: fn(&Client, bool) -> io::Result<String>,
+        inspection: bool,
+        restart: &'static str,
+    ) {
+        let client = client
+            .ok()
+            .filter(|c| c.enabled || settings(c, false).is_ok());
+        self.add(Monitor(agent), client.as_ref().map(|c| c.enabled));
+        if inspection {
+            self.add(Inspect(agent), client.as_ref().map(|c| c.grant.inspect));
+        }
+        if let Some(client) = client {
+            self.adapters.push(Adapter {
+                client,
+                settings,
+                restart,
+            });
+        }
+    }
     pub(super) fn read() -> Self {
         let mut settings = Self::default();
         if !cfg!(all(feature = "web", target_os = "macos")) {
@@ -64,7 +120,6 @@ impl Options {
         settings.add(History, settings.retention.map(|r| r.enabled));
         settings
     }
-    #[cfg(feature = "web")]
     pub(super) fn focused_agent(&self, index: usize) -> Option<Agent> {
         match self.choices.get(index)?.key {
             Monitor(a) | Inspect(a) => Some(a),
@@ -82,6 +137,28 @@ impl Options {
     }
     pub(super) fn can_resume(&self) -> bool {
         self.tools() && !self.legacy
+    }
+    pub(super) fn enabled(&self, agent: Agent) -> bool {
+        self.on(Monitor(agent))
+    }
+    pub(super) fn available(&self, agent: Agent) -> bool {
+        self.choices
+            .iter()
+            .any(|c| c.key == Monitor(agent) && c.current.is_some())
+    }
+    pub(super) fn select(&mut self, agent: Agent) -> io::Result<()> {
+        if !self.available(agent) {
+            return Err(io::Error::other("Managed or unsupported · left unchanged"));
+        }
+        if !self.enabled(agent) {
+            let index = self
+                .choices
+                .iter()
+                .position(|c| c.key == Monitor(agent))
+                .unwrap();
+            self.toggle(index)?;
+        }
+        Ok(())
     }
     pub(super) fn tools(&self) -> bool {
         self.on(Monitor(Codex))
@@ -183,6 +260,8 @@ impl Options {
         match self.choices.get(cursor).map(|c| c.key) {
             Some(Monitor(Codex)) => "Codex outcomes and durations across all chats",
             Some(Inspect(Codex)) => "Adds command inputs, linked calls and chats",
+            Some(Monitor(_)) => "Send local results across projects · v Check",
+            Some(Inspect(_)) => "Command inputs may include private text",
             Some(History) if !self.tools() => "History needs a running collector for new data",
             Some(History) => "Local tool and MCP history · no command text",
             _ => "↑ to change settings · c clears sources only",
@@ -226,6 +305,21 @@ impl Options {
                 theme::WARNING,
             ));
         }
+        #[cfg(feature = "web")]
+        for adapter in &self.adapters {
+            let a = adapter.client.grant.agent;
+            if self.changed(Monitor(a)) || self.changed(Inspect(a)) {
+                lines.push(Line::from(if self.enabled(a) {
+                    "Use the shared local login service."
+                } else {
+                    "Remove this observer and clear live data."
+                }));
+                if self.on(Inspect(a)) {
+                    lines.push(Line::from("Command text may contain private data."));
+                }
+                lines.push(Line::styled(adapter.restart, theme::WARNING));
+            }
+        }
         if self.changed(History)
             && let Some(r) = self.retention
         {
@@ -252,12 +346,37 @@ impl Options {
 
     pub(super) fn apply(&self, show_tools: bool) -> io::Result<()> {
         #[cfg(feature = "web")]
+        let mut changes = vec![];
+        #[cfg(feature = "web")]
+        for adapter in &self.adapters {
+            let c = &adapter.client;
+            let a = c.grant.agent;
+            if self.changed(Monitor(a)) || self.changed(Inspect(a)) {
+                let inspect = self.on(Inspect(a));
+                let text = self
+                    .enabled(a)
+                    .then(|| (adapter.settings)(c, inspect))
+                    .transpose()?;
+                changes.extend(c.plan(text, inspect)?);
+            }
+        }
+        #[cfg(feature = "web")]
         if let Some(capture) = self.capture {
             capture.apply(
                 self.tools(),
                 self.on(Inspect(Codex)),
                 self.upgrade(show_tools),
             )?;
+        }
+        #[cfg(feature = "web")]
+        if let Err(e) = service::shared::apply(&changes) {
+            if let Some(c) = self.capture
+                && (self.changed(Monitor(Codex)) || self.changed(Inspect(Codex)))
+                && Capture::read()?.apply(c.enabled, c.inspect, false).is_err()
+            {
+                return Err(io::Error::other("Partial recovery · check Codex settings"));
+            }
+            return Err(e);
         }
         #[cfg(not(feature = "web"))]
         let _ = show_tools;

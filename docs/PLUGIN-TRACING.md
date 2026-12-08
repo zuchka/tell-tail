@@ -404,3 +404,11 @@ Both clients can use the same Codex exporter. A result without surface
 evidence appears once under Codex, across all chats. A separate Desktop
 exporter is unnecessary. The [contributor probe](../scripts/check_agent_clients.py)
 uses temporary configuration and no model account.
+
+Claude Code CLI uses a logs-specific HTTP/protobuf destination and
+authentication header in the user settings environment. The picker enables
+telemetry and selects the OTLP log exporter. It leaves metrics and trace
+destinations alone. A global or logs-specific destination can block setup.
+The receiver requires the Claude Code service resource and matches the
+tool-use ID inside its session. It discards prompts, outputs and error
+messages. A rejected decision carries no execution verdict or timing.
