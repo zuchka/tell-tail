@@ -7,3 +7,6 @@ pub(crate) mod log;
 
 #[cfg(test)]
 pub(crate) mod fixture;
+
+#[cfg(test)]
+pub(crate) mod files;
