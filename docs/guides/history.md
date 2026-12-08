@@ -60,3 +60,7 @@ Uncheck **Remember activity** in the picker and confirm to stop saving new recor
 historical and counts only newly observed results in the live strip. The
 project reader keeps offsets and summaries in memory and never starts
 another history writer. Closing Watch leaves Pi's own session files alone.
+
+With Pi live monitoring and **Remember activity** enabled, the shared
+collector can retain summaries from the extension. This never imports
+older Pi transcripts into the archive.

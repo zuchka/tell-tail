@@ -95,3 +95,9 @@ It follows the Pi home, session directory environment override and absolute
 or home-relative user session directory. A one-off client flag may point
 elsewhere. Unsaved sessions produce no file. Watch checks up to 32 recent
 files and 128 KiB per tail and marks incomplete coverage partial.
+
+On macOS, **Pi · live extension and timing** adds a bundled read-only
+observer to Pi's user extensions. Reload Pi after confirming. It follows
+starts, progress and finalized calls, including unsaved sessions. A tool
+can finish preflight with an error before executing. Missing execution
+time stays unknown. No package install is needed.

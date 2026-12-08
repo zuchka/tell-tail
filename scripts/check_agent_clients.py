@@ -304,6 +304,85 @@ def claude(root, inspect):
         )
 
 
+def pi_model(root, n):
+    for name, fields in anthropic(root, n):
+        if name == "content_block_start" and n == 1:
+            fields["content_block"]["name"] = "bash" if fields["index"] == 0 else "read"
+        if name == "content_block_delta" and n == 1:
+            fields["delta"]["partial_json"] = json.dumps(
+                dict(command=COMMAND)
+                if fields["index"] == 0
+                else dict(path=str(root / "absent.log"))
+            )
+        yield name, fields
+
+
+def pi(root, inspect):
+    root = root.resolve()
+    home = root / "pi home"
+    ext = home / "extensions/tell-tail.ts"
+    ext.parent.mkdir(parents=True)
+    with (
+        collector(root, False) as (_, port, trace),
+        model(lambda n: pi_model(root, n)) as url,
+    ):
+        grant = root / "key.agents/pi.grant"
+        grant.parent.mkdir(mode=0o700)
+        grant.write_text(
+            json.dumps(
+                dict(
+                    agent="pi", token=os.urandom(32).hex(), inspect=inspect, port=trace
+                )
+            )
+        )
+        grant.chmod(0o600)
+        source = Path(__file__).resolve().parents[1] / "src/tool_trace/service/pi.ts"
+        ext.write_text(
+            source.read_text().replace("__GRANT_PATH__", json.dumps(str(grant)))
+        )
+        (home / "models.json").write_text(
+            json.dumps(
+                dict(
+                    providers=dict(
+                        probe=dict(
+                            baseUrl=url,
+                            api="anthropic-messages",
+                            apiKey="test",
+                            models=[dict(id="claude-sonnet-4-6", name="test")],
+                        )
+                    )
+                )
+            )
+        )
+        client = env(root)
+        client["PI_CODING_AGENT_DIR"] = str(home)
+        run = subprocess.run(
+            [
+                "pi",
+                "--offline",
+                "--mode",
+                "json",
+                "--model",
+                "probe/claude-sonnet-4-6",
+                *(["--no-session"] if inspect else []),
+                "-p",
+                "Use the local test tools",
+            ],
+            cwd=root,
+            env=client,
+            capture_output=True,
+            timeout=30,
+        )
+        assert run.returncode == 0, (run.returncode, run.stderr[:500])
+        page = calls(port, 2)
+        results = page["calls"]
+        assert len(results) == 2 and all(c["origin"]["agent"] == "pi" for c in results)
+        assert sorted(c["tool_error"] for c in results) == [False, True]
+        assert all(c["duration_ms"] is not None for c in results)
+        assert any("inspection" in c for c in results) == inspect
+        assert bool(list(home.glob("sessions/**/*.jsonl"))) != inspect
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["codex"]:
         assert shutil.which(name), f"{name} not installed"

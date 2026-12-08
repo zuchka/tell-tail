@@ -131,7 +131,9 @@ impl Event {
             timestamp_ms: self.time_ms,
             duration_ms: self.duration_ms,
             execution_success: self.success,
-            tool_error: None,
+            tool_error: (agent == Agent::Pi
+                && matches!(self.phase, Phase::Failed | Phase::Completed))
+            .then_some(self.phase == Phase::Failed),
         };
         o.validate().map_err(|_| Invalid("invalid_bridge_event"))?;
         Ok(o)

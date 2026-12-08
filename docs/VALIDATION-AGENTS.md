@@ -104,3 +104,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 5.1 · Follow bounded project-matched Pi session tails after selection
 
 `cargo test --locked --lib project::pi` passed rotation, partial record, large tail, project exclusion and fork fixtures against Pi 1.5.2’s documented format. All ten `python scripts/check_project_terminal.py` cases passed after a default build. New results appeared once, old failures stayed historical across reopen, and no extension was written. Next, test the bundled observer with real Pi.
+
+## 5.2 · Bundle a passive Pi lifecycle observer in reviewed project setup
+
+`cargo test --locked --lib service::pi` passed install, toggle, repeat, removal and collision checks. After a default build, `python scripts/check_agent_clients.py pi` passed Pi 1.5.2 with local mock inference and a real receiver in both saved and unsaved modes. Bash and read delivered two distinct timed results with opposite tool error flags. The first probe overlapped an older build and was rerun after linking. Next, check identity and simultaneous readers.

@@ -329,7 +329,7 @@ Claude Code tool results and passive Claude MCP diagnostics are separate.
   offsets privately in memory. Handle partial lines, rotation, forks, disabled
   saving and large files. Show previous records as historical. Store only
   permitted summaries. Never display old data as new live traffic.
-- [ ] **5.2 — Install a bundled live observer.** Use Pi's supported extension
+- [x] **5.2 — Install a bundled live observer.** Use Pi's supported extension
   loading mechanism, with no package-manager step for the user. Subscribe to
   `tool_execution_start`, `tool_execution_update` and `tool_execution_end`.
   Correlate `toolCallId`, `isError` and optional `durationMs`. A finalized

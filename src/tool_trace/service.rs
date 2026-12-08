@@ -21,6 +21,7 @@ pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
+pub mod pi;
 pub mod preferences;
 pub mod shared;
 

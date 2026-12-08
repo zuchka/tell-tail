@@ -61,3 +61,9 @@ session tails while Watch is open. These files can contain sensitive text.
 The reader keeps tool names, outcomes, timing and correlation evidence,
 discards message content and ignores conversation branch links. Pi's own
 install and update telemetry preference does not control session saving.
+
+The optional Pi observer sends tool summaries to the authenticated
+loopback receiver across projects. Inspection adds bounded command text
+and explicit tool-parent IDs. The observer discards partial results,
+outputs and prompts. Uncheck live monitoring in **s** and confirm to
+remove the owned extension. Reload Pi to unload the previous instance.

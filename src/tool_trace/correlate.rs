@@ -117,7 +117,10 @@ impl Tracked {
                 }
             }
         }
-        if c.duration_basis != Some(DurationBasis::SourceReported) && c.status != Status::Denied {
+        if c.origin.agent != super::agent::Agent::Pi
+            && c.duration_basis != Some(DurationBasis::SourceReported)
+            && c.status != Status::Denied
+        {
             c.duration_ms = c
                 .completed_ms
                 .zip(c.started_ms)

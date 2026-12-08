@@ -65,6 +65,21 @@ impl Options {
             && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         {
             for c in &inventory.candidates {
+                if c.agent == Agent::Pi
+                    && (c.executable
+                        || c.settings_present
+                        || crate::project::agents::pi_home(&home)
+                            .join("extensions/tell-tail.ts")
+                            .is_file())
+                {
+                    options.adapter(
+                        c.agent,
+                        service::pi::read(root, &home),
+                        service::pi::settings,
+                        true,
+                        "Reload Pi to update the live extension.",
+                    );
+                }
                 if c.agent == Agent::ClaudeCode && (c.executable || c.desktop || c.settings_present)
                 {
                     options.code_tab = c.desktop;
@@ -197,6 +212,7 @@ impl Options {
         match key {
             Monitor(Codex) => "Monitor tool calls and timing".into(),
             Inspect(Codex) => "Inspect commands and nested calls".into(),
+            Monitor(Agent::Pi) => "Pi · live extension and timing".into(),
             Monitor(a) => format!("{} · tool calls and timing", a.label()),
             Inspect(a) => format!("{} · inspect commands", a.label()),
             History => self.retention.map_or_else(

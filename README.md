@@ -144,3 +144,7 @@ the shared Codex CLI and Desktop exporter after review. See the
 Claude Code CLI can send tool outcomes and durations to that receiver.
 Select **Claude Code · All projects** and restart Claude Code after review.
 Passive Claude Desktop MCP diagnostics are a separate source.
+
+Select **Pi** for this project's saved sessions. For unsaved sessions
+on macOS, enable the Pi live extension in the same picker and reload Pi.
+The [source guide](docs/guides/sources.md#pi-saved-sessions) covers both.
