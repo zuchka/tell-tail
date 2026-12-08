@@ -318,7 +318,13 @@ impl Picker {
                     theme::MUTED,
                 )
             });
-            lines.push(Line::from("↑↓  Space Toggle  a Add file  c Clear  v Check"));
+            lines.push(Line::from(
+                if cfg!(all(feature = "web", target_os = "macos")) {
+                    "↑↓ Space  a Add file  c Clear  v Check  r Repair"
+                } else {
+                    "↑↓ Space Toggle  a Add file  c Clear"
+                },
+            ));
             lines.push(Line::styled(
                 if self.options.pending(self.show_tools()) {
                     "Enter Review changes   Esc Cancel   q Quit"
@@ -463,6 +469,8 @@ impl Picker {
                         .cursor
                         .saturating_sub(self.capacity(usize::from(size.height)))
                 }
+                #[cfg(feature = "web")]
+                KeyCode::Char('r') => self.message = self.options.repair().into(),
                 #[cfg(feature = "web")]
                 KeyCode::Char('v') => {
                     let agent = self.options.focused_agent(self.cursor).or_else(|| {

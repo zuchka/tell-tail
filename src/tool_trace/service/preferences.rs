@@ -68,7 +68,9 @@ impl Capture {
             (true, true) if inspect != self.inspect => {
                 vec!["upgrade".into(), format!("--inspect-calls={inspect}")]
             }
-            (true, true) if upgrade && self.needs_upgrade => vec!["upgrade".into()],
+            (true, true) | (false, false) if upgrade && (self.enabled || self.ports.is_some()) => {
+                vec!["upgrade".into()]
+            }
             _ => vec![],
         }
     }
@@ -117,6 +119,16 @@ mod tests {
             ..on
         };
         for (was, enabled, detail, expected) in [
+            (on, true, false, vec!["upgrade"]),
+            (
+                Capture {
+                    ports: Some((12345, 23456)),
+                    ..off
+                },
+                false,
+                false,
+                vec!["upgrade"],
+            ),
             (off, true, true, vec!["enable", "--inspect-calls"]),
             (off, true, false, vec!["enable"]),
             (on, true, true, vec!["upgrade", "--inspect-calls=true"]),

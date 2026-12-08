@@ -168,3 +168,7 @@ The fixture generator changed only tool note details. `cargo test --locked --lib
 ## 8.3b · Drive the packaged picker through real isolated Codex, Claude and Pi clients
 
 `python scripts/check_agent_install.py` passed from an extracted Cargo package using a test-only launchd label and ports. A single reviewed `tell-tail .` activated all three clients against mock models. Verified cancellation, five calls without duplicated Pi results, two simultaneous projects, resume, v delivery check, removal and original Claude bytes. The first harness stopped draining the PTY while awaiting inference and hit backpressure. Continuously draining it fixed the test. `check_terminal.py --monitor --alerts`, multi, attached, twelve project checks and backpressure all passed.
+
+## 8.3c · Offer reviewed collector repair without reconfiguring clients
+
+macOS 27 arm64, default build. `cargo test --locked --lib service::preferences` passed both lifecycle selection tests. `cargo build --locked` and the managed and empty picker PTYs passed at 48 × 14, including staging repair, reviewing and undoing it. Resume keeps the files usable when ownership has drifted. Next, verify the feature-reduced builds and apply repair in the disposable installation.

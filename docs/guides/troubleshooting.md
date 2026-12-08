@@ -72,3 +72,13 @@ Optional inspection allows bounded command previews and explicit parent
 tool links where supplied. Legacy Cursor terminal support and actual
 delivery from both clients remain unverified. Follow the client's own
 trust prompts for your project. Tell-Tail never grants trust.
+
+### Repair a stopped local collector
+
+In live Watch press **s**, then **r** on a Mac with an owned collector.
+Review the restart with **Enter** and confirm with **y**. The restart
+clears live evidence, preserves the receiver credential and leaves the
+archive alone. Press **v** on a configured exporter or observer to check
+local delivery. A healthy receiver can still be waiting for its first
+real result. If another tool owns the settings, leave them alone and
+keep watching the files. A manual edit can prevent automatic repair.

@@ -328,6 +328,9 @@ def managed(home):
         with Pane(home, "project") as t:
             t.expect("[ ] Show Codex tools", "all chats", "0 selected", "[x] Monitor tool calls",
                      "[x] Inspect commands", "[ ] Remember activity")
+            t.expect("Enter reviews collector repair", key=b"r")
+            t.expect("Repair and restart", "clear live activity", key=b"\r")
+            t.expect("Collector repair cancelled",key=b"nr")
             t.expect("[ ] Inspect commands", "[ ] Monitor tool calls", key=b"\x1b[H ")
             t.expect("Stop the service", "Restart Codex", key=b"\r")
             t.quit()

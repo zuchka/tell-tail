@@ -44,6 +44,7 @@ pub(super) struct Options {
     retention: Option<Retention>,
     choices: Vec<Choice>,
     legacy: bool,
+    repair: bool,
     code_tab: bool,
     #[cfg(feature = "web")]
     adapters: Vec<Adapter>,
@@ -174,7 +175,7 @@ impl Options {
         self.choices.iter().any(|c| c.key == key && c.changed())
     }
     pub(super) fn can_resume(&self) -> bool {
-        self.tools() && !self.legacy
+        !self.legacy
     }
     pub(super) fn enabled(&self, agent: Agent) -> bool {
         self.on(Monitor(agent))
@@ -222,8 +223,28 @@ impl Options {
         }
         Ok(())
     }
+    #[cfg(feature = "web")]
+    pub fn repair(&mut self) -> &'static str {
+        if self.capture.is_none()
+            || !self
+                .choices
+                .iter()
+                .any(|c| matches!(c.key, Monitor(_)) && c.current == Some(true))
+        {
+            return "No owned collector to repair";
+        }
+        self.repair = !self.repair;
+        if self.repair {
+            "Enter reviews collector repair · r Undo"
+        } else {
+            "Collector repair cancelled"
+        }
+    }
     fn upgrade(&self, show_tools: bool) -> bool {
-        self.legacy && self.tools() && show_tools
+        self.repair
+            || (self.legacy
+                && self.tools()
+                && (show_tools || self.choices.iter().any(Choice::changed)))
     }
     pub(super) fn pending(&self, show_tools: bool) -> bool {
         self.upgrade(show_tools) || self.choices.iter().any(Choice::changed)
@@ -331,7 +352,11 @@ impl Options {
             }
         }
         if self.upgrade(show_tools) {
-            lines.push(Line::from("Update the older background collector"));
+            lines.push(Line::from(if self.repair {
+                "Repair and restart the local collector"
+            } else {
+                "Update the older background collector"
+            }));
         }
         lines.push(Line::default());
         if self.changed(Monitor(Codex)) && self.tools() {
@@ -341,7 +366,7 @@ impl Options {
             || self.changed(Inspect(Codex))
             || self.upgrade(show_tools)
         {
-            lines.push(Line::from(if self.tools() {
+            lines.push(Line::from(if self.tools() || self.repair {
                 "Restart collector and clear live activity."
             } else if Agent::ALL
                 .into_iter()
