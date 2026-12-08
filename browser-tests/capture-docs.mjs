@@ -211,6 +211,23 @@ async function mcp() {
   });
 }
 
+async function review() {
+  await capture(await monitorDesktop(['--demo']), '', async (p, shot) => {
+    await p.locator('#notes button').filter({hasText:'status'}).click();
+    await p.locator('#reliability > summary').click();
+    await p.getByLabel('Reliability group').selectOption('execution');
+    await p.locator('[data-metric=reported_failure]').click();
+    await p.locator('#members tbody').getByText('status',{exact:true}).waitFor();
+    await p.getByText(/Export covers all 4 records/).waitFor();
+    await shot('inspect-count', '#reliability');
+    await p.setViewportSize({width:360,height:900});
+    await p.getByRole('button',{name:'Preview incident export'}).click();
+    await p.getByRole('button',{name:'Save selected incident'}).waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot('inspect-export','.save-incident');
+  });
+}
+
 async function investigations() {
   const fn = join(home, 'calls.ndjson');
   await writeFile(fn, await fixture('tool-trace/reliability.ndjson'));
@@ -281,7 +298,7 @@ async function stream() {
 }
 
 try {
-  const tasks = { watch, activity, inspection, investigations, history, mcp, stream };
+  const tasks = { watch, review, activity, inspection, investigations, history, mcp, stream };
   const selected = process.env.CAPTURE?.split(',') || Object.keys(tasks);
   const results = await Promise.allSettled(selected.map(name => tasks[name]()));
   for (const result of results) if (result.status === 'rejected') { console.error(result.reason); process.exitCode = 1; }
