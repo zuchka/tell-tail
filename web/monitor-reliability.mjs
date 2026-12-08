@@ -23,7 +23,7 @@ function choice(label, options) {
   return select;
 }
 
-function readerLink(label, href) {
+export function readerLink(label, href) {
   const a = el('a','',label);
   a.href = '/activity/reliability' + new URL(href, location.origin).search;
   a.target = '_blank';
@@ -70,6 +70,7 @@ function counts(group, link) {
 // Follow signed pages and their witnesses in place. Keep only URLs for
 // retracing steps, not an accumulating copy of a busy collector's records.
 function drill(target, pin, lifetime, expired) {
+  const selection = new URL(pin.href, location.origin).searchParams;
   let pending, origin;
   const trail = [];
   function link(label, href) {
@@ -114,7 +115,8 @@ function drill(target, pin, lifetime, expired) {
       const id = url.pathname.match(/^\/api\/activity\/item\/(\d+)$/)?.[1];
       if (url.origin !== location.origin || (!id && url.pathname !== '/api/activity/reliability/evidence')
         || url.searchParams.has('input') || url.searchParams.get('epoch') !== pin.epoch
-        || url.searchParams.get('as_of') !== pin.as_of) throw Error();
+        || url.searchParams.get('as_of') !== pin.as_of
+        || ['dataset','floor'].some(key => url.searchParams.get(key) !== selection.get(key))) throw Error();
       const r = await fetch(url,{signal,cache:'no-store'});
       if (signal.aborted) return;
       if (r.status === 410) return expired();
@@ -135,6 +137,21 @@ function drill(target, pin, lifetime, expired) {
     }
   }
   return link;
+}
+
+export function reviewGroup(target, data, group, current, expired) {
+  const members = el('div','members');
+  const link = drill(members,data,current,expired);
+  const save = el('div','save-incident');
+  const size = group.record_count === 1 ? '1 record' : 'all ' + group.record_count + ' records';
+  save.append(el('p','','Export covers ' + size + ' in the selected group and time range.'));
+  offerSave(save,group,{signal:current,link,expired,narrower(info) {
+    info.append(el('p','','Choose a shorter range above or open the full investigation to set exact times.'));
+  }});
+  target.append(...counts(group,link), link('Highlights and records',group.investigation_href), members,
+    el('p','context',coverageText(data.coverage)), save,
+    readerLink('Full investigation at this snapshot (new tab)',group.investigation_href));
+  return members;
 }
 
 export function reviewSelection(target, frame, row, note, mark, signal) {
@@ -176,20 +193,9 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
       const d = group.dimensions;
       const client = frame.demo ? 'Demo' : clientNames[d.client] || d.client;
       const title = [d.provider,d.tool,d.server,d.scope && 'Run containing #' + note.id,client].filter(Boolean).join(' · ');
-      const members = el('div');
-      members.id = 'members';
-      const link = drill(members,data,current,expired);
-      const save = el('div','save-incident');
-      const size = group.record_count === 1 ? '1 record' : 'all ' + group.record_count + ' records';
-      save.append(el('p','','Export covers ' + size + ' in the selected group and time range.'));
-      offerSave(save,group,{signal:current,link,expired,narrower(info) {
-        info.append(el('p','','Choose a shorter range above or open the full investigation to set exact times.'));
-      }});
       body.replaceChildren(el('strong','',title),
-        el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'),
-        ...counts(group,link), link('Highlights and records',group.investigation_href), members,
-        el('p','context',coverageText(data.coverage)), save,
-        readerLink('Full investigation at this snapshot (new tab)',group.investigation_href));
+        el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'));
+      reviewGroup(body,data,group,current,expired).id = 'members';
     } catch {
       if (!current.aborted) body.textContent = 'Reliability unavailable. Reopen to retry.';
     }
