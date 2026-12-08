@@ -69,3 +69,38 @@ test('one-file minute matches the terminal readout and three exact request recei
   assert.deepEqual(await page.locator('#notes .evidence span:first-child').allTextContents(), ['10:42:42','10:42:40','10:42:38']);
   assert.deepEqual(await page.locator('#notes .evidence span:last-child').allTextContents(), ['req-614','req-608','req-601']);
 });
+
+test('keyboard Inspect pins the chosen mark, restores focus and scroll, and never substitutes an adjacent preview', async t => {
+  const { page, url } = await setup(t);
+  const one = structuredClone({ ...fixture, rows: fixture.rows.slice(0,1) });
+  one.rows[0].notes.splice(1, 1);
+  await page.route('**/api/monitor/browser', r => r.fulfill({ json: one }));
+  await page.setViewportSize({width: 360,height: 410});
+  await page.goto(url);
+  const newest = page.locator('#strip button').last();
+  await newest.focus();
+  await page.keyboard.press('ArrowLeft');
+  const y = await page.evaluate(() => scrollY);
+  await page.keyboard.press('Enter');
+  await wait(page, '#preview', 'unavailable for this interval');
+  assert.equal(await page.locator('#next').isDisabled(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => scrollY), y);
+  assert.ok(await page.locator('#strip button').nth(28).evaluate(b => b === document.activeElement));
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await wait(page, '#preview', 'req-601');
+  await page.locator('#back').click();
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
+  await page.locator('#inspect').click();
+  await wait(page, '#preview', 'req-614');
+  await page.keyboard.press('ArrowRight');
+  await wait(page, '#preview', 'req-601');
+  one.sequence = '10';
+  one.rows[0].status = 'Complete';
+  await wait(page, '#connection', 'Complete');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#status').textContent(), 'Following file');
+  await page.locator('#freeze').click();
+  await wait(page, '#status', 'Complete');
+});

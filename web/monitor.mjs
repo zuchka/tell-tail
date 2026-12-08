@@ -25,7 +25,9 @@ function last(frame, row) {
 function strip(target, row) {
   if (!target.children.length) {
     for (let i = 0; i < 30; i++) {
-      const mark = node('span', 'mark');
+      const mark = node('button', 'mark');
+      mark.onclick = () => inspect(i, 0);
+      mark.tabIndex = i === 29 ? 0 : -1;
       mark.append(node('i'));
       target.append(mark);
     }
@@ -38,6 +40,7 @@ function strip(target, row) {
     const empty = !m.seconds && m.records === '0';
     const value = empty ? 'Unobserved' : `${plural(m.records, 'record')} · ${m.seconds}s covered · ${plural(m.errors, 'error')}`;
     const label = `−${60 - i * 2}s to −${58 - i * 2}s · ${value}`;
+    mark.classList.remove('chosen');
     mark.title = label;
     mark.setAttribute('aria-label', label);
     bar.className = error ? 'failure' : rates[i] ? '' : 'idle';
@@ -73,8 +76,9 @@ function evidence(row) {
   const list = $('notes');
   while (list.childElementCount > notes.length) list.lastChild.remove();
   notes.forEach((n, i) => {
-    const el = list.children[i] || list.appendChild(node('div'));
-    el.className = 'evidence' + (http ? ' http' : '') + (i === 0 ? ' selected' : '');
+    const el = list.children[i] || list.appendChild(node('button'));
+    el.onclick = () => inspect(null, i);
+    el.className = 'evidence' + (http ? ' http' : '') + ((inspection ? inspection.notes[inspection.index] === n : selected === i) ? ' selected' : '');
     const fields = [clock(n.received_ms), ...(http ? requests[i] : [n.title, n.fatal ? 'FATAL' : 'ERROR'])];
     while (el.childElementCount > fields.length) el.lastChild.remove();
     fields.forEach((value, j) => {
@@ -92,11 +96,89 @@ function evidence(row) {
   text($('coverage'), coverage.join(' · '));
 }
 
+let inspection, selected = 0;
+const currentRow = () => shown?.rows[0];
+
+function inspect(mark = null, index = selected) {
+  if (!shown || !currentRow()) return;
+  const row = currentRow();
+  const notes = mark === null ? row.notes : row.notes.filter(n => n.mark === mark);
+  const restore = inspection?.restore || { target: document.activeElement, y: scrollY };
+  inspection = { mark, notes, index: Math.min(index, Math.max(0, notes.length - 1)), restore };
+  frozen = true;
+  paint();
+  status(connection);
+  $('back').focus({ preventScroll: true });
+  $('focus').scrollIntoView({ block: 'nearest' });
+}
+
+function detail(row) {
+  const open = !!inspection;
+  document.body.classList.toggle('inspecting', open);
+  for (const id of ['detail', 'back', 'steps']) $(id).hidden = !open;
+  for (const id of ['watch', 'inspect']) $(id).hidden = open;
+  if (!open) return;
+  const { notes, index, mark } = inspection;
+  const note = notes[index];
+  $('prev').disabled = !index;
+  $('next').disabled = index + 1 >= notes.length;
+  text($('position'), notes.length ? `${index+1}/${notes.length}` : '0/0');
+  const interval = mark === null ? '' : $('strip').children[mark].title;
+  text($('when'), [interval, note && `Received ${clock(note.received_ms)} · #${note.id}`].filter(Boolean).join(' · ') || 'Source details');
+  const missing = mark !== null && row.marks[mark].errors !== '0';
+  text($('preview'), note ? note.title : missing ? 'Error evidence unavailable for this interval.' : 'No retained preview for this selection.');
+  const facts = note ? [...note.details] : [];
+  if (mark !== null && BigInt(row.marks[mark].errors) > notes.filter(n => n.failed).length) {
+    facts.push('Some error previews for this interval are unavailable.');
+  }
+  text($('facts'), facts.join('\n'));
+  text($('context').querySelector('div'), row.context.join('\n'));
+  if (!note) $('context').open = true;
+  const cursor = mark ?? note?.mark;
+  if (cursor != null) $('strip').children[cursor].classList.add('chosen');
+}
+
+function leave(resume) {
+  const restore = inspection?.restore;
+  inspection = null;
+  frozen = !resume;
+  $('context').open = false;
+  paint();
+  status(connection);
+  if (restore) {
+    const target = restore.target?.isConnected && restore.target !== document.body ? restore.target : $('inspect');
+    target.focus({ preventScroll: true });
+    window.scrollTo(0, restore.y);
+  }
+}
+function step(delta) {
+  const next = inspection.index + delta;
+  if (next < 0 || next >= inspection.notes.length) return;
+  inspection.index = next;
+  const trigger = document.activeElement;
+  paint();
+  if (trigger.disabled) $(delta > 0 ? 'prev' : 'next').focus({ preventScroll: true });
+}
+$('inspect').onclick = () => inspect();
+$('back').onclick = () => leave(false);
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('strip').onkeydown = event => {
+  if (!['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+  event.preventDefault();
+  const peer = event.key === 'ArrowRight' ? event.target.nextElementSibling : event.target.previousElementSibling;
+  if (peer) {
+    event.target.tabIndex = -1;
+    peer.tabIndex = 0;
+    peer.focus();
+  }
+};
+
 let latest, shown, frozen = false;
 function paint() {
   if (!frozen) shown = latest;
   if (!shown) return;
-  const row = shown.rows[0];
+  const row = currentRow();
   $('empty').hidden = !!row;
   $('focus').hidden = !row;
   $('freeze').disabled = !row;
@@ -118,6 +200,7 @@ function paint() {
     ? `${plural(log.records, 'record')} in ${log.seconds}s · Avg ${average(log.records, log.seconds)}/s`
     : 'No completed seconds yet');
   strip($('strip'), row);
+  detail(row);
   evidence(row);
 }
 
@@ -125,19 +208,28 @@ let connection = 'Connecting';
 function status(value) {
   connection = value;
   const trouble = ['Stale', 'Invalid frame', 'Reconnecting'].includes(value);
-  $('notice').hidden = !trouble;
-  text($('connection'), trouble ? value + (shown ? ' · Last valid view retained' : ' · Waiting for data') : '');
+  const now = latest?.rows.find(r => r.key === currentRow()?.key);
+  const changed = frozen && (!now || now.revision !== currentRow()?.revision
+    || ['Complete','Stopped','Failed','Paused','Stale'].includes(now.status) && currentRow()?.status !== now.status);
+  $('notice').hidden = !trouble && !changed;
+  $('retry').hidden = !trouble;
+  text($('connection'), trouble ? value + (shown ? ' · Last valid view retained' : ' · Waiting for data') : changed ? (now ? 'Current source · ' + now.status + ' · Go live to refresh' : 'Source removed · Frozen evidence retained') : '');
   text($('state'), frozen ? 'Frozen' : trouble ? 'Offline' : value);
 }
 function freeze() {
-  frozen = !frozen;
-  paint();
-  status(connection);
+  if (shown) leave(frozen);
 }
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || !shown) return;
-  if (event.key === ' ' && !event.target.closest('button, a, input, select, dialog')) {
+  if (event.target.closest('dialog, input, select, textarea')) return;
+  if (event.key === 'Escape' && inspection) return leave(false);
+  if (inspection && !event.target.closest('#strip') && ['ArrowRight','ArrowLeft'].includes(event.key)) {
+    event.preventDefault();
+    return step(event.key === 'ArrowRight' ? 1 : -1);
+  }
+  if (event.key === 'Enter' && event.target === document.body && !inspection) return inspect();
+  if (event.key === ' ' && !event.target.closest('button, a, summary')) {
     event.preventDefault();
     freeze();
   }

@@ -89,3 +89,20 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
   button { min-height: 38px; padding-inline: 10px }
 }
 @media (max-width: 345px) { .window { display: none } #state { margin-left: auto } }
+#inspect, #steps { margin-left: auto }
+#steps { display: flex; align-items: center; gap: 9px; font: 12px var(--mono) }
+#steps, #inspect, #back { flex: none }
+#detail { overflow-wrap: anywhere; font-size: 13px }
+#preview { white-space: pre-wrap; font: 13px/1.6 var(--mono); background: var(--subtle); padding: 12px 14px; border-radius: 5px; margin: 8px 0 }
+#facts, #context div { white-space: pre-wrap; color: var(--tt-muted) }
+#context summary { cursor: pointer; color: var(--tt-accent); margin-top: 6px }
+.strip button.mark { min-height: 0; touch-action: manipulation }
+.mark.chosen { outline: 2px solid var(--tt-accent); outline-offset: 1px }
+body.inspecting .identity { flex-wrap: wrap }
+body.inspecting h1 { white-space: normal; overflow-wrap: anywhere }
+body.inspecting #steps { margin-left: auto }
+@media (max-width: 640px) {
+  body.inspecting .identity { justify-content: space-between }
+  body.inspecting h1 { order: 1; flex-basis: 100% }
+  body.inspecting #status { order: 2 }
+}

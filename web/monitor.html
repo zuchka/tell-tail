@@ -23,7 +23,18 @@
   <main>
     <section id="focus" aria-label="Selected source" hidden>
       <div class="identity">
+        <button id="back" hidden>← Back</button>
         <h1 id="name"></h1><span id="status"></span>
+        <button id="inspect" class="primary">Inspect</button>
+        <div id="steps" hidden>
+          <button id="prev">Prev</button><span id="position"></span><button id="next">Next</button>
+        </div>
+      </div>
+      <div id="detail" hidden>
+        <strong id="when"></strong>
+        <pre id="preview"></pre>
+        <div id="facts"></div>
+        <details id="context"><summary>Source details</summary><div></div></details>
       </div>
       <div id="watch">
         <div class="measure">
