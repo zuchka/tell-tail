@@ -54,6 +54,9 @@ test('the MCP-only monitor includes live exported calls without inspection input
   await page.locator('#name').getByText('Codex').waitFor();
   await page.locator('#finding').getByText('1 failed').waitFor();
   await page.locator('#inspect').click();
+  await page.locator('#facts').getByText('Reported failure').waitFor();
+  await page.locator('#facts').getByText('123 ms · source reported').waitFor();
+  assert.equal(await page.locator('#record-link').isVisible(),false);
   assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE/);
 });
 
@@ -66,9 +69,13 @@ test('collector evidence links retain the selected revision and expose only supp
   const pin = new URL(await link.getAttribute('href'),server.url).searchParams;
   assert.equal(pin.get('id'),id);
   assert.ok(pin.get('as_of') && pin.get('epoch'));
+  const popup = page.waitForEvent('popup');
   await link.click();
-  await page.locator('#results').getByText(/Record /).first().waitFor();
-  await page.goto(server.url);
+  const full = await popup;
+  await full.locator('#results').getByText(/Record /).first().waitFor();
+  await full.close();
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
+  assert.ok((await page.locator('#when').textContent()).endsWith('#' + id));
   await page.locator('#explore').click();
   assert.doesNotMatch(await page.locator('#investigations').innerText(), /trace setup|Desktop log counts|doctor/i);
   await page.getByRole('button',{name:'Sources',exact:true}).click();

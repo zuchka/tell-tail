@@ -95,6 +95,10 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #detail { overflow-wrap: anywhere; font-size: 13px }
 #preview { white-space: pre-wrap; font: 13px/1.6 var(--mono); background: var(--subtle); padding: 12px 14px; border-radius: 5px; margin: 8px 0 }
 #facts, #context div { white-space: pre-wrap; color: var(--tt-muted) }
+.inspect-fields { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 4px 16px; margin: 8px 0; color: var(--tt-text) }
+.inspect-fields dt { color: var(--tt-muted) }
+.inspect-fields dd { margin: 0; overflow-wrap: anywhere }
+.inspect-fields .bad, .inspect-fields .good { font-weight: 600 }
 #context summary { cursor: pointer; color: var(--tt-accent); padding-block: 8px; font-weight: 550 }
 #measurements { line-height: 1.65 }
 #charts { display: inline-block; margin-top: 8px }

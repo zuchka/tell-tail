@@ -172,8 +172,12 @@ test('split focus keeps the selected identity and honest outcomes at both sides 
   await wait(page, '#notes', 'Process exit 1');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await wait(page, '#facts', 'Host Completed');
-  await wait(page, '#facts', 'Process exit 1');
+  assert.deepEqual(await page.locator('#facts dd').allTextContents(), [
+    'Completed', 'Reported success', 'Unknown', 'Exit 1', 'Unknown',
+    '10:42:40.900 UTC · start unseen', '10:42:40.900 UTC',
+  ]);
+  await page.locator('#next').click();
+  assert.doesNotMatch(await page.locator('#facts').innerText(), /Exit 1/);
   await page.keyboard.press('Escape');
   await page.locator('#freeze').click();
   await rows.last().click();

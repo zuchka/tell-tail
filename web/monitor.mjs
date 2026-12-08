@@ -2,6 +2,7 @@ import { drawStrip } from './time-strip.mjs';
 import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
 import { updateInputs } from './log-sources.mjs';
+import { renderFacts } from './monitor-inspect.mjs';
 
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
@@ -240,11 +241,10 @@ function detail(row) {
   text($('when'), [interval, note && `Received ${clock(note.received_ms)} · #${note.id}`].filter(Boolean).join(' · ') || 'Source details');
   const missing = mark !== null && row.marks[mark].errors !== '0';
   text($('preview'), note ? note.title : missing ? 'Error evidence unavailable for this interval.' : 'No retained preview for this selection.');
-  const facts = note ? [...note.details] : [];
+  renderFacts($('facts'), note);
   if (mark !== null && BigInt(row.marks[mark].errors) > notes.filter(n => n.failed).length) {
-    facts.push('Some error previews for this interval are unavailable.');
+    $('facts').append('\nSome error previews for this interval are unavailable.');
   }
-  text($('facts'), facts.join('\n'));
   // These counts belong to the same publication as the selected preview.
   // The independent metrics reader can already be on a later revision.
   const managed = /^managed:[0-9]+$/.test(row.key);
