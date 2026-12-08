@@ -99,11 +99,16 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
   button { min-height: 38px; padding-inline: 10px }
 }
 @media (max-width: 460px) {
-  body[data-kind=activity] .brand { font-size: 0; gap: 0 }
+  .past .brand { font-size: 0; gap: 0 }
+  #history-filters select { field-sizing: content; min-height: 38px }
   #history-panel .identity { flex-wrap: wrap }
   #history-title { white-space: normal }
 }
-@media (max-width: 345px) { #minute-label { display: none } #state { margin-left: auto } }
+@media (max-width: 345px) {
+  body[data-kind=activity] .brand { font-size: 0; gap: 0 }
+  #minute-label { display: none }
+  #state { margin-left: auto }
+}
 #inspect, #steps { margin-left: auto }
 #steps { display: flex; align-items: center; gap: 9px; font: 12px var(--mono) }
 #steps, #inspect, #back { flex: none }

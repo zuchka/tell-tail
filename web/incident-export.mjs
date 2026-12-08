@@ -29,7 +29,7 @@ export function offerSave(target,selection,{signal,link,expired,narrower}) {
     const p=await r.json(), s=p.selection;
     if(signal.aborted || !section.isConnected)return;
     const range=s.since==null?'All retained times':stamp(s.since)+' to '+stamp(s.until)+' (exclusive)';
-    const size=el('p');size.append(link(p.records+' records',p.records_href),' · '+p.bytes+' bytes · '+p.source+' · '+p.adapter);
+    const size=el('p');size.append(link(p.records+(p.records===1?' record':' records'),p.records_href),' · '+p.bytes+' bytes · '+p.source+' · '+p.adapter);
     info.append(el('h3','','Export preview'),size,
       el('p','',s.dataset+' · '+s.clock+' clock · '+range+'. Dated source evidence spans '+stamp(p.first_ms)+' to '+stamp(p.last_ms)+'.'),
       el('p','','Includes normalized outcomes, timing, numeric exit codes, source references, coverage, metric members and witnesses. Identifiers are local to the file.'),

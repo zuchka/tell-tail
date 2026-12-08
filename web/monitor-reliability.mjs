@@ -49,7 +49,8 @@ function counts(group, link) {
     }
     return [el('dt','',label),value];
   }
-  if (group.metrics.calls) {
+  if (group.metrics.uncorrelated?.value) main.append(...add('Uncorrelated observations','uncorrelated'));
+  if (group.metrics.calls?.value) {
     main.append(...add('Identified calls','calls'), ...add('Reported failure','reported_failure'));
     for (const [key, label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
       const rate = group.rates[key];
@@ -58,9 +59,10 @@ function counts(group, link) {
     }
     if (group.metrics.timed.value) main.append(...add('p50 / p95','p50','p95'));
     else main.append(el('dt','','p50 / p95'),el('dd','context','No timings'));
-  } else {
+  } else if (group.metrics.observations) {
     for (const key of ['observations','failures','ready','groups','recovered']) main.append(...add(metricName(key),key));
   }
+  if (group.metrics.undated.value) main.append(...add('Missing source time','undated'));
   const extra = el('details');
   extra.append(el('summary','','Other counts'),list);
   for (const key of rest) list.append(...add(metricName(key),key));
@@ -144,7 +146,11 @@ export function reviewGroup(target, data, group, current, expired) {
   const link = drill(members,data,current,expired);
   const save = el('div','save-incident');
   const size = group.record_count === 1 ? '1 record' : 'all ' + group.record_count + ' records';
-  save.append(el('p','','Export covers ' + size + ' in the selected group and time range.'));
+  const bounds = new URL(data.href,location.origin).searchParams;
+  const undated = group.metrics.undated.value && bounds.has('since') && bounds.get('clock') === 'source';
+  save.append(el('p','','Export covers ' + size + (undated
+    ? ' in this group, including records with no source time.'
+    : ' in the selected group and time range.')));
   offerSave(save,group,{signal:current,link,expired,narrower(info) {
     info.append(el('p','','Choose a shorter range above or open the full investigation to set exact times.'));
   }});

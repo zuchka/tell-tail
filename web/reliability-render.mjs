@@ -163,8 +163,10 @@ export function savedGroups(target, data, render, {remember=false}={}) {
     data.rows.forEach((row, index) => {
       const button = el('button');
       const count = row.metrics.calls ?? row.metrics.observations;
+      const total = row.record_count != null && row.record_count !== count.value
+        ? 'Records · ' + row.record_count : (row.metrics.calls ? 'Calls · ' : 'Observations · ') + count.value;
       button.append(el('strong','',groupName(row.dimensions)), el('span','',dimensions(row.dimensions)),
-        el('span','',(row.metrics.calls ? 'Calls · ' : 'Observations · ') + count.value));
+        el('span','',total));
       button.onclick = () => choose(index);
       button.onkeydown = e => {
         const next = {ArrowUp:index-1, ArrowDown:index+1, Home:0, End:data.rows.length-1}[e.key];

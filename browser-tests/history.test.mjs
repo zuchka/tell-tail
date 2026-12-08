@@ -54,9 +54,20 @@ test('the time selector isolates saved and unmatched records and restores a froz
     assert.equal(await page.locator('#layout').isVisible(),false);
     assert.equal(await page.locator('#manage-monitor').isVisible(),false);
     assert.equal(await panel.getByRole('button',{name:'Save selected incident'}).count(),0);
+    if(lane==='unmatched'){
+      const one=panel.getByRole('button',{name:'Uncorrelated observations, 1'});
+      assert.ok(await one.isVisible());
+      assert.ok(await panel.getByRole('button',{name:'Missing source time, 1'}).isVisible());
+      await one.click();
+      await panel.locator('.members tbody').waitFor();
+      await panel.getByText('Return to counts').click();
+      await panel.getByLabel('Saved time range').selectOption('hour');
+      await panel.getByText(/including records with no source time/).waitFor();
+      assert.ok(await panel.getByRole('button',{name:'Missing source time, 1'}).isVisible());
+    }
     await panel.getByText('Preview incident export').click();
     await panel.getByText('Save selected incident').waitFor();
-    await panel.getByRole('button',{name:n+' records',exact:true}).click();
+    await panel.getByRole('button',{name:n===1?'1 record':n+' records',exact:true}).click();
     await panel.locator('.members tbody').waitFor();
     assert.equal(await panel.locator('.members tbody tr').count(),n);
     await panel.getByRole('button',{name:/^Record /}).first().click();
