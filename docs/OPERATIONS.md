@@ -145,6 +145,6 @@ replaying an old file measures present scan throughput. See the
 In source builds, the 48 × 14 monitor shows recent errors in a bottom dock.
 Press Enter for unknown and parse-failure counts, skipped bytes and other
 input diagnostics. Below that minimum the summary can clip, but `q` still
-works. The full dashboard starts at 60 × 18 and shows previews at 60 × 20.
-See the
+works. At 80 × 24, a single file or pipe expands into a chart and error
+table with the same controls. See the
 [controls and display guide](MONITORING.md#reviewing-and-controlling-the-display).

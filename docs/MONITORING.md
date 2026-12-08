@@ -46,8 +46,8 @@ metrics until Ctrl+C. `--once --output web` is not supported.
 
 ## One file or pipe at 48 × 14
 
-The small monitor is available in source builds. It fills panes at least
-48 columns wide and 14 rows high until the full dashboard fits at 60 × 18.
+In source builds the compact monitor fills panes at least 48 columns wide
+and 14 rows high. It expands when [80 × 24](#one-file-or-pipe-at-80--24) fits.
 In a split terminal, run `tell-tail app.log` and let the application write
 new lines. For a pipe, use `my-app 2>&1 | tell-tail`. Keep the producer running
 while you inspect. EOF closes the pane and prints the final report.
@@ -82,6 +82,30 @@ severity breakdown, pending and skipped bytes, discarded partial lines and
 available backlog. A preview can end at the 512-byte capture limit. If the
 selected record leaves the 20-entry buffer, press Home in Watch to start
 following the newest again.
+
+## One file or pipe at 80 × 24
+
+Widen a live pane to at least 80 columns and 24 rows. The same 30 marks
+become a six-row chart. Each bar shows the average records/s for its pair of
+seconds. The headline rate still uses the last completed second. Coral bars
+mark intervals with errors or fatals. With `NO_COLOR=1` a `!` marks them.
+The header shows the file's parent directory when the supplied path has one.
+
+The dock shows receipt times, severity and safe previews. For classified
+errors with complete JSON previews, Tell-Tail can show the HTTP request
+and status using top-level `method`, `path` and numeric `status`. Optional
+`duration_ms` and `request_id` supply the duration and ID. Missing values
+show as a dash. A mixed table falls back to text. The heading groups upstream
+timeouts only when every counted error has a retained preview for the same
+method and path and explicitly reports `"error":"upstream timeout"`. A 504
+alone cannot establish the cause.
+
+Select an older error and press Enter. **Inspect** places a `^` under its
+two-second interval or labels it as new or earlier. Nearby errors give
+context. Scroll down to see the original sanitized preview, byte rates,
+severity counts and shares, and parser guidance. End jumps to the bottom.
+Resize in either direction while reviewing. Esc returns to the frozen Watch
+selection and Space brings the latest data into view.
 
 ## Several sources at 48 × 14
 
@@ -219,9 +243,9 @@ describe a stream consisting entirely of errors.
 In the browser, expand **Understand parsing coverage** for the rolling breakdown
 and supported-format guidance. **Ingestion diagnostics** shows session totals,
 so its parse-failure count can remain nonzero after rolling failures expire.
-The full terminal puts rolling coverage in the Severity panel title. Press
-`?` there for format guidance. The small monitor shows session coverage in
-the clean dock and both scopes in Inspect.
+For one file or pipe, the terminal shows session coverage in the clean dock.
+Press Enter and scroll down in Inspect for rolling and session coverage,
+recognized rule counts and format guidance.
 
 ### Why a record is unknown
 
@@ -286,9 +310,8 @@ errors may instead reflect fewer informational records, so inspect the counts.
 
 In the browser, warnings use an amber dashed line and errors/fatals a coral solid
 line. **View exact severity values** lists their counts and elapsed intervals.
-The full terminal shows `Warn/s` and `Err+fatal/s` sparklines with the latest
-completed second in the title. The small monitor combines volume and error
-marks on one strip.
+Terminal Watch combines volume and error marks on one strip or chart.
+Inspect lists the warning, error and fatal counts for the window and session.
 
 ### Browser comparison: two adjacent 30-second intervals
 
@@ -337,7 +360,7 @@ similar at the record level. Inspect the input state and underlying process.
 | Action | Terminal | Browser |
 | --- | --- | --- |
 | Freeze/resume displayed metrics | Space | Freeze/Resume display button; Tab to it and press Space or Enter |
-| Review recent errors | Up/Down, Page Up/Page Down, Home/End. Selection stays live in the small monitor. Scrolling freezes the full dashboard. | Freeze, then scroll the preview list |
+| Review recent errors | For one input, ↑/↓, PgUp/PgDn and Home/End move the live selection. Enter pins the view. | Freeze, then scroll the preview list |
 | Show only fatal previews | `f` | Fatal only button |
 | Show/hide terminal help | `?`; Escape closes help | Parsing and diagnostic disclosures provide help |
 | Stop monitoring | `q` or Ctrl+C | Ctrl+C in the launching terminal; closing a tab leaves monitoring running |
@@ -349,9 +372,8 @@ They are neither all historical errors nor a ranking of recurring errors. The
 fatal-only filter applies only to that retained sample. Shortened previews are
 marked; long terminal lines may also be clipped to fit the display width.
 
-The full dashboard starts at 60 × 18 and shows previews from 60 × 20.
-The small monitor has its own dock from 48 × 14. Below that minimum the
-summary may clip. Resize back to continue an open inspection.
+The dock fits at 48 × 14. Below that minimum the summary may clip.
+Resize back to continue an open inspection.
 
 The browser keeps connection and failure banners live even while its metrics are
 frozen. If EOF occurs while frozen, resume to see final metrics. The terminal

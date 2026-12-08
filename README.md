@@ -57,21 +57,23 @@ open in the browser until Ctrl+C:
 printf 'INFO ready\nWARN upstream slow\nERROR upstream timeout\n' | tell-tail --output web --open
 ```
 
-**In a 48 × 14 terminal (source build)**, watch the last minute and up to three
-error previews together. Use ↑/↓ to select an error while the stream stays
-live. Enter pins the displayed record or opens input diagnostics on a clean
-stream. Esc returns to the frozen view and Space catches up. See the
-[small terminal guide](docs/MONITORING.md#one-file-or-pipe-at-48--14).
+**In a terminal (source build)**, one file or pipe fills the pane. At
+[48 × 14](docs/MONITORING.md#one-file-or-pipe-at-48--14) you see a minute of
+activity and up to three error previews. At
+[80 × 24](docs/MONITORING.md#one-file-or-pipe-at-80--24) the same minute expands
+into a chart with a table of errors below it. Select an error with ↑/↓ while
+the stream stays live. Enter pins it or opens input diagnostics on a clean
+stream. Esc returns to the frozen view and Space catches up.
 
-**To follow another file**, press `a` in the small pane or start with
+**To follow another file**, press `a` in live Watch or start with
 `tell-tail api.log --add-source worker.log`. Each source gets its own strip.
 ↑/↓ moves focus and the two lines below the strips show the selected source.
 See [several sources at 48 × 14](docs/MONITORING.md#several-sources-at-48--14)
 for session controls and read-only attachment to a running local collector.
 
 Press `q` to quit, Space to freeze or resume, `f` to filter for fatals and `?`
-for help. On the full dashboard, scrolling freezes the display. Counting and
-alerts continue. Tell-Tail retains up to 20 error/fatal previews, each capped
+for help. Counting and alerts continue while the display is frozen.
+Tell-Tail retains up to 20 error/fatal previews, each capped
 at 512 bytes in memory. An ellipsis marks clipped text. Previews are omitted
 from CLI JSON, text, Prometheus, and webhook payloads.
 
@@ -181,7 +183,8 @@ uses the normal ingestion path and does not read stdin or create log files.
 It now mixes text (including Python prefixes and ANSI colors), JSON, logfmt, and
 syslog. During the warning/error phases, deliberate numeric and conflicting-field
 examples show why some records stay unknown. Expand **Understand parsing coverage**
-in the browser or press `?` in the full terminal dashboard for parser evidence and flag hints.
+in the browser. In the terminal, press Enter and then End in Inspect for
+parser counts and a suggested flag when available.
 To try a numeric convention without preparing input, add `--profile pino`:
 
 ```sh
@@ -241,8 +244,8 @@ tell-tail saved-cri.log --envelope cri --profile pino --from start
 Other JSON profiles are `python` (numeric `levelno`), `otel` (one JSON LogRecord),
 and `serilog` (compact JSON). Numeric conventions are not guessed. Explicit
 selectors override automatic field selection; conflicting automatic candidates
-remain unknown. Browser hints and full dashboard `?` help explain recognized rule counts
-and corrective flags. See the [format reference](docs/LOG-FORMATS.md) for exact
+remain unknown. Browser hints and terminal Inspect explain recognized rule
+counts and corrective flags. See the [format reference](docs/LOG-FORMATS.md) for exact
 mappings, examples, compatibility changes, container limits, and troubleshooting.
 
 ## Inputs and output
@@ -518,11 +521,12 @@ Both dashboards show **severity recognition coverage** for the rolling window:
 records with a recognized severity divided by all records. This is a measured
 coverage fraction, not confidence in application health. An empty window shows
 no percentage. The web dashboard breaks unknown records down into malformed,
-oversized, and records without a recognized severity, with parsing guidance;
-press `?` in the full terminal dashboard for the supported prefix/field conventions.
+oversized, and records without a recognized severity. In terminal Inspect,
+scroll down for parser guidance, counts and severity shares.
 
-Throughput, warning, and error-plus-fatal histories show the last 60 completed
-seconds of processing time. Severity charts share a count scale, so a change in
+The terminal marks errors on a throughput chart in two-second intervals.
+The browser's throughput, warning, and error-plus-fatal histories show the
+last 60 completed seconds of processing time. Severity charts share a count scale, so a change in
 severity remains visible even when total volume is steady. The web dashboard
 also compares error counts and ratios over the last 30 completed seconds and
 the preceding 30, after a full minute is available. These intervals are separate

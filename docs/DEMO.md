@@ -82,7 +82,7 @@ warning/error phases. They are valid JSON, so **parse failures stay zero** at th
 default record limit. They remain in severity-ratio denominators. This is a small
 teaching sample, not a claim about real-world format coverage.
 
-The browser shows both numeric and conflicting-field hints; terminal help shows
+The browser shows both numeric and conflicting-field hints. Terminal Inspect shows
 a prioritized hint (conflicts first). Recognized-rule and unresolved-issue counts
 are session totals. Rolling coverage can return to 100% during recovery while
 session hints remain. No automatic profile switch happens midway through a demo.
@@ -92,7 +92,8 @@ session hints remain. No automatic profile switch happens midway through a demo.
 1. Start with `--window 5`. During the first second, the histories are still
    waiting for a completed interval. Rolling counters can already be nonzero.
    Expand **Understand parsing coverage**: text, JSON, logfmt, and syslog rule
-   counts should all grow. In the terminal, press `?` for the same evidence.
+   counts should all grow. In the terminal, press Enter and then End in Inspect
+   for the same evidence. Press Space to resume.
 2. Watch the warning phase begin around eight seconds. The chart changes after
    each second completes; rolling ratios blend the records in the last five
    seconds, so they do not jump immediately to the new phase's proportions.
