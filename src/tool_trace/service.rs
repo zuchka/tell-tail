@@ -18,6 +18,7 @@ pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
 mod panel;
+pub mod preferences;
 
 const LABEL: &str = "ing.ding.tell-tail.tracing";
 const MAX_CONFIG: u64 = 2 * 1024 * 1024;
