@@ -35,7 +35,7 @@ async function capture(server, route, visit, width = 1120, height = 940) {
     assert.doesNotMatch(await page.locator('body').innerText(), /PRIVATE_|\/Users\/|x-tell-tail-probe-key/);
     const options = { path: join(output, name + '.png'), animations: 'disabled' };
     if (maxHeight) {
-      const box = selector ? await area.boundingBox() : { x: 0, y: 0, width, height };
+      const box = selector ? await area.boundingBox() : { x: 0, y: 0, ...page.viewportSize() };
       await page.screenshot({ ...options, clip: { ...box, height: Math.min(maxHeight, box.height) } });
     } else await area.screenshot(options);
     console.log(name);
@@ -63,14 +63,21 @@ async function watch() {
       await p.goto(url);
       await p.locator('#name').getByText('api.log').waitFor();
       assert.equal(await p.locator('.source').count(), size === 1 ? 0 : size);
-      await shot('watch-' + size, null, 550);
+      // Include the complete source controls even when the evidence changes height.
+      const monitorShot = async name => {
+        const bottom = await p.getByRole('navigation', { name: 'Monitor options' })
+          .evaluate(nav => Math.ceil(nav.getBoundingClientRect().bottom));
+        assert.ok(bottom > 0 && bottom <= p.viewportSize().height);
+        await shot(name + '-' + size, null, bottom);
+      };
+      await monitorShot('watch');
       await p.locator('#inspect').click();
       await p.locator('#preview').waitFor();
-      await shot('inspect-' + size, null, 610);
+      await monitorShot('inspect');
       await p.locator('#back').click();
-      await p.setViewportSize({width:360,height:860});
+      await p.setViewportSize({ width: 360, height: 1100 });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await shot('narrow-' + size);
+      await monitorShot('narrow');
     });
   }
 }
