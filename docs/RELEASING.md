@@ -1,20 +1,22 @@
 # Distribution and publishing
 
-Tell-Tail **0.6.0** was published on December 6, 2026 from
-`5a98b7112c5c745c0b68d639be423fadc91ee3e4`. It adds tool and server
-reliability analytics, opt-in saved history, a read-only collection doctor,
-offline investigations, workspace filters and selected Codex CLI imports.
-Start with `tell-tail --demo --window 5`. The [release notes](../CHANGELOG.md#060)
-cover the command changes from 0.5.0.
+## Tell-Tail 0.7.0
 
-Install the CLI through the [shell installer](https://tell-tail.dev/install.sh),
-[GitHub Releases](https://github.com/zuchka/tell-tail/releases/tag/v0.6.0),
-[crates.io](https://crates.io/crates/tell-tail/0.6.0) or
+Run `tell-tail .` in a project to choose logs and coding agents. The
+next launch resumes that selection. [Release notes](../CHANGELOG.md#070) ·
+[Install the CLI](COMMANDS.md#install-and-try-it) · [Agent coverage](VALIDATION-AGENTS.md#integration-result)
+
+The [shell installer](https://tell-tail.dev/install.sh) downloads an archive
+from [GitHub Releases](https://github.com/zuchka/tell-tail/releases/latest).
+Also check [crates.io](https://crates.io/crates/tell-tail) and
 [Homebrew](https://github.com/ding-labs/homebrew-tap/blob/main/tell-tail.rb).
 The [Apple Silicon plugin catalog](https://github.com/zuchka/tell-tail-plugins)
-serves plugin 0.6.0 with the chat-scoped activity panel. The release also
-provides the local marketplace and standalone plugin ZIPs.
+records its bundled version independently.
 
+## Previous release evidence
+
+Tell-Tail **0.6.0** was published on December 6, 2026 from
+`5a98b7112c5c745c0b68d639be423fadc91ee3e4`.
 The [release workflow](https://github.com/zuchka/tell-tail/actions/runs/47582455659/attempts/2)
 installed and exercised the published crate. The
 [Homebrew import](https://github.com/ding-labs/homebrew-tap/actions/runs/47674235276)
@@ -32,17 +34,12 @@ The public site and documentation share [tell-tail.dev](https://tell-tail.dev/).
 [Released Tell-Tail guides](https://tell-tail.dev/docs/) and the
 [unreleased preview](https://tell-tail.dev/docs/next/) are separate channels.
 The Ding website build fetches a pinned Tell-Tail revision per channel.
-Before advancing either pin past the README rewrite, use the builder that
-reads [the command reference](COMMANDS.md) at `/docs/usage/`. The legacy
-README extractor still serves the original 0.6.0 pin.
-
-The preview takes its task pages, navigation and screenshots from
-`docs/guides/` in the pinned checkout. Use the hosted filenames for links.
-The release pin predates that directory and uses Ding’s 0.6.0 guides.
-Run the website build and the docs build before opening a local preview.
-The preview homepage uses the same terminal and browser images as its
-guides. Both homepage installers offer the released binary. **Build this
-preview** opens the separate source install instructions.
+Both channels take navigation, task pages and screenshots from the pinned
+`docs/guides/` directory. [Commands and alerts](COMMANDS.md) becomes
+`/docs/usage/`. Older pins without the guide bundle use Ding’s archived
+guides. Build the site and docs together so the homepage can show the
+same Watch and Inspect images as its guide. The installer always serves
+the released CLI. The preview install guide also offers a pinned source build.
 
 ### Publish documentation
 

@@ -3,7 +3,7 @@ name = "tell-tail"
 version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Bounded-memory log throughput and severity monitor"
+description = "tail -f for agents. Watch AI tool calls, app logs and MCP servers in your terminal or browser."
 license = "MIT"
 repository = "https://github.com/zuchka/tell-tail"
 homepage = "https://tell-tail.dev/"
@@ -12,7 +12,7 @@ readme = "README.md"
 keywords = ["logs", "monitoring", "cli", "tui", "observability"]
 categories = ["command-line-utilities", "development-tools::debugging"]
 publish = ["crates-io"]
-include = ["src/**", "tests/**", "web/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/CHANGELOG.md", "docs/**", "!docs/guides/**", "docs/guides/screens/terminal.png", "docs/guides/screens/agent-picker.png", "packaging/**", "examples/*.service", "scripts/*.py", "scripts/*.txt", "/rust-toolchain.toml"]
+include = ["src/**", "tests/**", "web/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/CHANGELOG.md", "docs/**", "!docs/guides/**", "docs/guides/screens/terminal.png", "docs/guides/screens/agent-watch.png", "packaging/**", "examples/*.service", "scripts/*.py", "scripts/*.txt", "/rust-toolchain.toml"]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]

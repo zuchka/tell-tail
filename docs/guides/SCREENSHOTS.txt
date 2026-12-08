@@ -1,5 +1,12 @@
-These images use synthetic inputs. They show the source build. The public
-release keeps its own examples in the website repository.
+These images use synthetic inputs. The homepage and the guides share
+the same captures from the pinned Tell-Tail revision.
+
+For agent-watch.png and agent-inspect.png, use the 48 × 14 four-source
+session described below. Feed eight Codex exec_command results, with a
+synthetic cargo test exit 1 on the last call. Focus Codex, capture Watch,
+press Enter and capture Inspect for the same result. Check the receipt
+times match and the host completed the call. Check both frames for private
+data before copying them.
 
 For agent-picker.png, use a 74 × 21 PTY and a disposable home with
 empty Claude Code and Pi settings and no other client files. Start the

@@ -1,36 +1,48 @@
 # Tell-Tail
 
-**See what’s busy, what’s gone quiet and what failed.**
+**You tail your logs.<br>Now tail your agents.**
 
-Follow API and worker logs beside coding agent calls and MCP server events.
-Select a spike or a failure to inspect the evidence while new events keep arriving.
+**`tail -f` for agents.**
 
-[Install Tell-Tail](#install-and-try-it) · [Project setup](docs/WORKSPACES.md#watch-a-project) · [Troubleshooting](docs/OPERATIONS.md)
+See AI tool calls, timing and failures alongside your app logs.
+Inspect a call while new events keep coming in. Tell-Tail runs locally
+in your terminal or browser.
+
+<a id="install-and-try-it"></a>
 
 ## Watch a project
 
-Run one command in your project directory with the [build from this checkout](#install-and-try-it).
+Run these lines in your project directory on an Apple Silicon Mac
+(macOS 14+) or x86_64 or ARM64 Linux.
 
 ```sh
-tell-tail .
+curl -fsSL https://tell-tail.dev/install.sh | bash
+~/.local/bin/tell-tail .
 ```
 
-Tell-Tail finds log files and local agents. Use **↑/↓** and **Space** to
-choose the sources you want. New sources start unchecked. This example
-follows two logs, Codex and Pi. Only Pi can show command inputs.
+Already installed? Run `tell-tail .`. Use **↑/↓** and **Space** to choose
+logs and agents. Press **Enter** to remember them. Review any Mac-wide
+changes and press **y** to apply. Reload the named client if prompted.
 
-<img src="docs/guides/screens/agent-picker.png" width="740" alt="Project picker with two log files, Codex and Pi selected. Pi inspection is checked. Saved activity is off.">
+<img src="docs/guides/screens/agent-watch.png" width="544" alt="A 48 × 14 terminal showing two logs, Codex and an MCP server. Codex has eight tool calls and one failure. The selected process exited with code 1.">
 
-**Now** shows the current settings. Press **Enter** to save and watch.
-If a change affects other chats or projects, review it and press **y**
-to apply. Restart or reload the named client when prompted. The macOS
-picker handles the local setup, including the shared login service.
+*Eight calls. One failed. Synthetic data in Tell-Tail 0.7.0.*
 
-The next `tell-tail .` resumes those sources even with history off.
-Press **s** in live Watch to find new files or agents. Hiding an agent
-here leaves it available elsewhere. Use **w** to try a list once with
-your current capture settings. Press **Enter** on an agent to inspect a
-call. When **Private input available** appears, **i** shows or hides it.
+Press **Enter** on Codex. In this example the host completed the tool call,
+but the test process exited with code 1. **Esc** goes back to the frozen
+minute. **Space** catches up. Press **q** to quit.
+
+<a id="built-in-demo"></a>
+
+Try synthetic agent calls in your browser with `tell-tail ai --demo --open`.
+[Install options and PATH](docs/COMMANDS.md#install-and-try-it) · [Project walkthrough](docs/WORKSPACES.md#watch-a-project) · [Troubleshooting](docs/OPERATIONS.md)
+
+The next `tell-tail .` resumes your selection. **s** in live Watch
+rescans or changes the list. New sources start unchecked. Press **w** in
+the picker to try a list once with current capture settings. Your project
+remembers its sources even with activity history off. If you enabled
+inspection and **Private input available** appears, press **i** in Inspect
+to show or hide the selected command.
 
 ### What needs setup?
 
@@ -78,32 +90,14 @@ collection continues. **Esc** goes back. **Space** catches up. Press **q** to qu
 A pipe supplies records for measurement.
 Tell-Tail writes reports to stdout. [Read the monitor](docs/README.md)
 
-## Install and try it
+[Install Tell-Tail](https://tell-tail.dev/docs/install/) · [Read the guides](https://tell-tail.dev/docs/) · [Build from source](docs/DEVELOPMENT.md#build-and-test)
 
-<a id="built-in-demo"></a>
+## Performance
 
-**For the project picker**, install from this checkout with Rust 1.89 or
-later. Run these commands from the repository root, then change to the
-project you want to watch in the same terminal.
-
-```sh
-cargo install --locked --path .
-export PATH="$HOME/.cargo/bin:$PATH"
-```
-
-**For the published release**, use the installer on macOS 14+ (Apple Silicon)
-or Linux (x86_64 or ARM64). The 0.6.0 release predates the project picker.
-
-```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
-tell-tail --demo
-```
-
-If you have multiple installations, `tell-tail --help` lists `--choose`
-in builds with the picker. The demo uses synthetic data.
-
-[Other install options](docs/COMMANDS.md#install-and-try-it) · [Released guides](https://tell-tail.dev/docs/) · [Preview](https://tell-tail.dev/docs/next/)
+Built in Rust. The macOS arm64 binary is 9.6 MB, including the browser UI.
+On an Apple M3 the terminal monitor processed a median of 21 million
+200-byte text logs/s and 8.9 million mixed records/s over five runs.
+[Benchmarks and reproduction steps](https://tell-tail.dev/docs/benchmarks/)
 
 ## Go further
 

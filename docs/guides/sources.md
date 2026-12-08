@@ -102,7 +102,7 @@ Run `tell-tail desktop` or `tell-tail desktop --open`. On macOS this reads new u
 
 ## Pi saved sessions
 
-In this checkout, select Pi under **This project** to follow local saved
+Select Pi under **This project** to follow local saved
 results. The reader checks each session header against the selected project.
 It follows the Pi home, session directory environment override and absolute
 or home-relative user session directory. A one-off client flag may point

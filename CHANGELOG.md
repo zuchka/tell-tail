@@ -2,16 +2,22 @@
 
 ## 0.7.0
 
-Follow a file with `tell-tail app.log` or try `tell-tail --demo`. Watch shows
-the last minute. Select an error and press Enter to inspect it while new
-lines arrive. Esc returns to the frozen selection. Space catches up.
+Tell-Tail is `tail -f` for agents. Run `tell-tail .` to watch your agents’
+tool calls alongside your app logs. Select a failed call and press Enter
+to inspect the result while collection continues. Esc goes back to the
+frozen minute. Space catches up.
 
+- **Coding agents.** Review Codex, Claude Code CLI and Pi live capture
+  on macOS. Read saved Pi sessions or connect to an existing authenticated
+  OpenCode v2 service. Cursor and Grok Build hooks are experimental.
+  [Client coverage](docs/VALIDATION-AGENTS.md#integration-result)
 - **Project picker.** Run `tell-tail .` to select several logs and supported
   desktop sources. The next run resumes the saved list. Press `s` in live
   project Watch to scan again or change settings. On macOS, review and
   apply Codex tool monitoring, command inspection and local history in
   the same picker. Capture across chats and writing history require opt-in.
-- **One live monitor.** Start with a 48 × 14 terminal pane, resize to
+- **One live monitor.** Try `tell-tail --demo` or follow a file with
+  `tell-tail app.log`. Start in a 48 × 14 terminal pane, resize to
   80 × 24 or open `tell-tail app.log --open` for the same time strips and
   evidence in a browser. A single input gets the full width.
 - **Multiple sources.** Press `a` in live terminal Watch or use

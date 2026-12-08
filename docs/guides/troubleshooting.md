@@ -2,13 +2,16 @@
 
 ## I ran `tell-tail .` and the picker didn’t open
 
-If Watch opened with your files, press **s** while live. Press **Space** first if the display is frozen. If you see a directory error, check for `--choose` in `tell-tail --help`. Use the [project build](install.md#project-build) in an interactive terminal at least 48 columns wide and 14 rows high.
+Press **s** in live Watch or run `tell-tail . --choose` to review a saved project.
+If you see a directory error, check `command -v tell-tail` and `tell-tail --version`.
+[Install 0.7.0 or later](install.md#project-build) and use an interactive terminal
+at least 48 columns wide and 14 rows high.
 
 ## A log or desktop client is missing
 
 Press **s** to scan again. The picker skips hidden entries, links and common build directories. Press **a** in the picker to add a project-relative path and **Enter** to save it. A file added directly in Watch lasts for this run. [Discovery limits](workspaces.md#what-is-discovered)
 
-On macOS, desktop rows appear after the client writes a supported log. If a setting shows **?**, Tell-Tail couldn't verify it. Check for a third-party exporter, an edited setup or an unreadable history store. Linux offers project files in the picker.
+On macOS, desktop rows appear after the client writes a supported log. If a setting shows **?**, Tell-Tail couldn't verify it. Check for a third-party exporter, an edited setup or an unreadable history store. On Linux, check for project files, saved Pi sessions or an existing OpenCode v2 service.
 
 ## My file looks empty or shows no errors
 

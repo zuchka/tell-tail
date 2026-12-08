@@ -161,7 +161,7 @@ def main():
             # The README shares two captures with the hosted guide bundle.
             guides = [name for name in names if name.startswith(package_name + '/docs/guides/')]
             assert sorted(guides) == [package_name + '/docs/guides/screens/' + image
-                                      for image in ['agent-picker.png', 'terminal.png']], guides
+                                      for image in ['agent-watch.png', 'terminal.png']], guides
             assert package_name + '/src/tool_trace/service/pi.ts' in names
             assert package_name + '/src/web/mod.rs' in names
             assert package_name + '/tests/fixtures/output/empty-web-v1.json' in names

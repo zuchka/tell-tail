@@ -22,7 +22,7 @@ is opt-in. To preserve one investigation, [export a frozen incident](DESKTOP-ACT
 
 | What you see | What to check |
 | --- | --- |
-| A directory error or no picker | Check `tell-tail --help` for `--choose`. The [project build](COMMANDS.md#install-and-try-it) needs an interactive terminal at least 48 × 14. Use a file for redirection or browser output. |
+| A directory error or no picker | Check `tell-tail --version`. The [0.7.0 picker](COMMANDS.md#install-and-try-it) needs an interactive terminal at least 48 × 14. Use a file for redirection or browser output. |
 | Watch opens immediately | A list was saved for this directory. Press **s** while live. If frozen, press **Space** first. |
 | A missing file or **Partial** scan | Press **s** to rescan. Use **a** in the picker for a relative path, including a file that hasn't been created yet. Check the [scan limits](WORKSPACES.md#what-is-discovered). |
 | My choices disappeared | **w** watches once. Edits made directly in Watch last for that session. Use **s**, edit and press **Enter** to save for this directory. Another worktree has a separate list. |
@@ -212,7 +212,9 @@ Claude Code changes apply to fresh local processes. If an inherited OTLP
 destination or managed setting controls delivery, keep that policy and
 skip the row. Neither a project file nor a remote relay is needed.
 
-### OpenCode service discovery in this checkout
+<a id="opencode-service-discovery-in-this-checkout"></a>
+
+### OpenCode service discovery
 
 The project reader uses the private XDG state registration and HTTP Basic
 authentication for an existing IPv4 loopback OpenCode v2 service. It checks
