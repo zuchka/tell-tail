@@ -7,7 +7,7 @@ hide: [toc]
 
 <a id="install"></a>
 
-[Install a build with the picker](install.md#project-build), then open a terminal in your project directory.
+[Install Tell-Tail](install.md#install-and-try-it), then open a terminal in your project directory.
 
 ```sh
 tell-tail .

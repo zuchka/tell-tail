@@ -12,25 +12,22 @@ options or add `--help` after a subcommand.
 
 ## Install and try it
 
-These examples describe this checkout. To try the picker before its release,
-run `cargo install --locked --path .` from the repository root with Rust 1.89
-or later. Use the binary in `~/.cargo/bin` with the default Cargo installation.
-To test without installing, build with `cargo build --locked` and run
-`./target/debug/tell-tail /path/to/project` from the checkout.
-
-The release installer supports Apple Silicon with macOS 14+ and x86_64
-or ARM64 Linux. The 0.6.0 release predates the picker.
+From your project directory on an Apple Silicon Mac (macOS 14+) or
+x86_64 or ARM64 Linux, run the [installer](https://tell-tail.dev/install.sh).
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail --demo
+~/.local/bin/tell-tail .
 ```
 
-Add `~/.local/bin` to your `PATH` or keep using the full path. Other options
-are `brew install ding-labs/tap/tell-tail`, `cargo install tell-tail --locked`
-and [native archives](https://github.com/zuchka/tell-tail/releases/latest).
+Run `export PATH="$HOME/.local/bin:$PATH"` to use `tell-tail` in this shell.
+Check `command -v tell-tail` and `tell-tail --version` after upgrading.
+The project picker requires 0.7.0 or later.
+
+Other options are `brew install ding-labs/tap/tell-tail`,
+`cargo install tell-tail --locked` and [native archives](https://github.com/zuchka/tell-tail/releases/latest).
 For an existing Homebrew install, run `brew upgrade ding-labs/tap/tell-tail`.
-Check `tell-tail --version` after upgrading. [Supported platforms](RELEASING.md)
+[Build from source](DEVELOPMENT.md#build-and-test) · [Supported platforms](RELEASING.md)
 
 ## Project directories
 
@@ -44,8 +41,7 @@ pass a file or stream instead.
 Press **Space** to select each file or agent. New sources start unchecked.
 Press **s** in live project Watch to rescan and change the saved sources.
 On macOS the default build also lets you [manage capture and history](WORKSPACES.md#what-do-the-three-settings-do)
-without running individual setup commands. The `--choose` option in
-`tell-tail --help` identifies a build with directory support.
+without running individual setup commands.
 
 <a id="watch-your-own-logs"></a>
 

@@ -1,8 +1,6 @@
 # Tell-Tail documentation
 
-[Build this checkout or install the release](../README.md#install-and-try-it).
-These guides describe this checkout. For an installed release, see the
-[released guides](https://tell-tail.dev/docs/).
+[Install Tell-Tail](../README.md#install-and-try-it) · [Released guides](https://tell-tail.dev/docs/) · [Build from source](DEVELOPMENT.md#build-and-test)
 
 <a id="monitor-virtually-any-application-log-locally"></a>
 

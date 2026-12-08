@@ -1,12 +1,12 @@
 # Add a source
 
-[Install the build with directory support](COMMANDS.md#install-and-try-it)
+[Install Tell-Tail](COMMANDS.md#install-and-try-it)
 to choose logs and agents together. For a single file or a running browser
 session, skip to [Add a worker](#add-a-worker).
 
 ## Watch a project
 
-Run `tell-tail .` in a project directory with the CLI built from this checkout.
+Run `tell-tail .` in a project directory with Tell-Tail 0.7.0 or later.
 The picker uses the directory you pass, even inside a larger Git repository.
 You can also run `tell-tail ~/code/api`. Allow at least 48 columns and 14 rows.
 
@@ -250,7 +250,9 @@ origin. The file selection travels in the URL. Neither setting controls
 the collector's persistent registry. The [0.6.0 validation record](VALIDATION-WORKSPACES.md)
 describes the previous navigation.
 
-### Agent discovery in the development build
+<a id="agent-discovery-in-the-development-build"></a>
+
+### Agent discovery
 
 The picker checks familiar application bundles, executable file metadata
 and settings locations. It limits the search to 48 binary directories and
@@ -260,7 +262,7 @@ reads no transcripts and makes no network requests. A direct file or pipe
 skips this inventory. The [validation record](VALIDATION-AGENTS.md) tracks
 which capture paths have been tested with a real client.
 
-The development picker reads v1 lists and writes v2 on save. New agent
+The picker reads v1 lists and writes v2 on save. New agent
 entries include their scope. A missing installation can stay selected while
 you reconnect it. Cancel and Watch once leave the original bytes intact.
 Conflicting edits, duplicate selections and newer formats are preserved
@@ -297,7 +299,7 @@ or removing the extension. Pi's install telemetry setting is unrelated.
 
 ### Cursor and Grok Build candidates
 
-This checkout distinguishes the editor or Agents Window from the Grok
+Tell-Tail distinguishes the editor or Agents Window from the Grok
 Build terminal UI. Both adapters are **fixture only**. Neither client was
 installed on the validation Mac. A legacy Cursor terminal by itself does
 not establish support for a Grok configuration. The terminal also reads

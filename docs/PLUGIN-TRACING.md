@@ -386,7 +386,9 @@ no listener or client-log collector is started for this replay.
 The [implementation plan](PLAN-PLUGIN-TRACING.md) records the intended contracts.
 The two 24-hour soak scenarios remain optional, non-blocking background checks.
 
-### Reviewed client changes in development builds
+<a id="reviewed-client-changes-in-development-builds"></a>
+
+### Reviewed client changes
 
 The picker stages machine settings separately from the current project's
 source list. Enter shows the review. Esc cancels without writing and **w**
@@ -395,13 +397,15 @@ and permissions before applying an edit. Existing destinations, ambiguous
 settings and files changed during review need a fresh review or a skip.
 A client may still need a restart or its own trust confirmation.
 
-The development receiver accepts version 1 local observer events over
+The receiver accepts version 1 local observer events over
 authenticated HTTP. Each event is limited to 16 KiB and shares the existing
 connection, queue and deadline limits. A malformed event is rejected as a
 unit. The original Codex protobuf endpoints and credentials remain valid.
 Only a real accepted completion advances the agent's last-result time.
 
-### Development client checks
+<a id="development-client-checks"></a>
+
+### Tested clients and limitations
 
 | Client and host | Verified capture | Remaining checks |
 | --- | --- | --- |

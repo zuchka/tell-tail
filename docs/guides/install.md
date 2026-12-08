@@ -1,39 +1,56 @@
 # Install Tell-Tail
 
-The installer supports Apple Silicon Macs running macOS 14+ and x86_64 or ARM64 Linux. The 0.6.0 release predates the project picker. Check for `--choose` in `tell-tail --help` to see whether your installed copy accepts directories.
+Use an Apple Silicon Mac running macOS 14 or later, or x86_64 or ARM64 Linux.
+Open a terminal in your project directory.
 
-## Get the project picker { #project-build }
-
-To install the exact revision of these guides alongside a release, use Git and Rust 1.89 or later.
-
-```sh
-cargo install --locked --git https://github.com/zuchka/tell-tail.git \
-  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
-export PATH="$HOME/.local/share/tell-tail-preview/bin:$PATH"
-```
-
-In the same terminal, change to a project directory and run `tell-tail .`. Choose your logs and agents, then press **Enter** to remember them. [Follow the walkthrough](sources.md).
-
-Already have [this checkout](https://github.com/zuchka/tell-tail/tree/{{ref}})? Run `cargo build --locked` in its root and try `./target/debug/tell-tail /path/to/project` without installing it. The default build includes the browser and macOS capture support. The picker can set up Codex, Claude Code CLI and the bundled Pi extension on a Mac. Saved Pi sessions and an existing authenticated OpenCode v2 service use local readers. [Check tested versions and platform limits](plugin-tracing.md#development-client-checks).
+<a id="project-build"></a>
 
 ## Install and try it
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
-tell-tail --version
-tell-tail --demo
+~/.local/bin/tell-tail .
 ```
 
-Look for **synthetic** in the source name. Around 16 seconds, select an error and press Enter. Press **q** to quit. This demo reads no personal logs.
+Choose files and coding agents with **↑/↓** and **Space**. Press **Enter** to
+remember them. Review any Mac-wide settings, press **y** to apply and
+restart the named client if prompted. [Watch a project](sources.md)
 
-![Inspect in a compact terminal showing a synthetic HTTP 504 response for checkout](screens/terminal-inspect.png "With your own file, Inspect shows the retained record behind a preview. Here the checkout request took three seconds.")
+To use the short command in this shell, run these lines. Add the first
+line to your shell startup file to keep it.
 
-The PATH change applies to this shell. Add it to your shell startup file to keep it. Run `command -v tell-tail` to check which binary will run.
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+command -v tell-tail
+tell-tail --version
+```
+
+Look for `~/.local/bin/tell-tail` under your home directory and version
+`{{version}}`. Run `tell-tail .` again to resume. To reopen the picker,
+press **s** in live Watch or run `tell-tail . --choose`.
+
+## Try sample data
+
+Run `tell-tail ai --demo --open` to [inspect synthetic tool calls](watch.md#practice-with-a-browser-demo)
+in your browser. Stop the demo with **Ctrl+C** in the terminal.
+For sample logs, run `tell-tail --demo`. Select an error around 16 seconds
+and press **Enter**. Press **q** to quit.
+
+![Inspect in a compact terminal showing a synthetic HTTP 504 response for checkout](screens/terminal-inspect.png "Inspect shows the retained record behind a preview. Here the checkout request took three seconds.")
 
 ## Other ways to install
 
 Use `brew install ding-labs/tap/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade ding-labs/tap/tell-tail`.
+
+### Build from source
+
+With Git and Rust 1.89 or later, install the [guide revision](https://github.com/zuchka/tell-tail/tree/{{ref}}) in a separate directory.
+
+```sh
+cargo install --locked --git https://github.com/zuchka/tell-tail.git \
+  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
+~/.local/share/tell-tail-preview/bin/tell-tail .
+```
 
 ## Connect your own tools
 
