@@ -87,17 +87,20 @@ selection. Your original search stays frozen.
   diagnostics. Provider suggestions come from observed tool namespaces, not an
   installed-plugin inventory. Searches cover all retained items, including pages
   beyond the first 100 rows.
-- **Problems** groups reported failures by available verified execution scope.
-  Unknown scopes stay separate. Recovery requires affirmative, matching MCP
-  evidence; a normal closure, silence, or successful transport is not a failure
-  or proof of application health.
+- **Problems** groups reported failures by verified execution scope. Unknown
+  scopes stay separate. For an MCP startup failure or unexpected close, look
+  for **Ready** from the same client, adapter, server and run after the last
+  failure in the group. A tied timestamp leaves recovery unconfirmed. A
+  normal close says nothing about application health.
 - **Sources** explains followed files, exporter state, unsupported records,
   skipped history, collector limits, rejected input and retained evidence.
 
 Select a row to inspect its outcome, timing, provenance, and safe diagnostic
-metadata. **Linked evidence** uses a shared local execution scope. **Nearby in
-time** compares recorded timestamps. When a result lacks a source timestamp, the
-feed labels its collector receipt time.
+metadata. **Linked evidence** looks for the same execution identifier.
+**Nearby in time** looks within five seconds of the source timestamp. Both
+keep the timeline’s filters and time bounds. To include hidden diagnostics,
+enable **Show diagnostics** on the timeline. When a result lacks a source
+timestamp, the feed labels its collector receipt time.
 
 With local call inspection enabled, search for a chat title or operation. Select
 **Show calls in this chat** to filter by the matching execution identifier, even

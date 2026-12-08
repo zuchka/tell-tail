@@ -96,9 +96,11 @@ come from the frozen collector revision, including records beyond the
 activity store.
 
 - **Frozen 60s** ends at the snapshot. Select a strip mark to also offer
-  **Selected 2s**. Reliability uses the call’s first receipt. The strip
-  counts arriving results, so a long call can start outside the selected
-  interval. **All retained** includes older records from the same intake.
+  **Selected 2s**. Watch places results on the strip when they arrive.
+  Reliability counts calls by **First receipt**. For example, a call first
+  received at 10:41:59 with a result at 10:42:01 appears on the mark for
+  10:42:00–10:42:02. Inspect explains why those counts exclude that call.
+  Choose **All retained** to include earlier calls from the same intake.
 - Select a count, either side of a ratio, or a percentile. Open a record
   to see its evidence. **Previous evidence** retraces the drill and
   **Return to counts** restores focus. **Highlights and records** shows
@@ -155,10 +157,13 @@ even if the selected file has disappeared or Watch has no tool previews.
    selection beside the evidence. At 760 px or less, **Results** returns
    from the event to the same row. **Older** and **Newer** page through
    matches in ingestion order.
-3. Compare **Received** with **Source time**. The 30 marks cover the same
-   completed minute as Watch, using result receipt for a finished call when
-   available. The strip counts matching records across every page. A blank
-   interval lacks full coverage. A dash means zero observed matches.
+3. Compare **Source time** with **Received**. For tool calls, compare
+   **First receipt** and **Result receipt** separately. A host can complete
+   a call even when the process exits with an error. Missing verdicts stay
+   **Unknown**. The 30 marks cover the same completed minute as Watch, using
+   result receipt for a finished call when available. The strip counts matches
+   across every page. A blank interval lacks full coverage. A dash means zero
+   observed matches.
 4. Follow a nearby match to compare up to two other events in that category
    within five seconds of the receipt. **Previous** retraces the step.
    An app-wide close cannot establish whether a particular chat failed.
