@@ -345,7 +345,7 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     let session = Session::project(&paths)?;
     let tools = sources.contains(&Source::CodexTools);
     if tools && let Some(receiver) = desktop::receiver() {
-        return desktop::managed(receiver, &sources, |read| {
+        return desktop::managed(receiver, &sources, &signals, |read| {
             if save {
                 settings.save(&sources)?;
             }
@@ -358,7 +358,7 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     }
     super::watch_sources(&signals, session, || {
         let mut f = match &mut desktop {
-            Some(desktop) => desktop.frame()?,
+            Some(desktop) => desktop.frame(crate::mcp::time::now_ms())?,
             None => Frame::new("project".into(), crate::mcp::time::now_ms()),
         };
         if tools {

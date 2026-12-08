@@ -116,6 +116,17 @@ def managed(home):
             t.expect("FROZEN", "Host", key=b"\x1b[B\r")
             t.quit()
         assert child.poll() is None
+        claude = home / "Library/Logs/Claude/mcp.log"
+        claude.parent.mkdir(parents=True)
+        claude.touch()
+        with Pane(home, "project", "--choose") as t:
+            t.expect("[x] Codex tools", "[ ] Claude Desktop MCP")
+            t.expect("3 selected", key=b"\x1b[B ")
+            t.expect("LIVE", "Claude MCP", "Codex", "local.log", "No events", key=b"\r")
+            stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            append(claude, f"{stamp} [info] [files] Initializing server...")
+            t.expect("files MCP", "Codex", "local.log", absent=["docs MCP", "unselected"])
+            t.quit()
         with Pane(home, "project") as t:
             t.expect("LIVE", "local.log", "Codex", "1 failed", absent=["Project sources", "unselected", "docs MCP"])
             child.terminate()

@@ -89,11 +89,11 @@ impl Desktop {
         }))
     }
 
-    pub(super) fn frame(&mut self) -> io::Result<Frame> {
+    pub(super) fn frame(&mut self, at: i64) -> io::Result<Frame> {
         if self.running.is_finished() {
             return Err(io::Error::other("Desktop log collection stopped"));
         }
-        let mut frame = self.collector.frame(now_ms())?;
+        let mut frame = self.collector.frame(at)?;
         let store = self
             .running
             .shared
@@ -150,15 +150,23 @@ pub(super) fn offline(at: i64) -> Row {
 pub(super) fn managed(
     (port, setup): (u16, bool),
     sources: &[Source],
-    watch: impl FnOnce(&dyn Fn() -> io::Result<Frame>) -> io::Result<i32>,
+    signals: &Signals,
+    watch: impl FnOnce(&mut dyn FnMut() -> io::Result<Frame>) -> io::Result<i32>,
 ) -> io::Result<i32> {
     use crate::monitor::scope::AgentScope;
     let scope = AgentScope {
         codex_mcp: sources.contains(&Source::Desktop(Host::CodexDesktop)),
-        claude_mcp: sources.contains(&Source::Desktop(Host::ClaudeDesktop)),
+        claude_mcp: false,
+    };
+    // The managed LaunchAgent follows only Codex. Claude remains a
+    // session-owned follower, including during a collector disconnect.
+    let mut claude = if sources.contains(&Source::Desktop(Host::ClaudeDesktop)) {
+        Desktop::start(&[Source::Desktop(Host::ClaudeDesktop)], signals)?
+    } else {
+        None
     };
     super::super::attach::with_reader(port, Some(scope), |read| {
-        watch(&|| {
+        watch(&mut || {
             let mut f = read()?;
             // The project owns live file readers. Never align new file data
             // with a stale remote clock or present stale agent rows as live.
@@ -178,23 +186,26 @@ pub(super) fn managed(
                 row.context = vec![hint.into(), "Desktop-wide · all chats".into()];
                 f.push(row);
             }
-            for host in [Host::CodexDesktop, Host::ClaudeDesktop] {
-                let prefix = format!("mcp:{}:", host.client_id());
-                if sources.contains(&Source::Desktop(host))
-                    && !f.rows.iter().any(|r| r.key.starts_with(&prefix))
-                {
-                    let mut row = Row::empty(
-                        prefix,
-                        format!("{} MCP", host.label().trim_end_matches(" Desktop")),
-                        if f.connection.is_some() {
-                            "Offline"
-                        } else {
-                            "No events"
-                        },
-                        f.at_ms,
-                    );
-                    row.context
-                        .push("No MCP events available · all chats".into());
+            let prefix = format!("mcp:{}:", Host::CodexDesktop.client_id());
+            if scope.codex_mcp && !f.rows.iter().any(|r| r.key.starts_with(&prefix)) {
+                let mut row = Row::empty(
+                    prefix,
+                    "Codex MCP".into(),
+                    if f.connection.is_some() {
+                        "Offline"
+                    } else {
+                        "No events"
+                    },
+                    f.at_ms,
+                );
+                row.context
+                    .push("No MCP events available · all chats".into());
+                f.push(row);
+            }
+            if let Some(claude) = &mut claude {
+                let local = claude.frame(f.at_ms)?;
+                f.omitted += local.omitted;
+                for row in local.rows {
                     f.push(row);
                 }
             }
