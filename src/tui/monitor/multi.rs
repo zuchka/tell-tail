@@ -514,7 +514,9 @@ impl Viewer {
             };
             lines[0] = pair(
                 width,
-                Line::styled(format!("tell-tail   {status}"), theme::WARNING),
+                // Leave the full frozen indicator visible alongside the
+                // reattach instruction, even at 48 columns.
+                Line::styled(format!("tell-tail {status}"), theme::WARNING),
                 Line::from(dim(frozen)),
             );
         }

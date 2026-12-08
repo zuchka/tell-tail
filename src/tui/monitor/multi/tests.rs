@@ -381,6 +381,10 @@ fn pinned_inspection_follows_the_same_mark_and_observation_through_resize() {
     let rows = sized(&mut v, &f, 80, 24);
     assert!(rows[0].contains("Disconnected") && rows[0].contains("FROZEN"));
     assert!(rows[10].contains("Recovered after 18s"));
+    f.connection = Some("Collector changed · reattach");
+    let compact = render(&mut v, &f);
+    assert!(compact[0].contains("Collector changed · reattach"));
+    assert!(compact[0].ends_with("Ⅱ FROZEN"));
 }
 
 #[test]
