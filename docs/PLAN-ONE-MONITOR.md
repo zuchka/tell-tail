@@ -8,7 +8,7 @@ Product direction selected December 7, 2026 · Baseline 0.6.0
 
 The first user is a developer running something locally. They have a terminal pane to spare and want to know when to look closer. A single file, a pipe and an agent are each sufficient reasons to use Tell-Tail. The product earns its space on a good day by showing that work is moving. On a bad day the same screen leads to the evidence.
 
-The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. Next proposals cover [the documentation](#one-path-through-the-docs) and [what to remove](#what-to-simplify-next).
+The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. [Phase 6](#one-path-through-the-docs) simplifies the first run and repository guides. The next work covers hosted examples and [what to remove](#what-to-simplify-next).
 
 <a id="why-the-current-design-breaks-down"></a>
 
@@ -92,7 +92,7 @@ Show the exception beside its source. A quiet source can be completely normal. A
 
 ### Entry points and ownership
 
-- Keep `tell-tail app.log` and `my-app 2>&1 | tell-tail` as the primary introduction. Keep `tell-tail app.log --output web --open` working. Propose `tell-tail app.log --open` as the short browser form. Both renderers use the same measurements. Consuming piped stdin does not imply forwarding raw bytes on stdout.
+- Keep `tell-tail app.log` and `my-app 2>&1 | tell-tail` as the primary introduction. Keep `tell-tail app.log --output web --open` working. In source builds, `tell-tail app.log --open` is the short browser form. Both renderers use the same measurements. Consuming piped stdin does not imply forwarding raw bytes on stdout.
 - Preserve `desktop`, `ai` and `mcp` as ways to select initial inputs. Preserve existing redirected output, explicit formats, exit codes and one-shot behavior. Add explicit terminal rendering for agent inputs before changing any interactive defaults. Keep existing URLs as compatible links to the same scope and evidence.
 - A standalone launch owns its inputs. A terminal-only file monitor must work offline without a service or listening port. For a running managed collector, offer an explicit read-only attachment from the terminal. A browser or panel can already be served by that collector. Reuse the same followers and the same measurements. Closing a viewer detaches it. Stopping an owned foreground run retains its familiar lifecycle.
 - Choose **Add source** to combine inputs in that monitor. Start with the existing managed collector plus selected application files. Extend standalone sessions deliberately. Do not scan for other processes, silently merge independent monitors, persist a transient pipe, enable an exporter or broaden a chat’s scope on navigation.
@@ -106,7 +106,14 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 
 ## One path through the docs
 
-**Proposed next work after Phase 5.** The [public homepage](https://tell-tail.dev/) and [quickstart](https://tell-tail.dev/docs/) start with a failed AI tool call. Application logs come third. The new monitor starts with whatever is already running. Give every newcomer the same first success before asking which integrations they use.
+**Phase 6 · December 7, 2026.** The [README](../README.md), [quickstart](README.md) and interactive CLI now start with one file. The [command reference](COMMANDS.md) holds the full examples and webhook contract. [Development](DEVELOPMENT.md) holds project history. The public site and package pins are unchanged.
+
+### Local verification
+
+- Reconciled the file-first introduction, developer index and [capture script](../browser-tests/capture-docs.mjs) from `main` at `60ccb8c` with the new routes. The capture run produced 32 synthetic browser views, including one and four sources at 360 px. The README shows [real 48 × 14 cells](design/monitor-terminal.png) from a followed file with synthetic API traffic.
+- Ran the demo in a 48 × 14 PTY. Enter revealed the clipped timeout, Esc returned frozen and Space caught up. At 28 seconds the reader reported zero records/s. At 32 seconds the rate was positive again. Verified the short greeting, restoration on quit, signals and EOF, and file browser handoff with an isolated opener.
+- Checked both sets of README fragments, the Rust and browser suites, CLI-only compatibility and strict local MkDocs builds. The separate Ding builder work keeps all 16 existing `usage/` fragments on the 0.6.0 pin and the new reference. A temporary task bundle exercised separate navigation, screenshots and search. Deleting a linked page failed the preview build.
+- **Phase 7 remains open.** Move the hosted task pages and captures into the versioned bundle and update the homepage and guide tests together. The builder still uses the frozen 0.6.0 tasks until that bundle exists. Follow the [release procedure](RELEASING.md#hosted-documentation) to advance the correct pin.
 
 ### The first screen
 
@@ -118,7 +125,7 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 >
 > Replace `app.log` with your file. Tell-Tail waits for new lines. Use `--from start` to include existing ones. No log handy? Run `tell-tail --demo`.
 
-Put one installation link and one real 48 × 14 capture beside that example. Follow with a pipe and the browser command, `tell-tail app.log --output web --open`. Explain that stdin is consumed to produce measurements. Do not promise that original bytes come back on stdout.
+Put one installation link and one real 48 × 14 capture beside that example. Follow with a pipe and the browser command, `tell-tail app.log --open` in source builds or `tell-tail app.log --output web --open` on 0.6.0. Explain that stdin is consumed to produce measurements. Do not promise that original bytes come back on stdout.
 
 In the **new monitor** walkthrough, show a live count first. The current synthetic log demo produces timeouts around 16 seconds, goes quiet around 24 seconds and resumes around 30 seconds. Select a timeout, Inspect it, let another record arrive, go Back and then Go live. Show the keys next to the matching browser action. End with one link to add a worker. A reader who only watches a file is finished.
 
@@ -136,12 +143,10 @@ Make **terminal** and **browser** examples within each task. Use the same source
 
 ### Delivery order
 
-1. **Reconcile the two documentation branches.** Compare this checkout with `main` at `60ccb8c`. Keep its file-first introduction, developer index and screenshot harness. Retain this branch’s 48 × 14 controls, live selection and new browser routes. Remove the stale claim in [the docs index](README.md) that the browser is unchanged. Maintain one set of instructions per supported version.
-2. **Separate the website channels before changing copy.** Ding’s `scripts/web/build_tell_tail_docs.py` currently pins reference files separately but copies the same `content/tell-tail` guides, navigation and screenshots into both builds. Keep that bundle for 0.6.0. Let the preview read guides, navigation and captures from the pinned Tell-Tail checkout. Test a stable build and a preview build side by side. A missing new guide should fail visibly.
-3. **Stop extracting prose from the README.** The site builder slices CLI and webhook material by exact headings and sentences. Move those sections to a dedicated versioned command reference, teach the builder to use it for new revisions and keep the old extraction only for old pins. Verify `/docs/usage/` and its fragment links before trimming the [README](../README.md) to roughly one screen plus installation and links. Keep the old anchors as signposts.
-4. **Consolidate the guides by task.** Turn [Workspaces](WORKSPACES.md) into the source and entry-point map. Combine the first-use material from [Demo](DEMO.md), [Monitoring](MONITORING.md) and [Browser](WEB-DASHBOARD.md) in the walkthrough. Keep formulas, parser tables and chart behavior in reference. Link to agent setup, history and MCP details at the step that needs them. Keep plans, audits and release records in the developer index. Preserve old URLs and meaningful fragments.
-5. **Replace the illustrated examples and test the journey.** Adapt `browser-tests/capture-docs.mjs` from `main`. It expects old dashboards at `/`. Capture Watch there and visit `/logs`, `/activity` or `/mcp` only for specific diagnostic steps. Use the existing one-file and four-source fixtures, real terminal cells and a 360 px panel. Update Ding’s guide tests to check the copied command, navigation, search, keyboard access, screenshots, replay download and old bookmarks.
-6. **Publish in order.** Align the website headline, CLI examples, README and quickstart. A log-first demo works on the released version today. Keep new controls and screenshots in preview until the matching binary ships. Follow the [release procedure](RELEASING.md#hosted-documentation) for source pins and verify rendered pages, including the revision in `build-info.json`. After migration, Tell-Tail owns versioned instructions and Ding owns presentation and delivery.
+1. **Repository onboarding and references — complete locally.** Begin with one file. Follow the synthetic [first minute](DEMO.md#a-guided-first-minute), [add a worker](WORKSPACES.md#add-a-worker) and [investigate a change](OPERATIONS.md#investigate-a-change). Keep detailed parser, chart and API behavior in reference.
+2. **Versioned site builder — verified locally on a separate Ding branch.** Land the builder before moving any pins. Keep the legacy extractor and guide bundle for 0.6.0. Use the dedicated command page for newer revisions.
+3. **Hosted guides and images — next.** Keep the existing task URLs and meaningful fragments. Capture Watch at `/`. Use `/logs`, `/activity` and `/mcp` for their diagnostic steps. Check the copied command, navigation, search, keyboard access, screenshots, replay download and old bookmarks in Ding’s guide tests.
+4. **Publish in order.** Align the homepage with the file-first quickstart. Keep new controls and screenshots in preview until the matching binary ships. Verify rendered pages and the revision in `build-info.json`.
 
 Use the [six-developer check](#layout-test) for the proposed wording as well as the layout. Start without a tour. Record the first command people copy, where they get stuck and whether they can explain why a quiet worker differs from a disconnected reader. Fix the first wrong turn before adding another page.
 
@@ -151,8 +156,8 @@ Use the [six-developer check](#layout-test) for the proposed wording as well as 
 
 ### 1. Make the shortest path obvious
 
-- Put one file, stdin, the demo and the browser example before the option list. In this checkout the first example starts around line 130 of `--help`. Keep every supported flag in full help and put its explanation with the relevant task. With no input on an interactive terminal, show a short start screen. Leave redirected input and machine output alone.
-- Make `tell-tail app.log --open` an additive shorthand for `--output web --open` when output is Auto and a path is supplied. Today the long form is required. Test conflicting formats, one-shot scans, CLI-only builds, stdin and literal filenames like `./ai`. Keep `desktop`, `ai` and `mcp` as direct shortcuts to sources.
+- **Implemented in source.** A bare interactive launch shows examples that fit a 48 × 14 pane. Full help starts with the file, pipe and demo. Web builds also show the browser command. Redirected input still wins.
+- **Implemented in source.** With a file and automatic output, `--open` selects web output. The explicit form still works. Stdin and the log demo use `--output web --open`. Tests cover conflicting formats, one-shot scans, CLI-only builds and literal filenames like `./ai`.
 - Give the monitor one **Sources** control. Show the inputs already in this session, their state and how to add an allowed input. Put setup, access and persistence beside the affected source. The chat panel still requires an explicit desktop switch. A standalone session must explain when a separate collector is needed.
 
 ### 2. Retire the directory of dashboards
