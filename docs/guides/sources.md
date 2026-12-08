@@ -28,6 +28,10 @@ In a wide browser, select a source on the left. In a narrow panel, select one ab
 
 ![A narrow browser stacks the four sources above the selected file and timeout previews](screens/narrow-4.png "At 360 pixels the order stays fixed. Back keeps this snapshot frozen until you choose Go live.")
 
+Select the failed interval and check the highlighted source before comparing records. Press **Back** to keep the other rows at the same moment. **Go live** resumes updates.
+
+![One selected API timeout beside the frozen source list](screens/inspect-4.png "Inspect keeps the worker, tool and server in view. The selected request belongs to the API log.")
+
 ## Combine files and tools
 
 Start an agent collector first. In its browser, add the two files as above. A separate file monitor continues to own its own inputs.
