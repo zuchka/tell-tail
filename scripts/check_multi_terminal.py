@@ -138,7 +138,16 @@ def handoff(root, source):
 
         review(t, "worker", "› peer.log", burst)
         t.expect("worker burst")
+        t.resize(80, 24)
+        t.expect("Fatal only", "worker burst", key=b"f")
         t.expect("↑↓ Error", "primary burst", "ERROR original", key=b"d", absent=["peer.log"])
+        t.expect("Select an added file first", key=b"r", absent=["Rename"])
+        t.expect("› peer.log", key=b"apeer.log\r")
+        append(worker, "ERROR fresh reader")
+        t.expect("fresh reader", absent=["Fatal only"])
+        t.expect("↑↓ Error", key=b"d")
+        t.resize(48, 14)
+        t.expect("2s / mark", "↑↓ Error")
         t.expect("ERROR #1", "ERROR original", "3/3", key=b"\r")
         t.quit()
         assert b"records=5 " in t.raw, t.raw[-500:]

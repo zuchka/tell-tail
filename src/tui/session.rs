@@ -41,8 +41,9 @@ impl Session {
         })
     }
 
-    pub fn primary(&self, p: &PublishedSnapshot) -> Option<Frame> {
+    pub fn primary(&mut self, p: &PublishedSnapshot) -> Option<Frame> {
         if self.files.is_empty() {
+            self.viewer.set_focus(None);
             return None;
         }
         let mut frame = Frame::new(p.snapshot.session_id.clone(), crate::mcp::time::now_ms());
@@ -110,13 +111,10 @@ impl Session {
                     let result = if action == 'a' {
                         self.files
                             .add(value.into())
-                            .map(|key| self.viewer.focus = Some(key))
+                            .map(|key| self.viewer.set_focus(Some(key)))
                     } else {
-                        self.files.edit(
-                            self.viewer.focus.as_deref().unwrap_or_default(),
-                            action,
-                            &value,
-                        )
+                        self.files
+                            .edit(self.viewer.focused().unwrap_or_default(), action, &value)
                     };
                     self.feedback = result.err().map(|e| e.to_string());
                     return true;
@@ -136,7 +134,7 @@ impl Session {
             && self.viewer.editing_allowed()
             && let KeyCode::Char(action @ ('a' | 'p' | 'd' | 'r')) = key
         {
-            let id = self.viewer.focus.as_deref().unwrap_or_default();
+            let id = self.viewer.focused().unwrap_or_default();
             if action != 'a' && !id.starts_with("local:") {
                 self.feedback = Some("Select an added file first".into());
             } else if matches!(action, 'a' | 'r') {

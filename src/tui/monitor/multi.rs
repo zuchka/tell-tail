@@ -26,7 +26,7 @@ const VISIBLE: usize = 4;
 #[derive(Default)]
 pub(in crate::tui) struct Viewer {
     pub pin: Option<Frame>,
-    pub focus: Option<String>,
+    focus: Option<String>,
     area: Rect,
     index: usize,
     start: usize,
@@ -41,17 +41,26 @@ impl Viewer {
         self.pin.as_ref().unwrap_or(live)
     }
 
+    pub fn focused(&self) -> Option<&str> {
+        self.focus.as_deref()
+    }
+
+    pub fn set_focus(&mut self, focus: Option<String>) {
+        if self.focus != focus {
+            self.chosen = None;
+            self.fatal = false;
+            self.focus = focus;
+        }
+    }
+
     fn select(&mut self, index: usize, live: &Frame) {
         let rows = &self.displayed(live).rows;
         let index = index.min(rows.len().saturating_sub(1));
-        let focus = rows.get(index).map(|r| r.key.clone());
-        if self.focus != focus || rows.len() != 1 {
+        if rows.len() != 1 {
             self.chosen = None;
         }
-        if self.focus != focus {
-            self.fatal = false;
-        }
-        self.focus = focus;
+        let focus = self.displayed(live).rows.get(index).map(|r| r.key.clone());
+        self.set_focus(focus);
         self.index = index;
         self.start = self
             .start
