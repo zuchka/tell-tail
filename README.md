@@ -15,7 +15,7 @@ tell-tail app.log
 Replace `app.log` with your file. Tell-Tail waits for new lines. Add
 `--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
 
-<img src="docs/design/monitor-terminal.png" width="480" alt="A 48 × 14 terminal following api.log. Three error marks line up with three HTTP 504 timeouts.">
+<img src="docs/guides/screens/terminal.png" width="480" alt="A 48 × 14 terminal following api.log. Three error marks line up with three HTTP 504 timeouts.">
 
 *Source build, 48 × 14 terminal, synthetic API traffic.*
 
