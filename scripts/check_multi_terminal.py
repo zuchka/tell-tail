@@ -94,6 +94,56 @@ def append(path, line):
         print(line, file=f)
 
 
+def review(t, evidence, watch, during_review):
+    """Replay the same keys against the file and source-list navigation paths."""
+    pinned = t.expect("FROZEN", "ERROR #1", evidence, "Esc Back", "Space Live", key=b"\r")
+    during_review()
+    t.resize(80, 24)
+    t.expect("FROZEN", "Recent evidence", evidence, "Space Live")
+    t.resize(48, 14)
+    t.expect(pinned)
+    bottom = t.expect("Esc Back", "Space Live", key=b"\x1b[F", absent=["Received ", "↑↓ 1–"])
+    t.expect("Esc Close help", key=b"?")
+    t.expect(bottom, key=b"\x1b")
+    t.expect(pinned, key=b"\x1b[H")
+    t.expect("FROZEN", watch, "Enter Inspect", key=b"\x1b", absent=["burst"])
+    t.expect("LIVE", watch, "Space Freeze", key=b" ")
+
+
+def handoff(root, source):
+    primary, worker = root / source, root / "peer.log"
+    if source != "-":
+        primary.touch()
+    worker.touch()
+    with Pane(root, source, color=source != "-") as t:
+        def feed(line):
+            if source == "-":
+                t.proc.stdin.write((line + "\n").encode())
+                t.proc.stdin.flush()
+            else:
+                append(primary, line)
+
+        t.expect("↑↓ Error", "Space Freeze")
+        feed("ERROR original\nFATAL second")
+        t.expect("FATAL second", "ERROR original")
+        os.write(t.master, b"\x1b[B")
+        review(t, "original", "↑↓ Error", lambda: feed("INFO third"))
+        t.expect("› peer.log", "↑↓ Focus", key=b"apeer.log\r")
+        append(worker, "ERROR worker")
+        t.expect("ERROR worker")
+
+        def burst():
+            feed("ERROR primary burst\nINFO fifth")
+            append(worker, "FATAL worker burst")
+
+        review(t, "worker", "› peer.log", burst)
+        t.expect("worker burst")
+        t.expect("↑↓ Error", "primary burst", "ERROR original", key=b"d", absent=["peer.log"])
+        t.expect("ERROR #1", "ERROR original", "3/3", key=b"\r")
+        t.quit()
+        assert b"records=5 " in t.raw, t.raw[-500:]
+
+
 def files(root):
     paths = [root / name for name in ("api.log", "worker.log", "cache.log", "auth.log", "queue.log")]
     for p in paths:
@@ -199,5 +249,8 @@ def agents(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
+        for source in ("primary.log", "-"):
+            handoff(Path(tmp), source)
+        print("File and stdin retained their selected record through 1 → 2 → 1 and new intake")
         files(Path(tmp))
         agents(Path(tmp))

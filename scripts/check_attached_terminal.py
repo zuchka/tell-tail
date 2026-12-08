@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from check_multi_terminal import BINARY, Pane, append
+from check_multi_terminal import BINARY, Pane, append, review
 
 
 def request(port, path, body=None, headers=None):
@@ -101,6 +101,9 @@ def exercise(root):
         append(root / "api.log", "ERROR GET /checkout 504")
         with Pane(root, "--attach", str(port)) as t:
             t.expect("api.log", "Following file", "↑↓ Error", "GET /checkout")
+            t.expect("Read-only attachment", "Esc Close help", key=b"a?")
+            t.expect("↑↓ Error", "Space Freeze", key=b"\x1b")
+            review(t, "GET /checkout", "↑↓ Error", lambda: append(root / "api.log", "INFO next"))
             t.resize(80, 24)
             t.expect("2s averages", "GET /checkout", "↑↓ Error")
             manage(port, "", {"name": "worker.log", "path": str(root / "worker.log")})
@@ -121,8 +124,10 @@ def exercise(root):
             t.expect("Host Completed", "Process exit 1", "Esc Back")
             t.resize(80, 24)
             t.expect("Recent evidence", "FROZEN")
-            t.expect("Publication", key=b"\x1b[F")
-            t.expect("Host Completed", "Process exit 1")
+            end = t.expect("Publication", "Host Completed", "Process exit 1", "Space Live",
+                           key=b"\x1b[F", absent=["↑↓ 1–"])
+            t.expect("Read-only attachment", "Esc Close help", key=b"?")
+            t.expect(end, key=b"\x1b")
             event(root, 31, "A", "ready")
             t.expect("FROZEN", "Unresolved", key=b"\x1b")
             t.expect("Recovered", "LIVE", key=b" ")
