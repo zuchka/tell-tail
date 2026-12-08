@@ -215,7 +215,7 @@ host completion versus tool failure, and unknown versus zero.
   refuse destructive rewrites of unknown newer versions. Never store raw
   content, credentials or instructions from the checkout. Test corrupt files,
   duplicate sources, concurrent edits, cancellation and separate worktrees.
-- [ ] **2.3 — Replace the fixed three-option array.** Refactor
+- [x] **2.3 — Replace the fixed three-option array.** Refactor
   [picker options](../src/tui/project/options.rs) and
   [picker navigation](../src/tui/project.rs) into capability-driven rows
   with stable IDs. Keep the existing Codex behavior as the first implementation.

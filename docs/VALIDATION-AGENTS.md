@@ -39,3 +39,7 @@ was on another revision. No publication workflow was run for this work.
 ## 2.2 · Save scoped v2 selections with private atomic compare-and-replace
 
 `cargo test --locked --lib project::settings` passed three tests covering v1 migration only on save, stale writers, corrupt or unknown versions, duplicates, private mode and separate roots. Next, surface discovered agents and staged settings.
+
+## 2.3 · Stage keyed capture choices and scroll newly discovered project sources
+
+`cargo build --locked` and all eight `python scripts/check_project_terminal.py` PTY cases passed. First launch and rescan start new candidates unchecked. A 25-file rescan, Home/End, resizing, review, watch once and cancellation passed. Newly inventoried clients remain unavailable until their adapters land. Next, negotiate subsets.

@@ -12,7 +12,7 @@ You can also run `tell-tail ~/code/api`. Allow at least 48 columns and 14 rows.
 
 ### Follow an API, a worker and Codex
 
-1. Leave `logs/api.log` and `logs/worker.log` checked. Uncheck other files
+1. Select `logs/api.log` and `logs/worker.log`
    with **Space**. If the worker hasn't started yet, press **a**, enter
    `logs/worker.log` and press **Enter**.
 2. On macOS, move up to **Monitor tool calls and timing**. If **Now** says
@@ -32,7 +32,7 @@ You can also run `tell-tail ~/code/api`. Allow at least 48 columns and 14 rows.
 
 | Key | What happens |
 | --- | --- |
-| ↑/↓ and Space | Move and toggle a setting or source. Desktop sources start unchecked. |
+| ↑/↓ and Space | Move and toggle a setting or source. New sources start unchecked. |
 | Home / End, PgUp / PgDn | Jump to the top or bottom, or move a page at a time. |
 | c | Clear this project's sources. Capture settings stay as they are. |
 | a | Type a project-relative path, including a file that will be created later. |
@@ -86,8 +86,7 @@ appear once. It checks at most 8,192 entries and lists up to 256
 candidates. **Partial** means a limit or a read error affected coverage.
 Use **a** to enter a missed path, including a different extension such as
 `run/server.out`. Use a path below the project root without symlinks or
-`..`. Up to 16 files start checked on first use. Uncheck one before adding
-a seventeenth. Numbered and compressed rotations are outside the default
+`..`. Choose up to 16 files. New candidates always start unchecked. Numbered and compressed rotations are outside the default
 search. Selected paths follow replacement and truncation. Press **s** to
 discover new filenames.
 

@@ -17,15 +17,15 @@ def project(home):
     api, worker = logs / "api.log", logs / "worker.log"
     api.touch()
     with Pane(home, "project") as t:
-        t.expect("Project sources", "[x] logs/api.log", "Enter Save & watch")
-        t.expect("LIVE", "api.log", key=b"w")
+        t.expect("Project sources", "[ ] logs/api.log", "Enter Save & watch")
+        t.expect("LIVE", "api.log", key=b" w")
         append(api, "ERROR only-file")
         t.expect("only-file")
         t.quit()
     worker.touch()
     with Pane(home, "project") as t:
-        t.expect("2 selected", "logs/worker.log")
-        t.expect("1 selected", "[ ] logs/worker.log", key=b"\x1b[B ")
+        t.expect("0 selected", "logs/worker.log")
+        t.expect("1 selected", "[ ] logs/worker.log", key=b" ")
         t.expect("LIVE", "api.log", key=b"\r", absent=["worker.log"])
         t.quit()
     with Pane(home, "project") as t:
@@ -46,6 +46,25 @@ def project(home):
         t.expect("LIVE", "worker.log", "api.log", absent=["Project sources"])
         t.quit()
     assert list(root.iterdir()) == [logs]
+
+
+def rescan(home):
+    root = home / "project"
+    root.mkdir()
+    for n in range(24):
+        (root / f"{n:02}.log").touch()
+    with Pane(home, "project") as t:
+        t.expect("0 selected", "[ ] 00.log")
+        t.expect("LIVE", "00.log", key=b" \r")
+        (home / ".pi/agent/sessions").mkdir(parents=True)
+        (root / "new.log").touch()
+        t.expect("1 selected", "[x] 00.log", key=b"s")
+        t.expect("[ ] new.log", "[ ] Pi", key=b"\x1b[F")
+        t.resize(80, 24)
+        t.expect("[ ] new.log", "[ ] Pi")
+        t.expect("1 selected", "[x] 00.log", key=b"\x1b[H")
+        t.expect("LIVE", "00.log", key=b"\x1b")
+        t.quit()
 
 
 def empty(home):
@@ -72,7 +91,7 @@ def desktop(home):
         file.parent.mkdir(parents=True)
         file.touch()
     with Pane(home, "project") as t:
-        t.expect("[ ] Codex Desktop MCP", "[ ] Claude Desktop MCP", "all chats", "2 selected")
+        t.expect("[ ] Codex Desktop MCP", "[ ] Claude Desktop MCP", "all chats", "0 selected")
         t.expect("[ ] Monitor tool calls and timing", "[ ] Inspect commands and nested calls",
                  "[ ] Remember activity for 7 days", "Off")
         # Inspection also needs tool results. Neither is applied until confirmed.
@@ -87,7 +106,7 @@ def desktop(home):
         t.quit()
     with Pane(home, "project") as t:
         t.expect("[ ] Monitor tool calls", "[ ] Inspect commands", "[ ] Remember activity")
-        t.expect("3 selected", key=b" ")
+        t.expect("3 selected", key=b" \x1b[B\x1b[B \x1b[B ")
         t.expect("LIVE", "Codex MCP", "app.log", "worker.log", "No events", key=b"\r")
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         append(claude, f"{stamp} [info] [excluded] Initializing server...")
@@ -109,8 +128,8 @@ def history(home):
     root.mkdir()
     (root / "api.log").touch()
     with Pane(home, "project") as t:
-        t.expect("[ ] Remember activity", "[x] api.log")
-        t.expect("100 MiB", "Excludes prompts", "y Apply", key=b"\x1b[A \r",
+        t.expect("[ ] Remember activity", "[ ] api.log")
+        t.expect("100 MiB", "Excludes prompts", "y Apply", key=b" \x1b[A \r",
                  absent=["Restart Codex"])
         assert not (home / "history").exists()
         t.expect("LIVE", "api.log", key=b"y")
@@ -138,7 +157,8 @@ def unmanaged(home):
     config.write_text(original)
     (home / "app.log").touch()
     with Pane(home, ".") as t:
-        t.expect("[-] Monitor tool calls", "[-] Inspect commands", "[x] app.log")
+        t.expect("[-] Monitor tool calls", "[-] Inspect commands", "[ ] app.log")
+        t.expect("[x] app.log", key=b" ")
         t.expect("left unchanged", key=b"\x1b[H ")
         t.expect("LIVE", "app.log", key=b"\r")
         assert b"private-fixture" not in t.raw
@@ -188,7 +208,7 @@ def managed(home):
         plist.touch()
         manage(port, "", {"name": "unselected", "path": str(home / "api.log")})
         with Pane(home, "project") as t:
-            t.expect("[ ] Show Codex tools", "all chats", "1 selected", "[x] Monitor tool calls",
+            t.expect("[ ] Show Codex tools", "all chats", "0 selected", "[x] Monitor tool calls",
                      "[x] Inspect commands", "[ ] Remember activity")
             t.expect("[ ] Inspect commands", "[ ] Monitor tool calls", key=b"\x1b[H ")
             t.expect("Stop the service", "Restart Codex", key=b"\r")
@@ -235,7 +255,7 @@ def managed(home):
 
 
 if __name__ == "__main__":
-    for check in [project, empty] + ([desktop, history, unmanaged, legacy, managed] if sys.platform == "darwin" else []):
+    for check in [project, empty, rescan] + ([desktop, history, unmanaged, legacy, managed] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
             os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")

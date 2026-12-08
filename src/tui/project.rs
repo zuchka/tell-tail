@@ -8,7 +8,7 @@ use super::{
     theme,
 };
 use crate::{
-    file_policy::{MAX_PATH_BYTES, MAX_SOURCES},
+    file_policy::MAX_PATH_BYTES,
     monitor::frame::Frame,
     platform::StdoutWriter,
     project::{
@@ -17,8 +17,12 @@ use crate::{
     },
     runtime::Signals,
 };
+use crate::{
+    project::{agents, settings::Scope},
+    tool_trace::agent::Agent,
+};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use options::{Options, option_count};
+use options::Options;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -41,8 +45,25 @@ impl Picker {
     fn new(root: &Path, saved: Option<Vec<Source>>) -> io::Result<Self> {
         let found = discover(root)?;
         let mut rows: Vec<_> = found.files.into_iter().map(Source::File).collect();
-        let mut selected =
-            saved.unwrap_or_else(|| rows.iter().take(MAX_SOURCES).cloned().collect());
+        let mut selected = saved.unwrap_or_default();
+        let inventory = agents::discover(root);
+        for candidate in &inventory.candidates {
+            let agent = candidate.agent;
+            if agent != Agent::Codex {
+                let scope = selected
+                    .iter()
+                    .find_map(|s| match s {
+                        Source::Agent { agent: a, scope } if *a == agent => Some(*scope),
+                        _ => None,
+                    })
+                    .unwrap_or(if agent == Agent::ClaudeCode {
+                        Scope::All
+                    } else {
+                        Scope::Project
+                    });
+                rows.push(Source::Agent { agent, scope });
+            }
+        }
         let options = Options::read();
         let mut agents = desktop::candidates();
         if options.tools() {
@@ -59,12 +80,12 @@ impl Picker {
                 rows.push(source.clone());
             }
         }
-        let cursor = if rows.is_empty() { 0 } else { option_count() };
+        let cursor = if rows.is_empty() { 0 } else { options.len() };
         Ok(Self {
             rows,
             selected,
             cursor,
-            partial: found.partial,
+            partial: found.partial || inventory.partial,
             prompt: None,
             message: String::new(),
             options,
@@ -73,7 +94,7 @@ impl Picker {
     }
 
     fn toggle(&mut self, root: &Path) -> io::Result<()> {
-        if self.cursor < option_count() {
+        if self.cursor < self.options.len() {
             let before = self.options.tools();
             self.options.toggle(self.cursor)?;
             if before != self.options.tools() {
@@ -84,11 +105,15 @@ impl Picker {
             }
             return Ok(());
         }
-        let Some(s) = self.rows.get(self.cursor - option_count()) else {
+        let Some(s) = self.rows.get(self.cursor - self.options.len()) else {
             return Ok(());
         };
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
+        } else if matches!(s, Source::Agent { .. }) {
+            return Err(io::Error::other(
+                "Detected · capture unavailable in this build",
+            ));
         } else {
             let mut next = self.selected.clone();
             next.push(s.clone());
@@ -107,7 +132,7 @@ impl Picker {
         }
         self.cursor = self
             .cursor
-            .min((option_count() + self.rows.len()).saturating_sub(1));
+            .min((self.options.len() + self.rows.len()).saturating_sub(1));
     }
 
     fn show_tools(&self) -> bool {
@@ -126,7 +151,7 @@ impl Picker {
             files(root, &next)?;
             self.selected = next;
         }
-        self.cursor = option_count()
+        self.cursor = self.options.len()
             + self
                 .rows
                 .iter()
@@ -146,8 +171,8 @@ impl Picker {
             frame.render_widget(Paragraph::new("Resize to 48 × 14 · q Quit"), area);
             return;
         }
-        let capacity = Self::capacity(height);
-        let start = (self.cursor + 1).saturating_sub(option_count() + capacity);
+        let capacity = self.capacity(height);
+        let start = (self.cursor + 1).saturating_sub(capacity);
         let title = root
             .file_name()
             .unwrap_or(root.as_os_str())
@@ -167,7 +192,7 @@ impl Picker {
                 theme::MUTED,
             ),
         ])];
-        if option_count() > 0 {
+        if self.options.len() > 0 {
             lines.extend(self.options.rows(width, self.cursor));
         }
         let count = format!(
@@ -177,8 +202,8 @@ impl Picker {
             if self.partial { " · partial" } else { "" }
         );
         lines.push(Line::styled(count, theme::INFO));
-        for (i, source) in self.rows.iter().enumerate().skip(start).take(capacity) {
-            let focus = self.cursor == option_count() + i;
+        for (i, source) in self.rows.iter().enumerate() {
+            let focus = self.cursor == self.options.len() + i;
             let checked = self.selected.contains(source);
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
@@ -200,8 +225,16 @@ impl Picker {
                 line
             });
         }
-        if self.rows.is_empty() {
+        if !self.rows.iter().any(|s| matches!(s, Source::File(_))) {
             lines.push(Line::from("No logs found. Press a to enter a path."));
+        }
+        let focused = 1
+            + usize::from(self.options.len() > 0)
+            + self.cursor
+            + usize::from(self.cursor >= self.options.len());
+        let scroll = (focused + 5).saturating_sub(height).min(start + 1);
+        if scroll > 0 {
+            lines.drain(1..=scroll);
         }
         lines.resize(height.saturating_sub(4), Line::default());
         lines.push(Line::styled("─".repeat(width), theme::BORDER));
@@ -221,12 +254,17 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    if self.cursor == option_count()
+                    if matches!(
+                        self.rows.get(self.cursor.wrapping_sub(self.options.len())),
+                        Some(Source::Agent { .. })
+                    ) {
+                        "Detected · capture unavailable in this build"
+                    } else if self.cursor == self.options.len()
                         && self.rows.first() == Some(&Source::CodexTools)
                         && !self.options.pending(self.show_tools())
                     {
                         "Show or hide calls here. Capture stays on."
-                    } else if option_count() > 0 {
+                    } else if self.options.len() > 0 {
                         self.options.hint(self.cursor, self.show_tools())
                     } else {
                         "Use Space to choose files for this project"
@@ -254,8 +292,8 @@ impl Picker {
         no_color(frame);
     }
 
-    fn capacity(height: usize) -> usize {
-        height.saturating_sub(6 + option_count() + usize::from(option_count() > 0))
+    fn capacity(&self, height: usize) -> usize {
+        height.saturating_sub(7)
     }
 
     fn choose(
@@ -339,19 +377,19 @@ impl Picker {
                 self.prompt = Some(value);
                 continue;
             }
-            let last = (option_count() + self.rows.len()).saturating_sub(1);
+            let last = (self.options.len() + self.rows.len()).saturating_sub(1);
             match key.code {
                 KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
                 KeyCode::Down => self.cursor = (self.cursor + 1).min(last),
                 KeyCode::Home => self.cursor = 0,
                 KeyCode::End => self.cursor = last,
                 KeyCode::PageDown => {
-                    self.cursor = (self.cursor + Self::capacity(usize::from(size.height))).min(last)
+                    self.cursor = (self.cursor + self.capacity(usize::from(size.height))).min(last)
                 }
                 KeyCode::PageUp => {
                     self.cursor = self
                         .cursor
-                        .saturating_sub(Self::capacity(usize::from(size.height)))
+                        .saturating_sub(self.capacity(usize::from(size.height)))
                 }
                 KeyCode::Char('a') => self.prompt = Some(String::new()),
                 KeyCode::Char('c') => self.selected.clear(),

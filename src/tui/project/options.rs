@@ -1,16 +1,30 @@
 //! Machine preferences are staged separately from the project source list.
-//! Remember them in the exporter and archive themselves, never in a project.
 use super::{Line, Span, theme};
-use crate::history::{self, diagnostics::Retention};
 #[cfg(feature = "web")]
 use crate::tool_trace::service::preferences::Capture;
+use crate::{
+    history::{self, diagnostics::Retention},
+    tool_trace::agent::Agent,
+};
 use std::io;
 
-pub(super) fn option_count() -> usize {
-    if cfg!(all(feature = "web", target_os = "macos")) {
-        3
-    } else {
-        0
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Key {
+    Monitor(Agent),
+    Inspect(Agent),
+    History,
+}
+use Agent::Codex;
+use Key::*;
+
+struct Choice {
+    key: Key,
+    current: Option<bool>,
+    chosen: bool,
+}
+impl Choice {
+    fn changed(&self) -> bool {
+        self.current.is_some_and(|now| now != self.chosen)
     }
 }
 
@@ -19,78 +33,93 @@ pub(super) struct Options {
     #[cfg(feature = "web")]
     capture: Option<Capture>,
     retention: Option<Retention>,
-    current: [Option<bool>; 3],
-    chosen: [bool; 3],
+    choices: Vec<Choice>,
     legacy: bool,
 }
 
 impl Options {
+    fn add(&mut self, key: Key, current: Option<bool>) {
+        self.choices.push(Choice {
+            key,
+            current,
+            chosen: current.unwrap_or_default(),
+        });
+    }
+
     pub(super) fn read() -> Self {
         let mut settings = Self::default();
-        if option_count() == 0 {
+        if !cfg!(all(feature = "web", target_os = "macos")) {
             return settings;
         }
         #[cfg(feature = "web")]
-        if let Ok(capture) = Capture::read() {
-            settings.capture = Some(capture);
-            settings.current[0] = Some(capture.enabled);
-            settings.current[1] = Some(capture.inspect);
-            settings.legacy = capture.needs_upgrade;
+        {
+            settings.capture = Capture::read().ok();
+            settings.legacy = settings.capture.is_some_and(|c| c.needs_upgrade);
+            settings.add(Monitor(Codex), settings.capture.map(|c| c.enabled));
+            settings.add(Inspect(Codex), settings.capture.map(|c| c.inspect));
         }
-        if let Ok(retention) = history::directory().and_then(|dir| Retention::read(&dir)) {
-            settings.retention = Some(retention);
-            settings.current[2] = Some(retention.enabled);
-        }
-        settings.chosen = settings.current.map(Option::unwrap_or_default);
+        settings.retention = history::directory()
+            .and_then(|dir| Retention::read(&dir))
+            .ok();
+        settings.add(History, settings.retention.map(|r| r.enabled));
         settings
     }
-
+    pub(super) fn len(&self) -> usize {
+        self.choices.len()
+    }
+    fn on(&self, key: Key) -> bool {
+        self.choices.iter().any(|c| c.key == key && c.chosen)
+    }
+    fn changed(&self, key: Key) -> bool {
+        self.choices.iter().any(|c| c.key == key && c.changed())
+    }
     pub(super) fn can_resume(&self) -> bool {
         self.tools() && !self.legacy
     }
-
     pub(super) fn tools(&self) -> bool {
-        self.chosen[0]
+        self.on(Monitor(Codex))
     }
-
     pub(super) fn toggle(&mut self, index: usize) -> io::Result<()> {
-        if self.current[index].is_none() {
-            return Err(io::Error::other(if index == 2 {
-                "Can't read private history settings"
-            } else {
-                "Can't edit this Codex setup · left unchanged"
+        let choice = &mut self.choices[index];
+        if choice.current.is_none() {
+            return Err(io::Error::other(match choice.key {
+                History => "Can't read private history settings",
+                _ => "Managed or edited setup · left unchanged",
             }));
         }
-        self.chosen[index] = !self.chosen[index];
-        if index == 0 && !self.tools() {
-            self.chosen[1] = false;
-        } else if index == 1 && self.chosen[1] {
-            self.chosen[0] = true;
+        choice.chosen = !choice.chosen;
+        let dependency = match (choice.key, choice.chosen) {
+            (Monitor(a), false) => Some((Inspect(a), false)),
+            (Inspect(a), true) => Some((Monitor(a), true)),
+            _ => None,
+        };
+        if let Some((key, value)) = dependency
+            && let Some(c) = self.choices.iter_mut().find(|c| c.key == key)
+        {
+            c.chosen = value;
         }
         Ok(())
     }
-
-    fn changed(&self, i: usize) -> bool {
-        self.current[i].is_some_and(|now| now != self.chosen[i])
-    }
-
     fn upgrade(&self, show_tools: bool) -> bool {
         self.legacy && self.tools() && show_tools
     }
-
     pub(super) fn pending(&self, show_tools: bool) -> bool {
-        self.upgrade(show_tools) || (0..option_count()).any(|i| self.changed(i))
+        self.upgrade(show_tools) || self.choices.iter().any(Choice::changed)
     }
-
-    fn label(&self, i: usize) -> String {
-        match i {
-            0 => "Monitor tool calls and timing".into(),
-            1 => "Inspect commands and nested calls".into(),
-            _ => self.retention.map_or_else(
+    fn label(&self, key: Key) -> String {
+        match key {
+            Monitor(Codex) => "Monitor tool calls and timing".into(),
+            Inspect(Codex) => "Inspect commands and nested calls".into(),
+            Monitor(a) => format!("{} · tool calls and timing", a.label()),
+            Inspect(a) => format!("{} · inspect commands", a.label()),
+            History => self.retention.map_or_else(
                 || "Remember activity".into(),
                 |r| {
-                    let unit = if r.days == 1 { "day" } else { "days" };
-                    format!("Remember activity for {} {unit}", r.days)
+                    format!(
+                        "Remember activity for {} {}",
+                        r.days,
+                        if r.days == 1 { "day" } else { "days" }
+                    )
                 },
             ),
         }
@@ -101,16 +130,16 @@ impl Options {
             format!("{:<n$}Now", "Codex · all chats on this Mac", n = width - 3),
             theme::INFO,
         )];
-        for i in 0..option_count() {
+        for (i, c) in self.choices.iter().enumerate() {
             let focus = i == cursor;
-            let marker = if self.current[i].is_none() {
+            let marker = if c.current.is_none() {
                 "[-]"
-            } else if self.chosen[i] {
+            } else if c.chosen {
                 "[x]"
             } else {
                 "[ ]"
             };
-            let now = match self.current[i] {
+            let now = match c.current {
                 Some(true) => " On",
                 Some(false) => "Off",
                 None => "  ?",
@@ -119,16 +148,12 @@ impl Options {
                 Span::styled(if focus { "› " } else { "  " }, theme::BRAND),
                 Span::styled(
                     format!("{marker} "),
-                    if self.chosen[i] {
-                        theme::BRAND
-                    } else {
-                        theme::MUTED
-                    },
+                    if c.chosen { theme::BRAND } else { theme::MUTED },
                 ),
-                Span::raw(format!("{:<n$}", self.label(i), n = width - 9)),
+                Span::raw(format!("{:<n$}", self.label(c.key), n = width - 9)),
                 Span::styled(
                     now,
-                    if self.changed(i) {
+                    if c.changed() {
                         theme::WARNING
                     } else {
                         theme::MUTED
@@ -148,11 +173,11 @@ impl Options {
         if self.pending(show_tools) {
             return "Enter reviews changes · Now shows saved state";
         }
-        match cursor {
-            0 => "Codex outcomes and durations across all chats",
-            1 => "Adds command inputs, linked calls and chats",
-            2 if !self.tools() => "History needs a running collector for new data",
-            2 => "Local tool and MCP history · no command text",
+        match self.choices.get(cursor).map(|c| c.key) {
+            Some(Monitor(Codex)) => "Codex outcomes and durations across all chats",
+            Some(Inspect(Codex)) => "Adds command inputs, linked calls and chats",
+            Some(History) if !self.tools() => "History needs a running collector for new data",
+            Some(History) => "Local tool and MCP history · no command text",
             _ => "↑ to change settings · c clears sources only",
         }
     }
@@ -162,39 +187,42 @@ impl Options {
             Line::styled("tell-tail  /  Review changes", theme::BRAND),
             Line::styled("All chats and projects on this Mac", theme::INFO),
         ];
-        for i in 0..option_count() {
-            if self.changed(i) {
-                let action = if self.chosen[i] { "On " } else { "Off" };
-                lines.push(Line::from(format!("{action}  {}", self.label(i))));
+        for c in &self.choices {
+            if c.changed() {
+                let action = if c.chosen { "On " } else { "Off" };
+                lines.push(Line::from(format!("{action}  {}", self.label(c.key))));
             }
         }
         if self.upgrade(show_tools) {
             lines.push(Line::from("Update the older background collector"));
         }
         lines.push(Line::default());
-        if self.changed(0) && self.tools() {
+        if self.changed(Monitor(Codex)) && self.tools() {
             lines.push(Line::from("Send Codex results to a local login service."));
             lines.push(Line::from("It keeps running when Watch is closed."));
-        } else if self.changed(0) || self.changed(1) || self.upgrade(show_tools) {
+        } else if self.changed(Monitor(Codex))
+            || self.changed(Inspect(Codex))
+            || self.upgrade(show_tools)
+        {
             lines.push(Line::from(if self.tools() {
                 "Restart collector and clear live activity."
             } else {
                 "Stop the service and clear live activity."
             }));
         }
-        if self.changed(1) && self.chosen[1] {
+        if self.changed(Inspect(Codex)) && self.on(Inspect(Codex)) {
             lines.push(Line::from("Command inputs and chat names may be private."));
         }
-        if self.changed(0) || self.changed(1) {
+        if self.changed(Monitor(Codex)) || self.changed(Inspect(Codex)) {
             lines.push(Line::styled(
                 "Restart Codex once for changes to take effect.",
                 theme::WARNING,
             ));
         }
-        if self.changed(2)
+        if self.changed(History)
             && let Some(r) = self.retention
         {
-            if self.chosen[2] {
+            if self.on(History) {
                 lines.push(Line::from(format!(
                     "Save tool and MCP summaries up to {} MiB.",
                     r.mib
@@ -218,15 +246,19 @@ impl Options {
     pub(super) fn apply(&self, show_tools: bool) -> io::Result<()> {
         #[cfg(feature = "web")]
         if let Some(capture) = self.capture {
-            capture.apply(self.tools(), self.chosen[1], self.upgrade(show_tools))?;
+            capture.apply(
+                self.tools(),
+                self.on(Inspect(Codex)),
+                self.upgrade(show_tools),
+            )?;
         }
         #[cfg(not(feature = "web"))]
         let _ = show_tools;
-        if self.changed(2)
+        if self.changed(History)
             && let Some(retention) = self.retention
         {
             history::directory()
-                .and_then(|dir| retention.set_enabled(&dir, self.chosen[2]))
+                .and_then(|dir| retention.set_enabled(&dir, self.on(History)))
                 .map_err(|_| io::Error::other("History update failed · check saved settings"))?;
         }
         Ok(())

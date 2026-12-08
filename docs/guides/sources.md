@@ -6,7 +6,7 @@ Run this in the directory where your project writes its logs.
 tell-tail .
 ```
 
-The picker finds `.log`, `.jsonl` and `.ndjson` files in the project. Up to 16 start checked. Use **↑/↓** to move, **Space** to toggle a row and **c** to clear the project selection. On macOS you can also choose desktop events.
+The picker finds `.log`, `.jsonl` and `.ndjson` files in the project. New files and agents start unchecked. Select up to 16 files. Use **↑/↓** to move, **Space** to toggle a row and **c** to clear the project selection. On macOS you can also choose desktop events.
 
 ## Follow an API, a worker and Codex
 

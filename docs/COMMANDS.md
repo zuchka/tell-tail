@@ -41,6 +41,7 @@ The picker accepts `--choose` and terminal output (`auto` or `tui`). For
 `--from start`, custom parsing, scripts, redirected output or a browser,
 pass a file or stream instead.
 
+Press **Space** to select each file or agent. New sources start unchecked.
 Press **s** in live project Watch to rescan and change the saved sources.
 On macOS the default build also lets you [manage capture and history](WORKSPACES.md#what-do-the-three-settings-do)
 without running individual setup commands. The `--choose` option in
