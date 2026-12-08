@@ -32,7 +32,7 @@ if monitor:
             stream.feed(os.read(master, 65536))
         greeting = '\n'.join(screen.display)
         assert screen.display[0].startswith('Watch local logs'), greeting
-        assert 'tell-tail app.log' in greeting and 'tell-tail --demo' in greeting, greeting
+        assert 'tell-tail .' in greeting and 'tell-tail app.log' in greeting and 'tell-tail --demo' in greeting, greeting
         assert 'tell-tail --help' in greeting and 'Options:' not in greeting, greeting
         assert screen.cursor.y < 13, greeting
     finally:

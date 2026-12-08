@@ -53,6 +53,14 @@ impl Session {
         })
     }
 
+    pub fn project(paths: &[PathBuf]) -> io::Result<Self> {
+        let mut session = Self::new(None, &[])?;
+        for path in paths {
+            session.files.add_file(path.clone(), true)?;
+        }
+        Ok(session)
+    }
+
     pub fn primary<'a>(&mut self, nav: &'a mut Navigation, p: &'a PublishedSnapshot) -> View<'a> {
         nav.refresh(p);
         if self.files.is_empty() {

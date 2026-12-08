@@ -2,7 +2,9 @@ mod attach;
 pub use attach::attach;
 mod monitor;
 mod navigation;
+mod project;
 mod session;
+pub use project::project;
 mod theme;
 
 use crate::{
@@ -131,10 +133,18 @@ pub(crate) fn run_sources(
     signals: &crate::runtime::Signals,
     paths: &[std::path::PathBuf],
     read_only: bool,
-    mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+    source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
 ) -> io::Result<i32> {
     let mut session = session::Session::new(None, paths)?;
     session.read_only(read_only);
+    watch_sources(signals, session, source)
+}
+
+fn watch_sources(
+    signals: &crate::runtime::Signals,
+    mut session: session::Session,
+    mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+) -> io::Result<i32> {
     let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
     let terminal = restore.terminal.as_mut().expect("active terminal");
     while signals.requested.load(std::sync::atomic::Ordering::Relaxed) == 0 {

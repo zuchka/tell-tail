@@ -242,8 +242,38 @@ fn main() {
             std::process::exit(2);
         })
     } else {
-        let mut args = Args::parse();
+        let matches = Args::command().get_matches();
+        let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
         args.resolve_file_output();
+        if args.choose
+            || (matches!(args.output, Output::Auto | Output::Tui)
+                && !args.once
+                && args.path().is_some_and(|p| p.is_dir()))
+        {
+            let Some(root) = args.path().filter(|p| p.is_dir()) else {
+                eprintln!(
+                    "tell-tail: --choose needs a project directory, e.g. tell-tail . --choose"
+                );
+                std::process::exit(2);
+            };
+            if !matches!(args.output, Output::Auto | Output::Tui)
+                || matches.ids().any(|id| {
+                    !matches!(id.as_str(), "file" | "choose" | "output")
+                        && matches.value_source(id.as_str())
+                            == Some(clap::parser::ValueSource::CommandLine)
+                })
+            {
+                eprintln!("tell-tail: use tell-tail . or tell-tail . --choose in a terminal");
+                std::process::exit(2);
+            }
+            std::process::exit(match tui::project(root, args.choose) {
+                Ok(code) => code,
+                Err(e) => {
+                    eprintln!("tell-tail: {e}");
+                    1
+                }
+            });
+        }
         args
     };
     if let Err(message) = args.validate() {
