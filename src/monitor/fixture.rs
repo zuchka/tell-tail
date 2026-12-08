@@ -115,7 +115,17 @@ pub fn four() -> Frame {
             data.at_ms,
         ));
     }
-    f.rows.extend(batch().project(data.at_ms).rows);
+    let batch = batch();
+    #[cfg(feature = "web")]
+    {
+        f.activity = Some(super::frame::ActivityPin {
+            as_of: batch.sequence,
+            since_ms: batch.since_ms,
+            partial: batch.partial,
+            tool_status: "receiving",
+        });
+    }
+    f.rows.extend(batch.project(data.at_ms).rows);
     f
 }
 
