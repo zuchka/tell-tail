@@ -185,11 +185,17 @@ Phase 9 left four links in **More** on AI collectors. Activity timeline still co
 
 **Phase 10 · Verified locally, December 7, 2026.** [Reliability and export](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence) opens on the selected call or server event. [Select a count](guides/screens/inspect-count.png) to see its records at the frozen revision. Changing the group or receipt interval clears the [export preview](guides/screens/inspect-export.png). The file keeps the whole selected group so its denominators, timing ranks and recovery evidence can be verified offline.
 
-**More** has three links on AI collectors. Activity timeline still reaches the full reliability reader through Tools & MCP when there is no observation to inspect. Saved history and Unmatched imports still open their own evidence selections. File and MCP-only sessions and the chat panel keep their existing scope.
+Phase 10 left three links in **More** on AI collectors. Activity timeline reached the full reliability reader through Tools & MCP when there was no observation to inspect. Saved history and Unmatched imports opened their own evidence selections. File and MCP-only sessions and the chat panel kept their existing scope.
 
 The [browser checks](../browser-tests/monitor-reliability.test.mjs) followed a failure and a percentile, reviewed a four-call export, reopened it offline and rejected an expired download. The MCP checks compared a new incident with a [previously exported file](../tests/fixtures/mcp/tied-ready-v1.json). New calculations require a strictly later Ready. The older file retains its original count and displays a warning about event order.
 
 All 111 browser tests and the separate chat isolation test passed. Rust passed 330 tests with one opt-in native lifecycle test ignored. Another 54 tests passed without web support. Both terminal sizes, formatting, Clippy and both local guide builds passed.
+
+**Phase 11 · Verified locally, December 7, 2026.** The [time selector](WEB-DASHBOARD.md#change-the-time-window) on AI collectors opens [Saved history](guides/screens/saved-groups.png) or [Unmatched imports](guides/screens/unmatched.png) from the same minute. Each shows its scope, capture state, retention limits and committed revision. Inspect a count, follow a record or save an incident in place. Back restores the frozen minute, including an open investigation. The footer links directly to **Activity timeline**. The monitor has no **More** menu.
+
+The [history checks](../browser-tests/history.test.mjs) verified separate offline downloads for four identified calls and one unmatched observation. A 29th group appeared only after Refresh. A missing live source, disabled capture, a delayed response and a purge all kept the two selections separate. Opening history with no store created no directory. Existing bookmarks and advanced source and workspace filters still use the full reader.
+
+All 117 browser tests and the separate chat isolation test passed. Rust passed 330 tests with one opt-in macOS lifecycle test ignored. The 48 × 14 and 80 × 24 terminal checks, formatting, Clippy and both local guide builds passed.
 
 | Destination | Current home or remaining work |
 | --- | --- |
@@ -198,9 +204,10 @@ All 111 browser tests and the separate chat isolation test passed. Rust passed 3
 | Tool calls and Problems | Inspect a result → Nearby events. Filter by execution, failures or source. Open the timeline to search the full collector. |
 | MCP diagnostics | Inspect a failed start → reason, matching Ready and other runs. Source details opens the live timeline. |
 | Reliability and export | Inspect a call or server → Reliability and export → select a count → review records → preview and save the incident |
-| Saved history and unmatched imports | Time selector → saved evidence, with the scope and retention shown |
+| Saved history and unmatched imports | Last 60s → Saved history or Unmatched imports. Refresh updates the saved snapshot. Go live returns to current intake. |
+| Activity timeline | Direct link at the foot of Watch for collector-wide search, connection and desktop events |
 
-The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery and predict which records a file will contain. The next implementation candidate is an explicit choice of saved evidence and unmatched imports, with retention and scope visible. Keep each remaining **More** link until its replacement also works with an empty or unavailable source. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery, distinguish a saved count from an unmatched import and predict which records a file will contain. Before folding the timeline into Watch, account for collector-wide search, connections and desktop events, including when a source is missing. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
