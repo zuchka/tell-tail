@@ -171,11 +171,11 @@ export function historicalSummary(target, data, by, link, label) {
   select(Number.isInteger(saved) && data.rows[saved] ? saved : 0);
 }
 
-export function evidence(target,data,link) {
+export function evidence(target,data,link,{inline=false}={}) {
   const s=data.selection, heading=el('h2');
   const first=new URL(data.href,location.origin); first.searchParams.delete('cursor');
   heading.append(name(s.metric)+' · ',link(data.total,first.pathname+first.search)); target.append(heading);
-  target.append(el('p','context',groupName(s.dimensions)+' · '+dimensions(s.dimensions)));
+  if (!inline) target.append(el('p','context',groupName(s.dimensions)+' · '+dimensions(s.dimensions)));
   if(s.highlights){
     const h=s.highlights,dl=el('dl');target.append(el('h3','','Highlights'),dl);
     const witness=(w,empty='Unavailable')=>w?link('Record '+w.id,w.href):empty;
@@ -204,8 +204,9 @@ export function evidence(target,data,link) {
   if (!data.rows.length) {target.append(el('p','','No members at this snapshot.'));return;}
   const groups=['groups','recovered','no_ready','indeterminate'].includes(s.metric);
   const ranked=['timed','p50','p95'].includes(s.metric);
-  const body=table(target,groups ? ['Failure group','Failures','Recovery','Ready evidence'] :
-    [ranked?'Rank · record':'Record','Recorded evidence','Duration','Source time']);
+  const headings=groups ? ['Failure group','Failures','Recovery','Ready evidence'] :
+    [ranked?'Rank · record':'Record','Recorded evidence','Duration','Source time'];
+  const body=table(target,headings);
   for (const [index,r] of data.rows.entries()) {
     const tr=body.insertRow();
     if (groups) {
@@ -227,9 +228,10 @@ export function evidence(target,data,link) {
       if (r.reliability_verdict?.execution_basis==='failed_terminal_phase') facts.push('Execution failure from terminal phase');
       if (r.facts.reason) facts.push(r.facts.reason);
       if (facts.length) desc.append(el('div','context',facts.join(' · ')));
-      tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis ?? ''));
+      tr.insertCell().append(r.duration_ms==null?'Unavailable':r.duration_ms+' ms',el('div','context',r.duration_basis?.replaceAll('_',' ') ?? ''));
       tr.insertCell().append(stamp(r.occurred_ms));
     }
+    if (inline) for (const cell of tr.cells) cell.dataset.label=headings[cell.cellIndex];
   }
 }
 export function record(target,r) {

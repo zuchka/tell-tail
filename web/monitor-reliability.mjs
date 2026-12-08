@@ -32,6 +32,7 @@ function readerLink(label, href) {
 }
 
 function counts(group, link) {
+  const main = el('dl','counts');
   const list = el('dl','counts');
   const rest = new Set(Object.keys(group.metrics));
   function add(label, ...metrics) {
@@ -46,24 +47,23 @@ function counts(group, link) {
       value.append(a);
       rest.delete(key);
     }
-    list.append(el('dt','',label), value);
+    return [el('dt','',label),value];
   }
   if (group.metrics.calls) {
-    add('Identified calls','calls');
-    add('Reported failure','reported_failure');
+    main.append(...add('Identified calls','calls'), ...add('Reported failure','reported_failure'));
     for (const [key, label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
       const rate = group.rates[key];
-      add(label,rate.numerator,rate.denominator);
+      if (group.metrics[rate.denominator].value) main.append(...add(label,rate.numerator,rate.denominator));
+      else main.append(el('dt','',label),el('dd','context',key === 'timing' ? 'No eligible calls' : 'No verdicts'));
     }
-    add('p50 / p95','p50','p95');
+    if (group.metrics.timed.value) main.append(...add('p50 / p95','p50','p95'));
+    else main.append(el('dt','','p50 / p95'),el('dd','context','No timings'));
   } else {
-    for (const key of ['observations','failures','ready','groups','recovered']) add(metricName(key),key);
+    for (const key of ['observations','failures','ready','groups','recovered']) main.append(...add(metricName(key),key));
   }
-  const main = list.cloneNode(false);
-  main.append(...list.children);
   const extra = el('details');
   extra.append(el('summary','','Other counts'),list);
-  for (const key of rest) add(metricName(key),key);
+  for (const key of rest) list.append(...add(metricName(key),key));
   return [main,extra];
 }
 
@@ -127,7 +127,7 @@ function drill(target, pin, lifetime, expired) {
         record(content,data);
       } else {
         if (data.epoch !== pin.epoch || data.as_of !== pin.as_of) throw Error();
-        evidence(content,data,link);
+        evidence(content,data,link,{inline:true});
         if (data.next_href) content.append(link('Next page',data.next_href));
       }
     } catch {

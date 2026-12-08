@@ -77,6 +77,8 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   await count('reported_failure').waitFor();
   assert.equal(await count('reported_failure').innerText(),'1');
   assert.equal(await count('calls').innerText(),'1');
+  assert.equal(await page.locator('#nearby').evaluate(d=>d.open),false);
+  assert.match(await panel.locator('.counts').first().innerText(),/No verdicts/);
   assert.equal(await count('p95').innerText(),'194 ms');
   assert.match(await panel.innerText(),/demo-deploy · status/);
   assert.equal(requests[0].get('anchor'),pin.get('id'));

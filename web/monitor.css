@@ -121,6 +121,8 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #members dt { color: var(--tt-muted) }
 #members dd { margin: 0 }
 #members table { width: 100%; table-layout: fixed; border-collapse: collapse }
+#members .table-wrap { max-height: 50vh; overflow: auto }
+#members th { position: sticky; top: 0; background: var(--tt-surface) }
 #members th, #members td { padding: 7px 6px; border-bottom: 1px solid var(--tt-border); text-align: left; vertical-align: top }
 #members tr[data-witness] { background: var(--tt-selected) }
 #review .save-incident { border-block: 1px solid var(--tt-border); margin: 10px 0; padding-block: 12px }
@@ -133,6 +135,7 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
   #members thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
   #members tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--tt-border); padding-block: 6px }
   #members td { padding: 3px 6px; border: none }
+  #members td[data-label]::before { display: block; content: attr(data-label); font-size: 11px; color: var(--tt-muted) }
   #members td .context { margin: 0 }
 }
 .nearby-filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center }
