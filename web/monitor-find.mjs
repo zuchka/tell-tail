@@ -1,4 +1,4 @@
-import { clock, el, outcomes, scopes, sourceNames } from './activity-format.mjs';
+import { clock, el, evidenceReference, outcomes, sourceFields } from './activity-format.mjs';
 import { title } from './activity-feed.mjs';
 import { activityToolFields, exactTime } from './tool-facts.mjs';
 import { drawStrip } from './time-strip.mjs';
@@ -43,10 +43,7 @@ function evidence(item) {
   const tool = activityToolFields(item);
   if (!tool) field('Received', exactTime(item.watch_ms));
   field('Source time', exactTime(item.occurred_ms));
-  field('Source', sourceNames[item.source] || item.source);
-  field('Scope', scopes[item.scope] || 'Unknown');
-  if (item.client === 'synthetic_replay') field('Origin', 'Synthetic replay');
-  else if (item.historical) field('Origin', 'Read at startup');
+  for (const entry of sourceFields(item)) field(...entry);
   if (tool) {
     for (const [label, value, tone] of tool) field(label, value, tone);
   } else {
@@ -57,7 +54,7 @@ function evidence(item) {
   origin.append(el('summary', '', 'Provenance'), el('p', '', [item.adapter, item.source_ref].filter(Boolean).join(' · ')));
   if (item.scope_ref) origin.append(el('p', '', 'Local scope · ' + item.scope_ref));
   for (const ref of item.evidence) {
-    origin.append(el('p', '', `${ref.source} · generation ${ref.generation} · byte ${ref.offset}`));
+    origin.append(el('p', '', evidenceReference(ref)));
   }
   $('detail').replaceChildren(el('p', tone(item), `${names[item.category]} · #${item.id} · ${label(item)}`),
     el('h1', '', title(item)), el('p', '', item.note), fields, origin);

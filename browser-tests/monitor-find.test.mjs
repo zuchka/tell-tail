@@ -53,6 +53,7 @@ test('360 px · search a passive collector and return to the frozen minute durin
   const detail = page.locator('#find-detail');
   await detail.getByText(/not proof of failure/).waitFor();
   assert.match(await detail.innerText(), /App-wide/);
+  assert.match(await detail.innerText(), /Received after collector startup/);
   assert.equal(await detail.locator('#find-strip .mark').count(), 30);
   assert.equal(await detail.locator('#find-strip .current').count(), 1);
   assert.equal(await detail.locator('#find-strip .failure').count(), 0);
@@ -80,6 +81,29 @@ test('360 px · search a passive collector and return to the frozen minute durin
   assert.equal(await page.locator('#name').innerText(), 'Desktop logs');
   await page.locator('#freeze').click();
   assert.equal(await page.locator('#state').innerText(), 'Live');
+});
+
+test('a recovered MCP run keeps the same witness and provenance in each reader', async t => {
+  const {page, server, append} = await launch(t, 360);
+  const line = (n,status,run) => `2026-12-07T10:42:0${n}Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status=${status} threadId=PRIVATE_${run} hostId=local\n`;
+  await append(line(1,'failed','A') + line(2,'ready','B') + line(3,'ready','A'), 3);
+  await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
+  const receipt = await page.locator('#facts').innerText();
+  const [,failure,ready] = receipt.match(/Failure #(\d+) at .*\s+Ready #(\d+) at /);
+  assert.match(receipt, /Recovered after 2s/);
+  await page.keyboard.press('/');
+  await page.locator(`.find-hit[data-id="${failure}"]`).click();
+  const detail = page.locator('#find-detail');
+  await detail.getByText(`Same run · failure #${failure} followed by Ready #${ready}`).waitFor();
+  const reference = await detail.locator('details p').filter({hasText:/generation .* · byte/}).first().textContent();
+  assert.doesNotMatch(await detail.textContent(), /PRIVATE_/);
+  await page.goto(server.url + 'activity?view=problems');
+  await page.locator(`.event-row[data-id="${failure}"]`).click();
+  await page.locator('#detail-content').getByText('Failure group').waitFor();
+  const recovery = page.locator('#detail-content dt').getByText('Recovery',{exact:true}).locator('+ dd');
+  assert.equal(await recovery.textContent(), await page.evaluate(() =>
+    new Date('2026-12-07T10:42:03Z').toLocaleString([], {hour12:false})));
+  assert.ok((await page.locator('#detail-content').textContent()).includes(reference));
 });
 
 test('wide rail previews a result, resizes with the selection and restores Inspect', async t => {
@@ -136,6 +160,7 @@ test('Inspect, Find and the timeline agree on failed and unknown tool verdicts',
     const find = await fields(page.locator('#find-detail'));
     await timeline.locator(`.event-row[data-id="${id}"]`).click();
     const detail = await fields(timeline.locator('#detail-content'));
+    for (const key of ['Source', 'Scope', 'Origin', 'Source time']) assert.equal(detail[key], find[key], key);
     for (const [key, value] of Object.entries(watch)) {
       // Inspect omits the date on the frozen minute.
       assert.ok(find[key].endsWith(value), key);
