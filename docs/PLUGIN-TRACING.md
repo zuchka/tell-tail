@@ -376,3 +376,12 @@ no listener or client-log collector is started for this replay.
 
 The [implementation plan](PLAN-PLUGIN-TRACING.md) records the intended contracts.
 The two 24-hour soak scenarios remain optional, non-blocking background checks.
+
+### Reviewed client changes in development builds
+
+The picker stages machine settings separately from the current project's
+source list. Enter shows the review. Esc cancels without writing and **w**
+requires you to undo staged changes. Tell-Tail rechecks the original bytes
+and permissions before applying an edit. Existing destinations, ambiguous
+settings and files changed during review need a fresh review or a skip.
+A client may still need a restart or its own trust confirmation.

@@ -236,7 +236,7 @@ capture on a machine and showing it in one project.
 
 ## Step 3 · Make setup reversible and share the collector
 
-- [ ] **3.1 — Stage changes before applying them.** Generalize the existing
+- [x] **3.1 — Stage changes before applying them.** Generalize the existing
   [capture preferences](../src/tool_trace/service/preferences.rs) and
   [service lifecycle](../src/tool_trace/service/lifecycle.rs). Each provider
   should report current ownership, supported choices, planned changes,

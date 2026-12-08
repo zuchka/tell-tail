@@ -47,3 +47,7 @@ was on another revision. No publication workflow was run for this work.
 ## 2.4 · Negotiate agent subsets and project evidence before projecting attachments
 
 Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eight picker PTYs passed after `cargo build --locked`. The v2 request bypasses the all-source cache. Legacy collectors retain Codex-only requests, including the passive MCP subset. Next, stage reviewed client edits.
+
+## 3.1 · Stage reversible client edits and reject stale or conflicting settings
+
+`cargo test --locked --lib -- service::change service::preferences` passed three tests. Fixture checks covered unchanged neighboring JSON, repeated insertion, duplicate keys, another destination, intervening edits, restore and existing Codex lifecycle choices. Client policy and restart rules follow with each adapter.

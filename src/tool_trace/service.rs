@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod change;
 pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]
