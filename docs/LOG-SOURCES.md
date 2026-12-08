@@ -6,9 +6,9 @@ shows whether the collector will save the selected paths across restarts.
 
 ## Add and inspect a file
 
-1. In a source build, choose **Sources** in Watch. On a 0.6.0
+1. In 0.7.0, choose **Sources** in Watch. On a 0.6.0
    installation, use **Logs → Manage sources** or **AI Activity → Sources → Application logs**.
-2. Choose **Add log file** and paste its absolute local path. The source build
+2. Choose **Add log file** and paste its absolute local path. Tell-Tail 0.7.0
    uses the filename unless you supply a name. On 0.6.0 enter a name too.
    On macOS, Finder's Option → Copy as Pathname supplies this path. This is a
    local file follower, not a browser upload or remote file picker.
@@ -64,7 +64,7 @@ stored locally with private file permissions and atomic replacement. Invalid
 registries fail explicitly and are preserved. A lock prevents two collectors from
 writing the same registry concurrently. A failed save leaves active sources unchanged.
 
-The source build checks for duplicate files on add, edit, resume and collector
+Tell-Tail 0.7.0 checks for duplicate files on add, edit, resume and collector
 restart. A hard link or symlink to a monitored file counts as the same file.
 Paused entries keep their paths reserved. If two saved paths point to the same
 file at restart, the earlier entry keeps the path. A later enabled entry stays

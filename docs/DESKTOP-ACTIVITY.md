@@ -11,12 +11,12 @@ limits, native migration evidence and live capture results.
 
 ## Watch agent activity alongside logs
 
-In source builds, **Watch** opens with available tool results and server
+In 0.7.0, **Watch** opens with available tool results and server
 observations. A passive collector can show desktop log counts while it waits for
 those inputs. [Inspect a tool or server](WEB-DASHBOARD.md#inspect-a-tool-or-server)
 to compare outcomes and nearby events. Choose **Sources → Coverage and trace
 setup** to check collection. **Sources → Add log file** adds a
-file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
+file to the same view. The 0.6.0 dashboard uses the Logs / AI Activity
 switch.
 
 **Sources → Desktop log counts** opens `/logs` for the aggregate from the existing
@@ -70,7 +70,7 @@ choose a category. **This minute** uses the receipt clock. **All retained**
 widens the same frozen search to collector memory, including observations
 read at startup. Saved history and unmatched imports stay separate.
 
-In the source build, run `tell-tail ai --demo --open` and search for
+In 0.7.0, run `tell-tail ai --demo --open` and search for
 `demo-deploy`. Select the failed status check to see the host result
 alongside the other matches.
 

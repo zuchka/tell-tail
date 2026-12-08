@@ -2,7 +2,7 @@
 
 ## Investigate a change
 
-Start with the affected source. In the [source build](COMMANDS.md#install-and-try-it),
+Start with the affected source. In the [0.7.0 monitor](COMMANDS.md#install-and-try-it),
 press Enter or select an observation in the browser. Esc or **Back** keeps
 the view frozen. Press Space or choose **Go live** to see new arrivals.
 
@@ -151,7 +151,7 @@ replaying an old file measures present scan throughput. See the
 [migration notes](../CHANGELOG.md), [output isolation contract](OUTPUT.md), and
 [validation commands](TESTING-0.2.md).
 
-In source builds, the 48 × 14 monitor shows recent errors in a bottom dock.
+In 0.7.0, the 48 × 14 monitor shows recent errors in a bottom dock.
 Press Enter for unknown and parse-failure counts, skipped bytes and other
 input diagnostics. Below that minimum the summary can clip, but `q` still
 works. At 80 × 24, a single file or pipe expands into a chart and error

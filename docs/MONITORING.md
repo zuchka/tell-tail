@@ -3,7 +3,7 @@
 Start in a [48 × 14 pane](#one-file-or-pipe-at-48--14). The same minute
 expands at [80 × 24](#one-file-or-pipe-at-80--24) and in the
 [browser](WEB-DASHBOARD.md#live-monitor). These controls use the
-[source build](COMMANDS.md#install-and-try-it).
+[0.7.0 monitor](COMMANDS.md#install-and-try-it).
 
 ## Start with your own logs
 
@@ -16,7 +16,7 @@ my-app 2>&1 | tell-tail
 tell-tail app.log --open
 ```
 
-The primary input is one file or stdin. Source builds can follow
+The primary input is one file or stdin. Tell-Tail can follow
 [additional files in the terminal](#several-sources-at-48--14) or add them
 from **Sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
 `--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
@@ -31,7 +31,7 @@ At EOF the browser keeps the final report until Ctrl+C. See
 
 ## One file or pipe in a 48 × 14 pane
 
-In source builds the compact monitor fills panes at least 48 columns wide
+The compact monitor fills panes at least 48 columns wide
 and 14 rows high. It expands when [80 × 24](#one-file-or-pipe-at-80--24) fits.
 In a split terminal, run `tell-tail app.log` and let the application write
 new lines. For a pipe, use `my-app 2>&1 | tell-tail`. Keep the producer running
@@ -98,8 +98,7 @@ selection and Space brings the latest data into view.
 
 ## Several sources in a 48 × 14 pane
 
-Build this checkout with `cargo build --locked` and use `target/debug/tell-tail`
-for the following examples. File monitoring also works without the web feature.
+File monitoring also works without the web feature.
 
 ```sh
 tell-tail api.log --add-source worker.log

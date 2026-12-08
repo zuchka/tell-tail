@@ -1,7 +1,7 @@
 # Add a source
 
-These examples use the [source build](COMMANDS.md#install-and-try-it). Each
-launch owns its inputs. Published 0.6.0 builds have a Logs / AI Activity switch.
+These examples use the [0.7.0 monitor](COMMANDS.md#install-and-try-it). Each
+launch owns its inputs. Older 0.6.0 builds have a Logs / AI Activity switch.
 
 ## Add a worker
 

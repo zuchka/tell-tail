@@ -20,7 +20,7 @@ it does not need piped stdin or `jq`.
 
 ## Live monitor
 
-In a source build, the printed address opens Watch directly for files,
+In 0.7.0, the printed address opens Watch directly for files,
 stdin, the log demo, system logs, AI and MCP. The same view is at `/monitor`.
 An explicitly opened trace replay keeps its recorded timeline. Visit
 [entry points and source boundaries](WORKSPACES.md) for saved links and scopes.
@@ -290,7 +290,7 @@ normal EOF retrieves the server's retained final frame.
 
 ## Browser opening
 
-With a file in a source build, `--open` selects web output automatically.
+With a file in 0.7.0, `--open` selects web output automatically.
 For a pipe, the built-in log demo or a file on 0.6.0, use `--output web --open`.
 Use `--output web` alone to print the address without opening a tab.
 The [loopback server](WEB-SERVER.md) passes only the bound dashboard URL as one

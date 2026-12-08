@@ -3,7 +3,7 @@
 Available in Tell-Tail 0.5.0 with the default `web` feature. The collector receives **Codex OTLP HTTP/protobuf tool results**. The
 passive `tell-tail mcp --open` command still requires no client configuration.
 
-A source build opens [Watch](WORKSPACES.md) on the managed collector.
+Tell-Tail 0.7.0 opens [Watch](WORKSPACES.md) on the managed collector.
 Select a call in **Watch** to inspect its reported outcome, duration and
 process exit. Compare [nearby events](WEB-DASHBOARD.md#inspect-a-tool-or-server)
 or expand **Source details → All tool calls** for the live search.
@@ -50,7 +50,7 @@ See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitati
 
 ## Investigate retained tool results
 
-In a source build, open a result and expand **Reliability and export** in
+In 0.7.0, open a result and expand **Reliability and export** in
 [Inspect](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence). In 0.6.0,
 open **AI Activity → Tools & MCP → Reliability**
 to inspect per-tool or per-server outcomes. Each metric opens the records used
@@ -198,7 +198,7 @@ preservation, edited-exporter refusal, uninstall and interrupted cleanup recover
 
 ## Install the desktop plugin
 
-In a source build, the panel shows up to 30 recent calls from the existing
+In 0.7.0, the panel shows up to 30 recent calls from the existing
 feed. Its minute strip counts calls by **first receipt**. The feed has no
 separate result receipt time, so the strip cannot show when a late outcome
 arrived. Blank intervals can also mean older evidence fell outside the limit.

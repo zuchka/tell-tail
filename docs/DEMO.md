@@ -6,7 +6,7 @@ your own logs. It only contacts a webhook if you explicitly configure one.
 
 ## Install and start
 
-Use the [source build](COMMANDS.md#install-and-try-it) for Watch and Inspect.
+Use the [0.7.0 monitor](COMMANDS.md#install-and-try-it) for Watch and Inspect.
 Choose one command. Stop the terminal monitor with `q` or stop either run
 with Ctrl+C in the launching terminal.
 
@@ -42,7 +42,7 @@ To try this with a worker, [add another file](WORKSPACES.md#add-a-worker).
 
 ## Try the same investigation with your files
 
-In a source build, create two empty files in a temporary directory. Run
+In 0.7.0, create two empty files in a temporary directory. Run
 the first command block in a terminal and leave the monitor open.
 
 ```sh

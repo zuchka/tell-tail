@@ -1,7 +1,7 @@
 # Passive MCP diagnostics
 
 [Install Tell-Tail](COMMANDS.md#install-and-try-it) and run `tell-tail mcp --open`.
-In a source build, select a failed server event in Watch. Inspect shows
+In 0.7.0, select a failed server event in Watch. Inspect shows
 the reason when known and checks for a later Ready from the same run.
 Open **Source details → MCP diagnostics** for the timeline. If a server
 is missing, use **MCP diagnostics** from Watch on an MCP collector. On an AI

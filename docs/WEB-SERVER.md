@@ -2,7 +2,7 @@
 
 `--output web` serves the production
 [web frame contract](WEB-FRAMES.md) over loopback HTTP and SSE. The root page serves
-the [live monitor](WEB-DASHBOARD.md#live-monitor) in a source build. Use
+the [live monitor](WEB-DASHBOARD.md#live-monitor) in 0.7.0. Use
 `tell-tail app.log --open` to launch it in the default browser. The log charts at `/logs`
 still read the v1 frame and SSE stream.
 
@@ -18,7 +18,7 @@ tell-tail desktop --open
 Tell-Tail prints `http://127.0.0.1:<port>/` through its bounded stderr diagnostic
 path. Port zero, the default, asks the OS for an available port. `--web-port`
 accepts 0 through 65535 and requires web output. For a file, `--open`
-selects web output automatically in the source build. Binding happens before
+selects web output automatically in 0.7.0. Binding happens before
 input is opened or ingestion/alert workers start. An occupied requested port exits
 with code 1. Invalid arguments exit with code 2.
 
@@ -40,7 +40,7 @@ validated file. [Reliability HTTP reads](DESKTOP-ACTIVITY.md#reliability-http-re
 
 ## Terminal monitor snapshot
 
-Source builds of the AI and MCP web collectors also serve
+The AI and MCP web collectors also serve
 `GET /api/monitor/snapshot` for [read-only terminal attachment](MONITORING.md#attach-to-a-running-collector).
 The request requires one `X-Tell-Tail-Monitor: 1` header and the normal local
 host and origin checks. The header identifies the protocol version. It is
