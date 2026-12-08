@@ -42,6 +42,11 @@ export function mountFind(frame, signal, exit) {
   const narrow = matchMedia('(max-width: 760px)');
   let selected, opened = false, expired = false, active, pending;
   const rail = $('rail'), detail = $('detail'), results = $('results');
+  const list = $('list'), older = $('older'), newer = $('newer');
+  // Six rows fit the rail. Server pages also have a byte limit, so keep
+  // their actual boundaries and only the cursors needed to retrace them.
+  const positions = [];
+  let page, next, listTop, windowTop;
   const category = $('category'), range = $('range'), query = $('query'), diagnostics = $('diagnostics');
   const filters = [query, category, range, diagnostics];
   const minute = () => range.value === 'minute';
@@ -65,6 +70,8 @@ export function mountFind(frame, signal, exit) {
     opened = false;
     layout();
     selected?.focus({preventScroll:true});
+    list.scrollTop = listTop;
+    window.scrollTo(0, windowTop);
   }
   function message(text, action, run) {
     results.hidden = true;
@@ -86,7 +93,7 @@ export function mountFind(frame, signal, exit) {
     pending = null;
     for (const field of filters) field.disabled = true;
     $('hidden').textContent = '';
-    rail.replaceChildren();
+    list.replaceChildren();
     detail.replaceChildren();
     $('status').textContent = 'This snapshot expired';
     message('The collector restarted or dropped this revision. Choose Go live to see current activity.');
@@ -109,7 +116,7 @@ export function mountFind(frame, signal, exit) {
     } catch {
       if (!request.signal.aborted) {
         $('status').textContent = 'Could not read frozen activity';
-        message('Check the collector connection and retry this snapshot.', 'Retry', () => load());
+        message('Check the collector connection and retry this snapshot.', 'Retry', () => load(0, true));
       }
     } finally {
       if (active === request && !request.signal.aborted) pending = null;
@@ -124,13 +131,15 @@ export function mountFind(frame, signal, exit) {
     active?.abort();
     reset();
     for (const field of filters) field.disabled = false;
-    rail.replaceChildren();
+    list.replaceChildren();
     detail.replaceChildren();
     results.hidden = $('message').hidden = true;
     $('message').replaceChildren();
     $('back').textContent = '‹ Back';
   });
   function select(button, row, open) {
+    listTop = list.scrollTop;
+    windowTop = scrollY;
     selected?.setAttribute('aria-pressed', 'false');
     selected = button;
     selected.setAttribute('aria-pressed', 'true');
@@ -148,7 +157,8 @@ export function mountFind(frame, signal, exit) {
       }
     });
   }
-  function render(page) {
+  function render(data, focus) {
+    page = data;
     if (page.collector_epoch !== frame.epoch || page.as_of !== frame.activity.as_of) return expire();
     $('status').textContent = `${page.matched} ${page.matched === 1 ? 'match' : 'matches'} · This collector · Receipt time`;
     $('hidden').textContent = page.diagnostics_hidden ? `(${page.diagnostics_hidden} hidden)` : '';
@@ -180,29 +190,50 @@ export function mountFind(frame, signal, exit) {
     }
     results.hidden = false;
     $('message').hidden = true;
-    rail.replaceChildren();
-    for (const row of page.items) {
+    list.replaceChildren();
+    const {cursor, offset, start} = positions.at(-1);
+    const rows = page.items.slice(offset, offset + 6);
+    const after = offset + rows.length;
+    next = after < page.items.length ? {cursor, offset:after, start:start + rows.length}
+      : page.next_cursor && {cursor:page.next_cursor, offset:0, start:start + rows.length};
+    older.disabled = !next;
+    newer.disabled = positions.length === 1;
+    $('position').textContent = `${start + 1}–${start + rows.length} of ${page.matched}`;
+    for (const row of rows) {
       const button = el('button', 'source find-hit');
       button.dataset.id = row.id;
       button.setAttribute('aria-pressed','false');
       button.append(el('time', '', clock(row.watch_ms)), el('span', 'outcome ' + tone(row),
         names[row.category] + ' · ' + label(row)), el('strong', '', title(row)));
       button.onclick = () => select(button, row, true);
-      rail.append(button);
+      list.append(button);
     }
-    rail.scrollTop = 0;
+    list.scrollTop = 0;
     layout();
-    if (openFirst) rail.firstElementChild.click();
-    else if (!narrow.matches) select(rail.firstElementChild, page.items[0], false);
+    if (focus) list.firstElementChild.focus();
+    if (openFirst) list.firstElementChild.click();
+    else if (!narrow.matches) select(list.firstElementChild, rows[0], false);
   }
-  function load(delay = 0) {
+  function move(forward) {
+    const before = positions.at(-1);
+    if (forward) positions.push(next);
+    else positions.pop();
+    if (before.cursor !== positions.at(-1).cursor) return load(0, true);
+    openFirst = false;
+    selected = null;
+    render(page, true);
+  }
+  older.addEventListener('click', () => move(true), {signal});
+  newer.addEventListener('click', () => move(false), {signal});
+  function load(delay = 0, keepPage = false) {
     active?.abort();
     pending = null;
     clearTimeout(timer);
     openFirst = false;
     selected = null;
     opened = false;
-    rail.replaceChildren();
+    if (!keepPage) positions.splice(0, positions.length, {cursor:null, offset:0, start:0});
+    list.replaceChildren();
     detail.replaceChildren();
     layout();
     results.hidden = $('message').hidden = true;
@@ -211,6 +242,8 @@ export function mountFind(frame, signal, exit) {
     $('hidden').textContent = '';
     $('coverage').hidden = true;
     const params = new URLSearchParams(pin);
+    const {cursor} = positions.at(-1);
+    if (cursor) params.set('cursor', cursor);
     params.set('watch_at', frame.at_ms);
     if (minute()) {
       params.set('since', end - 60000);
@@ -224,9 +257,9 @@ export function mountFind(frame, signal, exit) {
       return;
     }
     if (term) params.set('q', term);
-    timer = setTimeout(() => read('items?' + params, render), delay);
+    timer = setTimeout(() => read('items?' + params, data => render(data, keepPage)), delay);
   }
-  rail.addEventListener('keydown', event => {
+  list.addEventListener('keydown', event => {
     if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
     event.preventDefault();
     const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling;
@@ -237,14 +270,14 @@ export function mountFind(frame, signal, exit) {
   }, {signal});
   narrow.addEventListener('change', () => {
     layout();
-    if (!narrow.matches && !selected && !results.hidden) rail.firstElementChild?.click();
+    if (!narrow.matches && !selected && !results.hidden) list.firstElementChild?.click();
   }, {signal});
   for (const field of [category, range, diagnostics]) field.addEventListener('change', () => load(), {signal});
   query.addEventListener('input', () => load(160), {signal});
   query.addEventListener('keydown', event => {
     if (event.isComposing || event.key !== 'Enter') return;
     event.preventDefault();
-    if (rail.firstElementChild) rail.firstElementChild.click();
+    if (list.firstElementChild) list.firstElementChild.click();
     else openFirst = true;
   }, {signal});
   load();

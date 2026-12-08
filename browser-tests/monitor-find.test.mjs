@@ -155,3 +155,29 @@ test('diagnostics, stale responses and expiry stay scoped to the search', async 
   await page.locator('#freeze').click();
   assert.equal(await page.locator('#state').innerText(), 'Live');
 });
+
+test('rail pages cross API cursors without gaps, and filtering starts from the entire snapshot', async t => {
+  const {page, append, requests} = await launch(t, 360);
+  const [opened, closed] = records.split('\n');
+  await append(closed + '\n' + (opened + '\n').repeat(115), 116);
+  await page.locator('#find-open').click();
+  const hits = page.locator('.find-hit');
+  const seen = [];
+  for (let n = 0; n < 28; ++n) {
+    await hits.first().waitFor();
+    seen.push(...await hits.evaluateAll(rows => rows.map(row => row.dataset.id)));
+    if (await page.locator('#find-older').isDisabled()) break;
+    await page.locator('#find-older').click();
+  }
+  assert.equal(seen.length, 116);
+  assert.equal(new Set(seen).size, 116);
+  assert.ok(requests.some(u => u.searchParams.has('cursor')));
+  const last = await page.locator('#find-position').innerText();
+  await page.locator('#find-newer').click();
+  await page.locator('#find-older').click();
+  assert.equal(await page.locator('#find-position').innerText(), last);
+  await page.locator('#find-query').fill('transport closed');
+  await page.locator('#find-position').getByText('1–1 of 1').waitFor();
+  assert.ok(await page.locator('#find-newer').isDisabled());
+  assert.equal(await hits.getAttribute('data-id'), seen.at(-1));
+});
