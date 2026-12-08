@@ -51,3 +51,7 @@ Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eig
 ## 3.1 · Stage reversible client edits and reject stale or conflicting settings
 
 `cargo test --locked --lib -- service::change service::preferences` passed three tests. Fixture checks covered unchanged neighboring JSON, repeated insertion, duplicate keys, another destination, intervening edits, restore and existing Codex lifecycle choices. Client policy and restart rules follow with each adapter.
+
+## 3.2 · Authenticate per-agent bridge events on the bounded loopback receiver
+
+`cargo test --locked --lib tool_trace::receiver` passed three tests on real local sockets and a saturated queue. Wrong credentials, a different agent route, malformed or oversized events, private text, spaces in paths and the original Codex fixture were checked. Next, share service ownership and verify rollback.

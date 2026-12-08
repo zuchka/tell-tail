@@ -262,7 +262,7 @@ pub(crate) fn project_port() -> Option<u16> {
 
 pub(crate) fn snapshot(port: u16) -> Option<serde_json::Value> {
     let value = response_json(port, "/api/traces/snapshot")?;
-    (value["adapter"] == "codex-otlp-tool-result-v1"
+    ((value["receiver_version"] == 1 || value["adapter"] == "codex-otlp-tool-result-v1")
         && value["enabled"] == true
         && matches!(
             value["status"].as_str(),

@@ -12,6 +12,8 @@ pub mod replay;
 pub mod store;
 pub mod turn;
 
+#[cfg(feature = "web")]
+pub mod bridge;
 pub mod live;
 pub mod otlp;
 #[cfg(feature = "web")]

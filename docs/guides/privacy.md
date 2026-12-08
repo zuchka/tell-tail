@@ -40,3 +40,12 @@ Press **Enter** to save your choices. Review any Mac changes, confirm with **y**
 
 [Manage the collector →](plugin-tracing.md#upgrade-roll-back-or-uninstall-the-collector) [Review saved log settings →](log-sources.md#saved-settings-and-limits)
 { .next }
+
+### Development agent capture
+
+Each bundled observer uses its own private credential on the shared
+loopback receiver. The receiver checks the route and credential before
+decoding a bounded event. One agent's permission to inspect commands does
+not apply to other agents. With inspection off, command text and parent
+references from the observer are discarded. A saved project list contains
+neither credentials nor event content.

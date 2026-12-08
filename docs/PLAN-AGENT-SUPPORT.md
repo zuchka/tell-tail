@@ -244,7 +244,7 @@ capture on a machine and showing it in one project.
   applying. Preserve existing exporters, plugin lists, hooks, formatting,
   permissions and unrelated settings. Detect policy locks and concurrent
   edits. Never overwrite another destination or force a global redirect.
-- [ ] **3.2 — Share one receiver safely.** A non-Codex agent must work with
+- [x] **3.2 — Share one receiver safely.** A non-Codex agent must work with
   Codex absent or disabled. Decouple service health and credential management
   from Codex's config and adapter name. Keep existing Codex routes working.
   Use authenticated local delivery, bounded requests and queues, per-source
