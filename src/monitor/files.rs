@@ -3,17 +3,15 @@
 use super::frame::{Frame, Row};
 use crate::{
     cli::{Args, From, Output},
-    platform,
+    file_policy::{MAX_SOURCES, duplicate, valid_name, valid_path},
     runtime::Running,
 };
 use clap::Parser;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicUsize},
 };
 
-const LIMIT: usize = 16;
 struct Peer {
     key: String,
     name: String,
@@ -33,20 +31,6 @@ pub fn label(path: &Path) -> String {
         .to_string_lossy()
         .escape_debug()
         .to_string()
-}
-
-pub(crate) fn duplicate(a: &Path, b: &Path) -> bool {
-    let resolve = |p: &Path| {
-        fs::canonicalize(p)
-            .or_else(|_| std::path::absolute(p))
-            .unwrap_or_else(|_| p.to_owned())
-    };
-    resolve(a) == resolve(b)
-        || matches!((fs::metadata(a),fs::metadata(b)),(Ok(x),Ok(y)) if platform::same_file(&x,&y))
-}
-
-fn start(args: &Args) -> io::Result<Running> {
-    Running::start(args, Arc::new(AtomicUsize::new(0)))
 }
 
 impl Files {
@@ -72,31 +56,36 @@ impl Files {
     pub fn is_empty(&self) -> bool {
         self.peers.is_empty()
     }
-    pub fn add(&mut self, path: PathBuf) -> io::Result<String> {
-        if self.peers.len() >= LIMIT {
-            return Err(io::Error::other("Limit of 16 extra files"));
-        }
-        if path.as_os_str().is_empty()
-            || path == Path::new("-")
-            || path.as_os_str().len() > 4096
-            || path.to_string_lossy().chars().any(char::is_control)
-        {
-            return Err(io::Error::other("Enter a local file path"));
-        }
-        if self
-            .primary
+    fn ensure_available(&self, path: &Path, except: Option<&str>) -> io::Result<()> {
+        let mut peers = self
+            .peers
             .iter()
-            .map(PathBuf::as_path)
-            .chain(self.peers.iter().filter_map(|p| p.args.path()))
-            .any(|p| duplicate(&path, p))
+            .filter(|p| Some(p.key.as_str()) != except)
+            .filter_map(|p| p.args.path());
+        if self.primary.as_deref().is_some_and(|p| duplicate(path, p))
+            || peers.any(|p| duplicate(path, p))
         {
             return Err(io::Error::other("File already monitored"));
         }
+        Ok(())
+    }
+    pub fn add(&mut self, path: PathBuf) -> io::Result<String> {
+        self.add_file(path, false)
+    }
+    pub fn add_file(&mut self, path: PathBuf, project: bool) -> io::Result<String> {
+        if self.peers.len() >= MAX_SOURCES {
+            return Err(io::Error::other("Limit of 16 extra files"));
+        }
+        if !valid_path(&path) {
+            return Err(io::Error::other("Enter a local file path"));
+        }
+        self.ensure_available(&path, None)?;
         let mut args = self.parser.clone();
         args.output = Output::Tui;
         args.file = Some(path.clone());
+        args.project_file = project;
         args.validate().map_err(io::Error::other)?;
-        let worker = start(&args)?;
+        let worker = Running::start_follower(&args)?;
         let key = format!("local:{}", self.next);
         self.next += 1;
         self.peers.push(Peer {
@@ -125,23 +114,21 @@ impl Files {
         let Some(i) = self.peers.iter().position(|p| p.key == key) else {
             return Err(io::Error::other("Select a session file first"));
         };
-        let peer = &mut self.peers[i];
         match action {
             'd' => {
                 self.peers.remove(i);
             }
-            'r' if !value.trim().is_empty()
-                && value.len() <= 120
-                && !value.chars().any(char::is_control) =>
-            {
-                peer.name = value.trim().escape_debug().to_string()
+            'r' if valid_name(value) => {
+                self.peers[i].name = value.trim().escape_debug().to_string()
             }
-            'p' => {
-                if peer.worker.take().is_none() {
-                    peer.args.from = Some(From::End);
-                    peer.worker = Some(start(&peer.args)?);
-                }
+            'p' if self.peers[i].worker.is_none() => {
+                let mut args = self.peers[i].args.clone();
+                let path = args.path().expect("a session file always has a path");
+                self.ensure_available(path, Some(key))?;
+                args.from = Some(From::End);
+                self.peers[i].worker = Some(Running::start_follower(&args)?);
             }
+            'p' => self.peers[i].worker = None,
             _ => return Err(io::Error::other("Enter a name of 1–120 bytes")),
         }
         Ok(())
@@ -152,7 +139,10 @@ impl Files {
 mod tests {
     use super::*;
     use crate::monitor::frame::Measure;
-    use std::time::{Duration, Instant};
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
 
     fn wait(files: &Files, counts: &[u64]) -> Frame {
         let deadline = Instant::now() + Duration::from_secs(4);
@@ -169,6 +159,44 @@ mod tests {
             assert!(Instant::now() < deadline, "{f:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn resuming_a_replaced_path_cannot_duplicate_the_launch_file_or_a_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("main.log");
+        let other = dir.path().join("other.log");
+        let path = dir.path().join("worker.log");
+        fs::write(&primary, "").unwrap();
+        fs::write(&other, "").unwrap();
+        let args = Args::parse_from(["tell-tail", primary.to_str().unwrap(), "--from=start"]);
+        let mut files = Files::new(Some(&args));
+        let key = files.add(path.clone()).unwrap();
+        files.add(other.clone()).unwrap();
+        files.edit(&key, 'p', "").unwrap();
+
+        fs::hard_link(&primary, &path).unwrap();
+        assert!(files.edit(&key, 'p', "").is_err());
+        assert!(files.peers[0].worker.is_none());
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(files.edit(&key, 'p', "").is_err());
+        assert!(files.peers[0].worker.is_none());
+
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "ERROR skipped\n").unwrap();
+        files.edit(&key, 'p', "").unwrap();
+        use std::io::Write;
+        writeln!(
+            fs::OpenOptions::new().append(true).open(&path).unwrap(),
+            "ERROR fresh"
+        )
+        .unwrap();
+        assert!(
+            wait(&files, &[1, 0]).rows[0].notes[0]
+                .title
+                .contains("fresh")
+        );
     }
 
     #[test]
@@ -191,17 +219,27 @@ mod tests {
         }
         let old = wait(&files, &[1, 1]);
         let key = &old.rows[0].key;
+        let reader = |i: usize| files.peers[i].worker.as_ref().unwrap().snapshot_reader();
+        let api = reader(0);
+        let worker = reader(1);
         files.edit(key, 'r', "API").unwrap();
+        assert!(!api.is_closed());
         files.edit(key, 'p', "").unwrap();
+        assert!(api.is_closed());
+        assert!(!worker.is_closed());
         let paused = wait(&files, &[0, 1]);
         assert!(matches!(paused.rows[0].measure, Measure::Unavailable));
         files.edit(key, 'p', "").unwrap();
         let new = wait(&files, &[0, 1]);
         assert_eq!(new.rows[0].label, "API");
         assert_ne!(new.rows[0].revision, old.rows[0].revision);
+        let resumed = files.peers[0].worker.as_ref().unwrap().snapshot_reader();
         files.edit(key, 'd', "").unwrap();
+        assert!(resumed.is_closed());
+        assert!(!worker.is_closed());
         assert_eq!(wait(&files, &[1]).rows[0].label, "worker.log");
         files.edit(&old.rows[1].key, 'd', "").unwrap();
+        assert!(worker.is_closed());
         assert!(files.is_empty());
     }
 }

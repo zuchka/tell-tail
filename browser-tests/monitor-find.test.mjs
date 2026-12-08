@@ -53,6 +53,7 @@ test('360 px · search a passive collector and return to the frozen minute durin
   const detail = page.locator('#find-detail');
   await detail.getByText(/not proof of failure/).waitFor();
   assert.match(await detail.innerText(), /App-wide/);
+  assert.match(await detail.innerText(), /Received after collector startup/);
   assert.equal(await detail.locator('#find-strip .mark').count(), 30);
   assert.equal(await detail.locator('#find-strip .current').count(), 1);
   assert.equal(await detail.locator('#find-strip .failure').count(), 0);
@@ -82,6 +83,29 @@ test('360 px · search a passive collector and return to the frozen minute durin
   assert.equal(await page.locator('#state').innerText(), 'Live');
 });
 
+test('a recovered MCP run keeps the same witness and provenance in each reader', async t => {
+  const {page, server, append} = await launch(t, 360);
+  const line = (n,status,run) => `2026-12-07T10:42:0${n}Z info [AppServerConnection] mcp_server_startup_status_updated server=docs status=${status} threadId=PRIVATE_${run} hostId=local\n`;
+  await append(line(1,'failed','A') + line(2,'ready','B') + line(3,'ready','A'), 3);
+  await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
+  const receipt = await page.locator('#facts').innerText();
+  const [,failure,ready] = receipt.match(/Failure #(\d+) at .*\s+Ready #(\d+) at /);
+  assert.match(receipt, /Recovered after 2s/);
+  await page.keyboard.press('/');
+  await page.locator(`.find-hit[data-id="${failure}"]`).click();
+  const detail = page.locator('#find-detail');
+  await detail.getByText(`Same run · failure #${failure} followed by Ready #${ready}`).waitFor();
+  const reference = await detail.locator('details p').filter({hasText:/generation .* · byte/}).first().textContent();
+  assert.doesNotMatch(await detail.textContent(), /PRIVATE_/);
+  await page.goto(server.url + 'activity?view=problems');
+  await page.locator(`.event-row[data-id="${failure}"]`).click();
+  await page.locator('#detail-content').getByText('Failure group').waitFor();
+  const recovery = page.locator('#detail-content dt').getByText('Recovery',{exact:true}).locator('+ dd');
+  assert.equal(await recovery.textContent(), await page.evaluate(() =>
+    new Date('2026-12-07T10:42:03Z').toLocaleString([], {hour12:false})));
+  assert.ok((await page.locator('#detail-content').textContent()).includes(reference));
+});
+
 test('wide rail previews a result, resizes with the selection and restores Inspect', async t => {
   const {page} = await launch(t, 1024, true);
   await page.locator('#summary').getByText(/4 results/).waitFor();
@@ -107,6 +131,46 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#when').innerText(), original);
   assert.equal(await page.locator('#state').innerText(), 'Frozen');
+});
+
+test('Inspect, Find and the timeline agree on failed and unknown tool verdicts', async t => {
+  const {page, server} = await launch(t, 1024, true);
+  const timeline = await page.context().browser().newPage();
+  timeline.setDefaultTimeout(8000);
+  const privateReads = [];
+  for (const p of [page,timeline]) p.on('request', r => {
+    const url = new URL(r.url());
+    if (url.searchParams.has('input') || url.pathname.endsWith('/turn')) privateReads.push(url.href);
+  });
+  await timeline.goto(server.url + 'activity');
+  await page.locator('#summary').getByText(/4 results/).waitFor();
+  const fields = async target => {
+    await target.locator('dt').first().waitFor();
+    return target.locator('dt').evaluateAll(nodes => Object.fromEntries(
+      nodes.map(n => [n.textContent,n.nextElementSibling.textContent])));
+  };
+  for (const [tool, execution] of [['status','Reported failure'], ['list','Unknown']]) {
+    await page.locator('#notes button').filter({hasText:tool}).click();
+    const id = (await page.locator('#when').innerText()).match(/#(\d+)$/)[1];
+    const watch = await fields(page.locator('#facts'));
+    assert.equal(watch.Execution, execution);
+    await page.keyboard.press('/');
+    await page.locator('#find-category').selectOption('tools');
+    await page.locator(`.find-hit[data-id="${id}"]`).click();
+    const find = await fields(page.locator('#find-detail'));
+    await timeline.locator(`.event-row[data-id="${id}"]`).click();
+    const detail = await fields(timeline.locator('#detail-content'));
+    for (const key of ['Source', 'Scope', 'Origin', 'Source time']) assert.equal(detail[key], find[key], key);
+    for (const [key, value] of Object.entries(watch)) {
+      // Inspect omits the date on the frozen minute.
+      assert.ok(find[key].endsWith(value), key);
+      assert.equal(detail[key], find[key], key);
+    }
+    await timeline.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('#back').click();
+  }
+  assert.deepEqual(privateReads, []);
 });
 
 test('widening after a narrow page change previews a result from the visible page', async t => {

@@ -56,7 +56,10 @@ impl Demo {
         if Instant::now() < self.next {
             return Ok(());
         }
-        let stamp = utc(now_ms());
+        self.write_phase(now_ms())
+    }
+    fn write_phase(&mut self, at: i64) -> io::Result<()> {
+        let stamp = utc(at);
         let round = self.phase / 8;
         let (status, reason, body) = match self.phase % 8 {
             0 => (
@@ -136,9 +139,10 @@ mod tests {
         let mut collector = Collector::new(demo.roots());
         let mut store = Store::default();
         collector.poll(|r| store.accept(r));
-        for _ in 1..8 {
-            demo.next = Instant::now();
-            demo.tick().unwrap();
+        // Exercise the real two-second spacing without racing the wall clock.
+        let start = now_ms();
+        for phase in 1..8 {
+            demo.write_phase(start + phase * 2_000).unwrap();
             collector.poll(|r| store.accept(r));
         }
         assert_eq!(store.counts.observations, 16);

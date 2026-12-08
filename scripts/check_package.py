@@ -78,6 +78,7 @@ def check_web_install(binary, directory, mcp=False):
                         diagnostic.extend(os.read(child.stderr.fileno(), 4096))
             assert (directory / 'opened-url').read_text() == url
             assets = [('/mcp', 'text/html', b'src="/mcp.mjs"'),
+                      ('/activity', 'text/html', b'src="/mcp.mjs"'),
                       ('/mcp.css', 'text/css', b'.mcp-table'),
                       ('/mcp.mjs', 'text/javascript', b'new EventSource')]
         else:
@@ -86,6 +87,7 @@ def check_web_install(binary, directory, mcp=False):
             assert frame['metrics']['totals']['levels']['warn'] == '1'
             assert 'schema_version' not in frame['metrics']
             assets = [('/logs', 'text/html', b'src="/dashboard.mjs"'),
+                      ('/activity', 'text/html', b'How to add agent activity'),
                       ('/dashboard.mjs', 'text/javascript', b'new EventSource'),
                       ('/frame.mjs', 'text/javascript', b'parseFrame'),
                       ('/render.mjs', 'text/javascript', b'textContent')]
@@ -96,6 +98,7 @@ def check_web_install(binary, directory, mcp=False):
                    ('/monitor.mjs', 'text/javascript', b'watchMonitor'),
                    ('/monitor-frame.mjs', 'text/javascript', b'parseMonitor'),
                    ('/monitor-inspect.mjs', 'text/javascript', b'renderFacts'),
+                   ('/tool-facts.mjs', 'text/javascript', b'toolFields'),
                    ('/time-strip.mjs', 'text/javascript', b'drawStrip'),
                    ('/dashboard.css', 'text/css', b'.metrics-grid'),
                    ('/favicon.svg', 'image/svg+xml', b'<svg'),
@@ -109,7 +112,13 @@ def check_web_install(binary, directory, mcp=False):
                 assert response.getheader('Content-Type').startswith(mime), path
                 assert response.getheader('Cache-Control') == 'no-store', path
                 assert "script-src 'self'" in response.getheader('Content-Security-Policy'), path
-                assert marker in response.read(), f'{path} is missing {marker!r}'
+                body = response.read()
+                assert marker in body, f'{path} is missing {marker!r}'
+                if path == '/activity' and not mcp:
+                    assert b'data-guide' in body and b'/monitor.mjs' not in body
+                    assert b'/monitor.css' not in body and b'/log-sources.css' not in body
+                    assert b'tell-tail ai --open' in body and b'tell-tail ai --demo --open' in body
+                    assert b'href="/monitor"' in body and b'href="/logs"' in body
             finally:
                 connection.close()
         assert child.poll() is None, 'web output exited at normal EOF'
@@ -157,7 +166,8 @@ def main():
             for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs',
                           'logo.svg', 'favicon.svg', 'mcp.html', 'mcp.css', 'mcp.mjs',
                           'monitor.html', 'monitor.css', 'monitor.mjs', 'monitor-frame.mjs',
-                          'monitor-inspect.mjs', 'time-strip.mjs', 'monitor-find.mjs',
+                          'monitor-inspect.mjs', 'tool-facts.mjs', 'time-strip.mjs',
+                          'monitor-find.mjs', 'frozen-read.mjs',
                           'monitor-reliability.mjs', 'monitor-history.mjs']:
                 assert package_name + '/web/' + asset in names
             # Copy only the validated regular files/directories. This also supports

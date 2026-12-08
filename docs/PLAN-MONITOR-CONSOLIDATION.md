@@ -1,45 +1,34 @@
 # One monitor with fewer implementations
 
-Proposed phases 13–17, following [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
+Phases 13–16 implemented locally · First Phase 17 removal complete · December 8, 2026
+
+This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
 48 × 14. Keep Watch live while moving focus. Inspect freezes what the user saw.
 Back restores the frozen position. Space or Go live explicitly resumes.
 
-**First change** — Add a regression test for a developer who selects an error,
-adds a worker, inspects it during a burst, returns to live and removes the worker.
-The launch file should still have one follower and the original error should
-still be identifiable if retained. This crosses both terminal navigation paths
-without requiring a new screen or storage format.
+**First change** — A [real terminal test](../scripts/check_multi_terminal.py)
+selects an older error, adds a worker, inspects it during a burst, returns to
+live and removes the worker. It checks the original record number and final
+input count with both a file and stdin.
 
-**First deletion candidate** — The separate agent instructions on a file-only
-server. Keep every evidence reader available until the corresponding tasks
-below work from a cold bookmark as well as from Watch.
+**First removal** — The standalone agent instructions now share their content
+with Sources. Keep every evidence reader available until the corresponding
+tasks below work from a cold bookmark as well as from Watch.
 
 ## Phase 13 · Prove and share terminal navigation
 
-Today [run_files](../src/tui.rs) switches between
-[Navigation](../src/tui/navigation.rs), backed by a published file snapshot,
-and [Viewer](../src/tui/monitor/multi.rs), backed by a monitor frame.
-[Session](../src/tui/session.rs) switches back when its last extra file goes
-away. Both paths decide what Enter, help, Back and Space do.
+[Session](../src/tui/session.rs) now chooses one view for the draw and the
+following key. A file or pipe uses its published snapshot directly. With extra
+sources, [Viewer](../src/tui/monitor/multi.rs) uses the bounded frame. The
+[shared controls](../src/tui/navigation.rs) handle help, Inspect, Back, Space,
+scrolling and stepping between records. Watch still distinguishes moving
+between previews from moving between sources.
 
-Make each numbered change a separate commit with its tests.
-
-1. Replay the same actions against both paths. Assert visible depth, live or
-   frozen state, focused source, evidence identity, scroll position and displayed
-   revision after every step. Start at 48 × 14, then resize to 80 × 24 and back.
-   Exercise one file, stdin, two files, four mixed sources and a read-only
-   [attachment](../src/tui/attach.rs). Compare outcomes appropriate to the input.
-2. Extract the shared decisions for opening and dismissing help, entering
-   Inspect, backing out and toggling freeze. Let each caller supply the actual
-   displayed snapshot when a transition pins it. Keep prompts and quit handling
-   in the session. Keep file preview movement and source-row movement distinct.
-3. Put the handoff between one and many inputs in one place. Retain file
-   selection by session and record, and source selection by stable key. Check
-   the collector revision before reusing an event ID. If a record expires,
-   say so. A surviving row at the same index cannot stand in for it.
-4. Remove the duplicate key branches after both paths pass the same cases.
-   Preserve the direct single-file render path, bounded frame and fixed dock.
+Removing the last added file clears its edit target and fatal filter. A
+temporary peer on an [attachment](../src/tui/attach.rs) leaves the older
+selection available when the same source expands again. The source key,
+reader revision and record ID must still match.
 
 | Exercise | Required outcome |
 | --- | --- |
@@ -49,17 +38,21 @@ Make each numbered change a separate commit with its tests.
 | Add, rename, pause, resume and remove the final peer while live | One file fills the pane again. No duplicate intake, stale peer detail or jump to another file. |
 | Restart an attached collector with reused IDs, then disconnect | No cross-run attribution, local follower or edit capability. Quit restores the terminal. |
 
-**Exit check** — Run [terminal cell tests](../src/tui/monitor/tests.rs) in color
-and with `NO_COLOR=1`, then [file and stdin](../scripts/check_terminal.py),
-[mixed inputs](../scripts/check_multi_terminal.py) and
-[attachments](../scripts/check_attached_terminal.py) in real PTYs. Keep the
-approved snapshots unchanged during this refactor. Investigate any drift.
+**Local verification** — All 44 terminal tests passed in color and with
+`NO_COLOR=1`. The [cell comparisons](../src/tui/monitor/tests.rs) used the
+unchanged approved snapshots. Real PTYs exercised [file and stdin](../scripts/check_terminal.py),
+[mixed inputs](../scripts/check_multi_terminal.py), [attachments](../scripts/check_attached_terminal.py)
+and [stalled output](../scripts/check_terminal_stall.py). A separate loopback
+replay changed the collector identity while keeping the same record IDs. It
+exposed a clipped frozen indicator. The corrected reattach warning fits 48 × 14.
 
 ## Phase 14 · Share file rules and worker ownership
 
 [Terminal Files](../src/monitor/files.rs) and the [browser Manager](../src/log_sources.rs)
-already share file identity checks and the underlying `Running` worker. Their
-policies differ. Preserve the [documented file controls](LOG-SOURCES.md).
+use the same [file rules](../src/file_policy.rs) and [worker lifecycle](../src/runtime.rs).
+Each added file has its own stop signal. Stopping a reader waits for it to finish.
+The launch command keeps ownership of its original input. The interfaces retain
+their [different file controls](LOG-SOURCES.md).
 
 | Decision | Terminal session | Browser session or managed collector |
 | --- | --- | --- |
@@ -68,87 +61,242 @@ policies differ. Preserve the [documented file controls](LOG-SOURCES.md).
 | Pause and resume | Release the worker and resume at end | Retain final totals when available and restart at the configured position |
 | Persistence | Session only | Session by default, private registry when configured |
 
-1. Add table-driven cases to both owners for missing and newly created files,
-   symlinks, hard links, aliases of the primary, invalid files, name and path
-   boundaries, and the 16th and 17th added files. Recheck aliases on resume
-   after path replacement. Record any behavior difference before changing it.
-2. Move the shared limits, name and path checks and existing `duplicate` helper
-   to a small file-policy module available without the web feature. Leave
-   permission checks, registry self-exclusion and request validation in their
-   current owners. Never reopen the launch file to create a second follower.
-3. Reproduce the [Linux ARM64 registry reopen failure](https://github.com/zuchka/tell-tail/actions/runs/48007738032/job/147278084287)
-   before changing worker lifetime. Test a second writer while locked, immediate
-   reopen after drop, and reopen with unrelated child processes running.
-   Establish which process holds the lock. Keep the exclusion assertion intact.
-4. Share worker creation, cancellation and join only where the lifecycle agrees.
-   Exercise rotation, truncation, failed start, failed save, pause, removal and
-   shutdown. A failed replacement must drop its candidate, retain the prior
-   worker and configuration, and leave no reader behind. Keep atomic writes,
-   permissions, stable IDs and locking in Manager.
+**File identity** — [Shared tests](../src/monitor/file_contract.rs) exercise
+both owners with missing files, linked directories, hard links, symlinks,
+invalid inputs, multibyte names and the 16-file limit. Paused files keep their
+slots. Resume checks the path again. On restart, the collector keeps a conflicting
+saved entry available for repair and skips starting its reader.
 
-**Exit check** — [Source API](../tests/log_sources_web.rs),
-[browser controls](../browser-tests/log-sources.test.mjs) and the terminal
-scenarios agree on common behavior. Two tabs and a read-only attachment leave
-one active follower per configured input. Removing a file leaves it intact.
-Re-run with and without web support. Delete superseded validators and worker
-setup branches in the commits that replace them.
+**Failed changes** — Manager owns the private registry, stable IDs and atomic
+writes. An edit or resume only replaces the old reader after a successful save.
+Tests force a failed write and verify the candidate closes, the original session
+survives and a rejected addition consumes no ID. Removing a source leaves its
+file intact.
+
+**Registry lock** — A Linux ARM64 experiment reproduced the
+[immediate reopen error](https://github.com/zuchka/tell-tail/actions/runs/48007738032/job/147278084287)
+when a child paused between fork and exec. After the old manager dropped,
+`/proc` showed zero lock descriptors in the parent and one in the child.
+The original CI log did not identify its lock holder. Manager now explicitly
+unlocks after joining all readers. The same experiment allowed immediate
+reopen with the child still alive and rejected a second active writer.
+The regression test duplicates the descriptor to avoid a scheduling race.
+
+**Local verification** — Rust tests ran with and without web support, including
+the [live file tests](../tests/live.rs) for rotation and truncation. The
+[source API](../tests/log_sources_web.rs) passed on macOS and Linux ARM64.
+With [two Chromium tabs](../browser-tests/monitor-sources.test.mjs) and a
+[read-only terminal](../scripts/check_attached_terminal.py) open together,
+`lsof` counted one handle to the log in the collector and zero in the terminal.
+Pause closed the handle, resume restored one and detaching left it open.
 
 ## Phase 15 · Render the same evidence consistently
 
-Start with the existing [time strip](../web/time-strip.mjs),
-[tool facts](../web/monitor-inspect.mjs), [reliability details](../web/reliability-render.mjs)
-and [history status](../web/history-status.mjs). Extend one at a time. Keep
-each reader responsible for fetching data and deciding what may be disclosed.
+Inspect, Find and the timeline now use the same [tool fields](../web/tool-facts.mjs).
+A successful host execution can still report a process exit of 1. Missing
+verdicts stay unknown. The [source labels and references](../web/activity-format.mjs)
+identify the same record in Find and the timeline. The formatter ignores
+command and chat data and sends no requests. Local inspection still
+controls those reads.
 
-1. Compare the same failed call, unknown verdict, successful host with exit 1,
-   delayed result, normal close and verified recovery across Inspect,
-   [Find](../web/monitor-find.mjs) and [timeline detail](../web/activity-detail.mjs).
-   Extract only the repeated evidence fields and labels. Keep command disclosure
-   and turn lookup behind the existing explicit controls.
-2. Share formatting and links for counts, missing denominators and percentile
-   witnesses between [inline counts](../web/monitor-reliability.mjs) and the
-   [full reader](../web/reliability.mjs). Test exact large counters, zero,
-   unavailable values and links to both sides of a ratio. Keep the compact
-   list and comparison table suited to their respective widths.
-3. Test a delayed response after Back, a superseded filter request, tab hide
-   and restore, expired history and a restarted collector. Share request
-   cancellation and stale-response checks where identical. Keep live polling,
-   timeline streams and saved-history metadata refresh separate. Opening a
-   disclosure must never silently widen the query or start another live feed.
-4. Remove each superseded formatter, listener and orphaned style once its
-   callers have migrated. Leave the chat bridge and offline server independent.
-   Reuse pure display functions there only when their existing inputs suffice.
+| Investigation | What the user can verify |
+| --- | --- |
+| A result arrived after the start left the interval | Watch and Find place the result by receipt. [Inspect](../web/monitor-reliability.mjs) explains why first-receipt counts exclude it. Only an explicit range change includes earlier calls. The full comparison also offers source time. |
+| A server failed and then reported Ready | [Problems](../src/activity/store/query.rs) uses the [same recovery rule](../src/activity/reliability/mcp.rs) as Watch and Find. The first matching Ready must follow the last failure in the same run. A tie, another run or a normal close cannot prove recovery. Filtering out a later failure cannot manufacture a recovery. |
+| A ratio or percentile needs checking | [Shared links](../web/reliability-render.mjs) lead to the contributing records in both the compact list and comparison table. Unknown denominators and unavailable timings stay distinct from zero. |
+| A timeline row has related evidence | Linked and nearby records keep the filters and snapshot that produced the row. Nearby intersects the selected interval with five seconds on either side of the source timestamp. |
 
-**Exit check** — At desktop width and 360 px, check one and four sources,
-keyboard focus, Results → detail → Previous → Back, and explicit Go live during
-new intake. Compare identity, counts, provenance and requests as well as pixels.
-Watch uses result receipt time, Find uses the receipt clock, and reliability
-can group by first receipt or source time. Explain differences and test a call
-that crosses the selected interval. Keep saved and unmatched evidence separate.
+The [shared reader](../web/frozen-read.mjs) cancels superseded requests and
+checks again after decoding the response. Back discards unfinished work.
+Revealing a tab retries only an unfinished read at its original URL. The
+[comparison page](../web/reliability.mjs) owns its stream. Restoring it during
+a slow response used to append the result twice. [Saved history](../web/monitor-history.mjs)
+checks retention independently and keeps unmatched imports separate. The
+offline server and restricted chat bridge keep their own access boundaries.
+
+**Local verification** — [Browser checks](TESTING-DASHBOARDS.md#automated-checks)
+cover keyboard focus, Results → detail → Previous → Back during intake,
+explicit Go live, expiry and a restarted collector reusing IDs. The
+[late-result test](../src/web/activity/reliability/cohort.rs) follows one call
+across the exact start of the minute. All 135 headless checks, both native
+tab tests and the separate [chat isolation test](../browser-tests/panel/activity.test.mjs)
+passed. Library tests and Clippy passed in the default, no-default and
+snapshot-notifications builds. The opt-in macOS launchd test stayed skipped.
+
+Watch and Inspect matched Phase 14 pixel for pixel with one
+and four sources at 360 and 1280 px. All nine standard Watch captures matched
+the checked-in images. The [connection](guides/screens/search.png) and
+[command](guides/screens/command.png) examples show the updated details.
+
+**Local comparison** — Three runs per debug build on the same Mac, with two
+1280 px Chromium tabs following one temporary file. The table reports medians.
+After the first error appeared in both tabs, 10,001 more errors evicted it.
+
+| Measurement | Phase 14 | Phase 15 |
+| --- | ---: | ---: |
+| Collector handles to the file | 1 | 1 |
+| Reads per tab in three idle seconds | 7 | 7 |
+| Collector CPU while idle | 1.66% | 1.66% |
+| First error visible in both tabs | 289 ms | 292 ms |
+| Last error visible after the burst | 790 ms | 791 ms |
+| Collector RSS after eviction | 13,488 KiB | 13,392 KiB |
+| Shutdown | 258 ms | 254 ms |
+
+Two [activity benchmark](../scripts/activity_benchmark.py) runs per build
+used 6,000 observations and a 10,000-record burst. All four retained 2,257
+items including the quiet MCP event, with zero retries. Phase 15 had higher
+sampled peak RSS in both pairs (38,032–39,920 vs 34,480–36,592 KiB) and
+higher p95 latency from POST to a matching query (118–123 vs 113–117 ms).
+Host load varied during the runs. This benchmark queries items and never
+opens Problems.
+
+In a separate check of 400 failed runs with matching Ready events, 24
+alternating requests per build each counted 400 groups. Every displayed
+group pointed to the expected recovery time. Median Problems response time
+was 69.5 ms before and 62.6 ms after. Repeat on an idle machine with release
+builds before drawing conclusions about performance.
 
 ## Phase 16 · Prove each remaining workflow
 
-Use the [entry-point contract](WORKSPACES.md#existing-links) to build a table
-of executable cases for each server type. Record the starting URL, user action,
-expected selection, allowed requests, expected evidence and return position.
-Run each case against the existing reader first. Then run it against its proposed
-replacement with the same synthetic input. A link back to the old reader still
-counts as a dependency.
+**Decision** — Keep every [existing link](WORKSPACES.md#existing-links).
+The file and pipe instructions are ready for a bookmark trial. Every evidence
+reader still has at least one job that would be lost if we removed it today.
 
-| Existing entry | Proposed home and evidence still required | Decision |
+The [paired browser cases](../browser-tests/reader-paths.test.mjs) open the
+existing reader first, then use the same collector and input in Watch. The
+[history cases](../browser-tests/history.test.mjs) do the same for two saved
+datasets. Run these from the repository root after [browser setup](TESTING-DASHBOARDS.md#automated-checks).
+
+```sh
+cargo build --locked
+node --test browser-tests/reader-paths.test.mjs browser-tests/history.test.mjs
+```
+
+### What each path proves
+
+| Server and starting action | Same task in the monitor | Evidence and return position |
 | --- | --- | --- |
-| File or pipe `/activity` | **Sources → How to add agent activity** must show the separate launch and demo instructions, keep ingestion running and return to the original file. Verify no port scan, agent startup or capture. | First small trial. Only the file-server instructions can go. |
-| `/logs` and `/logs?source=ID` | **Inspect → Measurements and parsing** needs the exact chart tables, session and rolling totals, comparison windows, fatal filter, retained paused totals and ingestion diagnostics. Prove independently advancing charts, removed-file handling and desktop counts without raw previews. | Keep live diagnostics while Inspect depends on the chart tab. |
-| `/activity/reliability` | **Inspect → Reliability and export** and the **time selector** need unanchored cross-group comparison, project/client/origin filters, both clocks, group and member paging, ranks, witnesses and complete pinned exports. Open the exported file after stopping the collector. | Try one pinned group first. Keep the comparison reader for every unsupported query. |
-| `/mcp` and MCP-only `/activity` | **Find activity**, **Inspect** and **Sources** need the standalone MCP timeline, client/server and time filters, grouped failures, duplicates and offsets, safe copy, freshness, missed input and explicit Latest evidence. Prove recovery within the same run on an MCP-only server. | Keep until this works with no AI activity store. |
-| AI `/activity`, root `?view=…` and trace replay | **Find activity** must cover source-time navigation, live follow and pause, advanced filters, grouped Problems, coverage, gated input and turn details, replay and older collectors without a searchable revision. Start with no selected row. | Last candidate. A frozen receipt search cannot replace a live source-time timeline on its own. |
-| Offline incident server at `/` and the restricted chat panel | Reopen the bundle with the collector stopped. Verify the panel receives only the selected chat through its bridge and requires an explicit scope change. | Keep both. Their access boundaries are part of the product. |
+| File or stdin · open `/activity` and follow Monitor | At `/monitor` inspect the first error. Expand **Sources → How to add agent activity** while another line arrives. | Both show `tell-tail ai --open`, the separate demo and the existing collector option. Esc returns focus to Sources with the first error frozen. Go live shows the second. No startup, tracing, port scan or new tab. |
+| Pipe · open `/logs`. Registered file · open `/logs?source=ID`. Read the tables and filter to fatal. | Follow Monitor with the same source query. Inspect **FATAL stopped → Measurements and parsing**. | Three records, zero unknowns and the same parse failure count. The chart shows one warning, two errors and one fatal on its own. Back focuses the frozen fatal preview. The unrelated launch error stays out. |
+| AI demo · open `/activity/reliability?by=execution&clock=receipt&range=all`. Follow p95, then Investigate and preview the export. | From `/` inspect the failed `status` call. Choose **Reliability and export → All retained → This execution**. | Same collector and revision, identical ranked rows, rank 3 of 3 at 265 ms, byte-identical four-record downloads. Back focuses the frozen failure. |
+| AI history · open `/activity/reliability?dataset=saved&range=all&by=tool&clock=source` and repeat with `dataset=unmatched`. Inspect the group. | From a frozen receipt choose each dataset in the time selector. Preview, check the members, inspect a record and save. | Identical download URLs and bytes for each dataset, including generation, revision and retention floor. Four saved calls stay separate from one undated import. Esc restores the original minute and frozen receipt. |
+| MCP only · open `/mcp?view=timeline`, then `/activity`. Inspect the failure at byte 0. | Follow Monitor and inspect **Recovered after 2s** without an AI store. | Same failure and Ready IDs. A tied Ready and another run cannot prove recovery. Back focuses the frozen recovery even after the failure leaves the three previews. |
+| AI demo · open `/?view=tools`. AI trace replay · open `/`. Inspect the failed call. | Start with no selection at `/monitor?source=999` or an empty `/monitor` for replay. Choose **Find activity → Tools** and select **All retained** for replay. | Same ID, title, synthetic origin and UTC source time. At 360 px, Esc focuses the result, then returns to Find on the original frozen missing or empty view. |
+| [Offline incident](../browser-tests/incident.test.mjs) · stop the collector, open the downloaded file at its own `/` | Follow p95 to the record in the bundle. | The same rank and 265 ms witness resolve with file-local IDs. Return through the incident overview. Keep this independent reader. |
+| [Chat panel](../browser-tests/panel/activity.test.mjs) · open each chat through the host bridge | Inspect, press Esc and resume. Explicitly toggle **All desktop activity** and switch back. | Esc preserves the frozen chat. Changing scope clears the selection. A late desktop result cannot repopulate chat scope. Keep the restricted panel. |
 
-The live `/` and `/monitor` already open Watch. Preserve both aliases. Keep CLI,
-JSON, Prometheus, webhook, snapshot and incident formats stable. Leave parsers,
-intake stores and API routes in place when deleting a page.
+### Permitted reads
+
+For the paired journeys, allow the named documents, local assets and same-origin
+GETs below. Watch polls `/api/monitor/browser`. The right column lists additional
+reads inside the monitor. Opening instructions or evidence must never leak an
+input, start another event stream or change configuration. The registered-file
+fixture adds its file before observation starts.
+
+| Task | Existing reader | Inside Watch or Inspect |
+| --- | --- | --- |
+| Agent instructions | Static `/activity` | `/api/log-sources` for Sources. Expanding the instructions needs no request. |
+| Log totals | `/api/events` and snapshot recovery at `/api/snapshot`, or both under `/api/log-sources/ID/` | None |
+| Live reliability | `/api/activity/events` and `/api/activity/reliability` with its `/evidence`, `/preview` and `/download` endpoints | The pinned reliability endpoints. Preview precedes download. |
+| Saved and unmatched | Reliability endpoints and `/api/activity/history` for retention status | Same, plus `/api/activity/item/ID` for the selected member. Keep the dataset and pin. |
+| MCP recovery | `/api/mcp/` events, history, snapshot and event by ID, plus `/api/traces/` events and calls | None |
+| AI and replay calls | `/api/log-sources` and `/api/activity/` events, snapshot, sources, bins, items and item by ID | Pinned `/api/activity/items` and `/api/activity/item/ID` only. No input or turn lookup. |
+| Incident and panel | Bundle-local reliability, evidence and item reads for incidents. Host resource or tool calls scoped to the current chat for the panel. | Neither crosses into the live monitor. |
+
+### Why the other readers stay
+
+- **Logs** still owns [exact tables and fatal filtering](../browser-tests/dashboard.test.mjs),
+  rolling totals and adjacent windows. Inspect links out for [independently advancing charts](../browser-tests/monitor.test.mjs).
+  Preserve [paused totals](../browser-tests/monitor-sources.test.mjs),
+  [removed registrations](../browser-tests/log-sources.test.mjs) and
+  [desktop counts without raw previews](../browser-tests/workspaces.test.mjs).
+- **Reliability** still owns [unanchored comparisons](../browser-tests/reliability.test.mjs)
+  and workspace, client and origin filters. Prove both clocks, group and member
+  paging, rank, witness and export for each supported query before switching it.
+  The time selector still links out for source and workspace filters.
+- **MCP diagnostics** still owns [search, filters, grouped failures, safe copy,
+  offsets and Latest evidence](../browser-tests/mcp.test.mjs). Preserve mirror
+  counts, freshness, limits, missed input and [MCP-only replay](../browser-tests/tool-trace.test.mjs).
+  The comparison exposed false recovery in the [issue summary](../src/mcp/store.rs).
+  It now uses the first strictly later Ready in the same run, even when events
+  arrive out of order. An undated failure leaves recovery unproven.
+- **AI activity** still owns [live follow and pause, source-time navigation,
+  advanced filters](../browser-tests/activity.test.mjs), grouped Problems,
+  coverage, [private detail on request](../browser-tests/tool-trace.test.mjs)
+  and [collectors without a searchable revision](../browser-tests/entry.test.mjs).
+  Find searches a frozen receipt window. Replay receipt time can differ from
+  source time, so the test expands the range explicitly.
+
+### Local verification
+
+All 143 headless checks, both native tab tests and the separate chat isolation
+test passed. Library tests and Clippy passed in the default, no-default and
+snapshot-notifications builds. The targeted web, CLI and history tests passed.
+The opt-in macOS launchd test stayed skipped. All nine Watch captures match
+after updating the [Sources screenshot](guides/screens/file-controls.png).
+The six-developer study remains open.
+
+In six runs per build, `mcp --once` read 400 synthetic failures, each followed
+by Ready at one and two seconds in the same run. Both builds retained 1,200
+events and 400 groups. For all 40 groups visible in each summary, Phase 15
+reported two seconds. Phase 16 correctly reported one second.
+
+The file comparison used three runs per debug build on the same Mac. Two
+Chromium tabs followed one file. After the first error appeared in both tabs,
+10,001 more errors evicted it. These short runs report medians and do not
+establish a speed difference.
+
+| Measurement | Phase 15 | Phase 16 |
+| --- | ---: | ---: |
+| Collector handles to the file | 1 | 1 |
+| Reads per tab in three idle seconds | 7 | 7 |
+| Collector CPU while idle | 1.66% | 1.65% |
+| First error visible in both tabs | 284 ms | 286 ms |
+| Last error visible after the burst | 790 ms | 798 ms |
+| Collector RSS after eviction | 13,296 KiB | 13,312 KiB |
+| Shutdown | 257 ms | 253 ms |
+
+Keep the live `/` and `/monitor` aliases, CLI, JSON, Prometheus, webhooks,
+snapshots and incident formats stable. Removing a page must leave parsers,
+intake stores and API routes intact.
 
 ## Phase 17 · Remove one obsolete page at a time
+
+### File and pipe instructions
+
+The [standalone route](../src/web/assets.rs) now uses the [monitor's Sources
+disclosure](../web/monitor.html) at `/activity`. A pasted bookmark shows the
+commands immediately, even without JavaScript. It loads the shared appearance
+controls and makes no API requests. **Monitor** and **Log diagnostics** open
+the original input on the same server. Inside Watch or Inspect the disclosure
+stays in Sources, where Esc keeps the current receipt and keyboard focus.
+
+The [bookmark checks](../browser-tests/reader-paths.test.mjs) ran against the
+old page before the route changed. They cover reload, Back, Forward, a second
+tab, a query and fragment, and continuing intake. The [installed package
+checks](../scripts/check_package.py) distinguish the passive instructions from
+the MCP timeline at the same path. The [collector routes](../src/web/mcp.rs)
+still resolve AI and MCP evidence independently.
+
+Removed `web/activity-start.html` and twelve private style rules. No private
+script or API needed removal. In Chromium at 320 px the bookmark went from
+six local requests and 21,646 decoded bytes to five and 18,228. With scripts
+disabled it went from 20,243 to 16,825 bytes. Both runs kept log bodies out
+of the page. All nine Watch captures matched the checked-in images.
+
+**Live file check** — Three alternating runs per debug build used the same
+two-tab workload as Phase 16. The median first error appeared in 286 ms before
+and 293 ms after. The end of the burst appeared in 791 and 797 ms. Resident
+memory after eviction was 13,328 and 13,456 KiB. Shutdown took 263 and 257 ms.
+Both builds held one file handle. A separate 30-second side-by-side idle check
+measured 74 reads per tab on each build and collector CPU of 1.53% and 1.43%.
+These short local samples do not establish a performance change.
+
+### Remaining readers
+
+The instructions contained no evidence. All [remaining reader dependencies](#why-the-other-readers-stay)
+still apply. The six-developer study has yet to run. Use these steps for each
+candidate before retiring another implementation.
 
 1. **Prove the bookmark.** Test a pasted URL, reload, browser Back and Forward,
    an in-app return and a new tab. Check source, dataset, filters, time basis,

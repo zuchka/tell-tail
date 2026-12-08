@@ -41,6 +41,7 @@ jobs:
           work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
           work/validation-venv/bin/python scripts/check_multi_terminal.py
           work/validation-venv/bin/python scripts/check_attached_terminal.py
+          work/validation-venv/bin/python scripts/check_project_terminal.py
           work/validation-venv/bin/python scripts/check_freshness.py > work/freshness.json
       - run: |
           python3 scripts/install_promtool.py

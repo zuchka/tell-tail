@@ -2,6 +2,7 @@
 //! The reader owns no collector, registry, stream subscription or credential.
 use crate::{
     monitor::frame::{Frame, MAX_BYTES, MAX_NOTES, MAX_ROWS, VERSION},
+    monitor::scope::AgentScope,
     runtime::Signals,
 };
 use std::{
@@ -45,10 +46,14 @@ fn valid(f: &Frame) -> bool {
         })
 }
 
-fn fetch(agent: &ureq::Agent, port: u16) -> io::Result<Frame> {
-    let mut response = agent
+fn fetch(agent: &ureq::Agent, port: u16, scope: Option<AgentScope>) -> io::Result<Frame> {
+    let mut request = agent
         .get(format!("http://127.0.0.1:{port}/api/monitor/snapshot"))
-        .header("X-Tell-Tail-Monitor", "1")
+        .header("X-Tell-Tail-Monitor", "1");
+    if let Some(selected) = scope {
+        request = request.header("X-Tell-Tail-Agents", selected.header());
+    }
+    let mut response = request
         .call()
         .map_err(|_| io::Error::other("Cannot reach the selected local collector"))?;
     if response.status().as_u16() != 200 {
@@ -62,12 +67,17 @@ fn fetch(agent: &ureq::Agent, port: u16) -> io::Result<Frame> {
         .limit(MAX_BYTES as u64)
         .read_to_vec()
         .map_err(|_| io::Error::other("Invalid or oversized monitor response"))?;
-    serde_json::from_slice::<Frame>(&bytes)
+    let mut frame = serde_json::from_slice::<Frame>(&bytes)
         .ok()
         .filter(valid)
         .ok_or_else(|| {
             io::Error::other("Incompatible monitor v1 snapshot. Check the local collector version.")
-        })
+        })?;
+    // Older v1 collectors may ignore the optional source filter.
+    if let Some(selected) = scope {
+        selected.retain(&mut frame);
+    }
+    Ok(frame)
 }
 
 fn client() -> ureq::Agent {
@@ -87,8 +97,18 @@ pub fn attach(port: u16, signals: &Signals) -> io::Result<i32> {
             "--attach requires terminal stdout and a controlling terminal",
         ));
     }
+    with_reader(port, None, |read| {
+        super::run_sources(signals, &[], true, read)
+    })
+}
+
+pub(super) fn with_reader(
+    port: u16,
+    scope: Option<AgentScope>,
+    watch: impl FnOnce(&dyn Fn() -> io::Result<Frame>) -> io::Result<i32>,
+) -> io::Result<i32> {
     let agent = client();
-    let initial = fetch(&agent, port)?;
+    let initial = fetch(&agent, port, scope)?;
     let epoch = initial.epoch.clone();
     let latest = Arc::new(Mutex::new(initial));
     let slot = latest.clone();
@@ -99,7 +119,7 @@ pub fn attach(port: u16, signals: &Signals) -> io::Result<i32> {
             while let Err(mpsc::RecvTimeoutError::Timeout) =
                 quit.recv_timeout(Duration::from_millis(300))
             {
-                let fresh = fetch(&agent, port);
+                let fresh = fetch(&agent, port, scope);
                 let mut frame = slot.lock().unwrap();
                 match fresh {
                     Ok(f) if f.epoch == epoch => *frame = f,
@@ -111,7 +131,7 @@ pub fn attach(port: u16, signals: &Signals) -> io::Result<i32> {
                 }
             }
         })?;
-    let result = super::run_sources(signals, &[], true, || {
+    let result = watch(&|| {
         latest
             .lock()
             .map(|f| f.clone())
@@ -150,7 +170,7 @@ mod tests {
                 )
                 .unwrap();
             });
-            let error = fetch(&client(), port).unwrap_err().to_string();
+            let error = fetch(&client(), port, None).unwrap_err().to_string();
             server.join().unwrap();
             assert!(error.contains("Upgrade the collector"), "{error}");
             assert_eq!(

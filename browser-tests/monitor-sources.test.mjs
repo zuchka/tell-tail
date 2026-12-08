@@ -101,7 +101,7 @@ test('Sources follows stdin through EOF while Inspect keeps its frozen position'
   const sources = page.getByRole('button', {name:'Sources', exact:true});
   await sources.click();
   const dialog = page.getByRole('dialog', {name:'Sources'});
-  await dialog.getByText(/needs a separate collector/).waitFor();
+  await dialog.getByText('How to add agent activity').waitFor();
   const input = dialog.locator('article');
   await input.getByText('Launch input').waitFor();
   assert.equal(await input.locator('button').count(), 0);

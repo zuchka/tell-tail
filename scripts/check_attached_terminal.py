@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from check_multi_terminal import BINARY, Pane, append
+from check_multi_terminal import BINARY, Pane, append, review
 
 
 def request(port, path, body=None, headers=None):
@@ -101,6 +101,9 @@ def exercise(root):
         append(root / "api.log", "ERROR GET /checkout 504")
         with Pane(root, "--attach", str(port)) as t:
             t.expect("api.log", "Following file", "↑↓ Error", "GET /checkout")
+            t.expect("Read-only attachment", "Esc Close help", key=b"a?")
+            t.expect("↑↓ Error", "Space Freeze", key=b"\x1b")
+            review(t, "GET /checkout", "↑↓ Error", lambda: append(root / "api.log", "INFO next"))
             t.resize(80, 24)
             t.expect("2s averages", "GET /checkout", "↑↓ Error")
             manage(port, "", {"name": "worker.log", "path": str(root / "worker.log")})
@@ -115,14 +118,22 @@ def exercise(root):
             first = snapshot(port)
             assert [r["label"] for r in first["rows"]] == ["api.log", "worker.log", "Codex", "docs MCP"]
             assert first["rows"][2]["measure"]["Calls"]["calls"] == 1
+            for scope, expected in [("tools", ["Codex"]), ("tools,codex", ["Codex", "docs MCP"])]:
+                data = request(port, "/api/monitor/snapshot", headers={
+                    "X-Tell-Tail-Monitor": "1", "X-Tell-Tail-Agents": scope})
+                assert [r["label"] for r in json.loads(data)["rows"]] == expected
+                assert b"checkout" not in data and b"PRIVATE" not in data
+            assert len(snapshot(port)["rows"]) == 4
             t.expect("› Codex", "Exit 1", "Host completed", key=b"\x1b[B\x1b[B")
             t.expect("FROZEN", "Recent evidence", "Exit 1", key=b"\r")
             t.resize(48, 14)
             t.expect("Host Completed", "Process exit 1", "Esc Back")
             t.resize(80, 24)
             t.expect("Recent evidence", "FROZEN")
-            t.expect("Publication", key=b"\x1b[F")
-            t.expect("Host Completed", "Process exit 1")
+            end = t.expect("Publication", "Host Completed", "Process exit 1", "Space Live",
+                           key=b"\x1b[F", absent=["↑↓ 1–"])
+            t.expect("Read-only attachment", "Esc Close help", key=b"?")
+            t.expect(end, key=b"\x1b")
             event(root, 31, "A", "ready")
             t.expect("FROZEN", "Unresolved", key=b"\x1b")
             t.expect("Recovered", "LIVE", key=b" ")
@@ -143,10 +154,21 @@ def exercise(root):
             manage(port, "/1", {"action": "pause"})
             t.expect("Paused", "FROZEN")
             manage(port, "/1", {"action": "resume"})
-            t.expect("Restarted", "FROZEN")
+            append(root / "api.log", "ERROR replacement")
+            original = second["rows"][0]
+            deadline = time.monotonic() + 5
+            while True:
+                restarted = snapshot(port)["rows"][0]
+                if restarted["revision"] != original["revision"] and restarted["notes"]:
+                    break
+                assert time.monotonic() < deadline, "Expected a new reader with a fresh error"
+                t.drain(.05)
+            assert restarted["notes"][0]["id"] == original["notes"][0]["id"]
+            assert "replacement" in restarted["notes"][0]["title"]
+            t.expect("Restarted", "FROZEN", "GET /checkout", absent=["replacement"])
             child.terminate()
             child.wait(timeout=4)
-            t.expect("Disconnected", "FROZEN", "GET /checkout")
+            t.expect("Disconnected", "FROZEN", "GET /checkout", absent=["replacement"])
             t.quit()
         print("Two attachments, single ownership, typed outcomes, scoped recovery, restart and disconnect passed")
 

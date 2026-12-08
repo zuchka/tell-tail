@@ -1,14 +1,27 @@
 # Application log sources in Tell-Tail
 
-[Add a worker](WORKSPACES.md#add-a-worker) to a file, pipe or running
-collector. The terminal keeps additional files for this run. The browser
-shows whether the collector will save the selected paths across restarts.
+Run [`tell-tail .`](WORKSPACES.md#watch-a-project) to remember a list of
+files per project. Or [add a worker](WORKSPACES.md#add-a-worker) to a file,
+pipe or running collector.
+
+| Where you choose files | How long the choice lasts |
+| --- | --- |
+| Project picker, including **s** in live project Watch | **Enter** saves the list privately for this directory. **w** uses it once. |
+| **a** directly in live terminal Watch or `--add-source` | This session. The saved project list stays the same. |
+| Browser **Sources** | The browser says whether the collector saves its own file registry. |
+
+A project opens its own file readers. Selecting Codex tools only adds the
+chosen agent activity from the managed collector. Files registered in that
+collector's browser stay out of the terminal project unless you select them
+there too.
 
 ## Add and inspect a file
 
-1. In a source build, choose **Sources** in Watch. On a 0.6.0
+The following steps apply to the browser.
+
+1. In 0.7.0, choose **Sources** in Watch. On a 0.6.0
    installation, use **Logs → Manage sources** or **AI Activity → Sources → Application logs**.
-2. Choose **Add log file** and paste its absolute local path. The source build
+2. Choose **Add log file** and paste its absolute local path. Tell-Tail 0.7.0
    uses the filename unless you supply a name. On 0.6.0 enter a name too.
    On macOS, Finder's Option → Copy as Pathname supplies this path. This is a
    local file follower, not a browser upload or remote file picker.
@@ -63,6 +76,13 @@ sources restart automatically; paused sources stay paused. Source configuration 
 stored locally with private file permissions and atomic replacement. Invalid
 registries fail explicitly and are preserved. A lock prevents two collectors from
 writing the same registry concurrently. A failed save leaves active sources unchanged.
+
+Tell-Tail 0.7.0 checks for duplicate files on add, edit, resume and collector
+restart. A hard link or symlink to a monitored file counts as the same file.
+Paused entries keep their paths reserved. If two saved paths point to the same
+file at restart, the earlier entry keeps the path. A later enabled entry stays
+visible under **Sources** as **Needs attention**. Choose **Edit** to give it a
+distinct path, or **Remove** to forget that entry. Neither action changes the log.
 
 Standalone file, pipe and system log sessions keep additions until exit.
 Standalone `ai` or `mcp` web sessions also keep sources only for that process unless

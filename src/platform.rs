@@ -14,13 +14,38 @@ mod unix {
     pub fn same_file(a: &Metadata, b: &Metadata) -> bool {
         a.dev() == b.dev() && a.ino() == b.ino()
     }
+    // A project may be untrusted and the log may rotate. Walk from the root
+    // with directory handles so no path component can switch to a symlink
+    // between validation and opening the file.
+    pub(crate) fn open_project_file(path: &Path) -> io::Result<File> {
+        use std::path::Component;
+        let mut parts = path.components().peekable();
+        if parts.next() != Some(Component::RootDir) {
+            return Err(io::Error::other("Expected an absolute project path"));
+        }
+        let mut parent = File::open("/")?;
+        while let Some(part) = parts.next() {
+            let Component::Normal(name) = part else {
+                return Err(io::Error::other("Invalid project path"));
+            };
+            let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+            if parts.peek().is_some() {
+                flags |= OFlags::DIRECTORY;
+            }
+            parent = File::from(rustix::fs::openat(&parent, name, flags, Mode::empty())?);
+        }
+        regular(parent)
+    }
+
     pub fn open_regular(path: &Path) -> io::Result<File> {
         let fd = rustix::fs::open(
             path,
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         )?;
-        let file = File::from(fd);
+        regular(File::from(fd))
+    }
+    fn regular(file: File) -> io::Result<File> {
         if !file.metadata()?.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

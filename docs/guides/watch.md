@@ -1,5 +1,22 @@
 # Watch your AI assistant work
 
+On macOS, run `tell-tail .` in the directory you’re working in. If a saved project opens in Watch, press **s**. You can select agent activity alongside your logs or clear the file selection with **c** and choose agents alone.
+
+## See live Codex tool results { #tracing }
+
+1. Check **Monitor tool calls and timing**. If **Now** says **On**, capture is already configured.
+2. Check **Show Codex tools here** for this project. Leave [command inspection](commands.md) and [saved history](history.md) off if you only want live results and timings.
+3. Press **Enter**. If prompted, review the Mac settings and press **y**. Restart Codex once after an exporter change.
+4. Run a tool in Codex and check for its name, result and duration in Watch. Parallel calls can have separate rows and timings. [Missing results?](doctor.md)
+
+Codex sends results to a local background service. Calls from other chats can appear too. To hide them in this view, uncheck **Show Codex tools here**. To stop capture across chats, uncheck **Monitor tool calls and timing**, confirm and restart Codex. Closing Watch leaves the service running. [What stays local?](privacy.md)
+
+## Watch your own desktop
+
+For server events, choose **Codex Desktop MCP** or **Claude Desktop MCP** in the [project picker](sources.md). These logs work without tool capture. To explore desktop events in a foreground browser session on macOS, use `tell-tail ai --open`. Stop that reader with Ctrl+C. On Linux, point Tell-Tail at a [supported log directory](mcp.md#supported-sources).
+
+## Practice with a browser demo
+
 Use a sample collector to find a failed tool call. It reads synthetic events and keeps the results in memory. Stop it with Ctrl+C. For the terminal, use `tell-tail ai --demo --output tui` and press Enter on the tool row.
 
 ```sh
@@ -33,23 +50,6 @@ On a desktop collector, try **Connections**. In this separate example, a retry a
 In a narrow panel, **Results** returns to the selected row. **Back** restores the frozen Watch or Inspect view. **Go live** catches up.
 
 For grouped failures or advanced filters, choose **Full timeline (live, new tab)** and open **Problems**. The live timeline has its own filters and clock. **Source details → All tool calls** still opens the live call list directly.
-
-## Watch your own desktop
-
-On macOS, start with `tell-tail ai --open`. It reads supported Codex Desktop events and MCP logs from Codex and Claude Desktop. Check the last receipt or desktop counts. Stop this foreground reader with Ctrl+C. To bring a file into the same monitor, [add a worker](sources.md). On Linux, point Tell-Tail at a [supported log directory](mcp.md#supported-sources).
-
-## See live Codex tool results { #tracing }
-
-On an Apple Silicon Mac, the following opt-in setup adds an exporter to your Codex configuration and starts a local collector at login. It keeps tool metadata in memory by default. [What stays local?](privacy.md)
-
-```sh
-tell-tail tracing enable
-tell-tail tracing status
-```
-
-Restart Codex once. Open the dashboard address shown by **tracing status**, run a tool in Codex and look for its name and outcome there. Plugins appear as Codex reports them. Parallel calls can have separate rows and timings.
-
-To stop managed capture, run `tell-tail tracing disable` and restart Codex. Closing the viewer leaves the collector running.
 
 ## Keep the panel beside a chat
 

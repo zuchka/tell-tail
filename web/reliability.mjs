@@ -1,3 +1,4 @@
+import {frozenReader} from './frozen-read.mjs';
 import {watchHistory} from './history-status.mjs';
 import {offerSave} from './incident-export.mjs';
 import {el} from './activity-format.mjs';
@@ -6,8 +7,11 @@ import {summary,historicalSummary,evidence,record,stamp,coverageText} from './re
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
 const form=document.querySelector('form'), results=$('results');
-let events, request;
-function stopWatching(){events?.close();request?.abort();}
+let request;
+function stopWatching(){
+  request?.abort();
+  $('more-projects').hidden=true;
+}
 
 function pageURL(href) {
   const api=new URL(href,location.origin);
@@ -43,17 +47,22 @@ function projectOptions(data) {
   button.hidden=!data.projects_next_href;
   button.dataset.href=data.projects_next_href??'';
 }
-$('more-projects').addEventListener('click',async event=>{
-  const button=event.currentTarget;
-  button.disabled=true;
-  try {
-    const r=await fetch(button.dataset.href,{cache:'no-store',signal:request.signal});
-    if(r.status===410){expired();button.hidden=true;return;}
-    if(!r.ok)throw Error('Could not read the next page of workspaces.');
-    projectOptions(await r.json());
-  }catch(e){if(e.name!=='AbortError')$('status').textContent=e.message;}
-  finally{button.disabled=false;}
-});
+function projectPages(signal) {
+  const button=$('more-projects');
+  function failed() {
+    button.disabled=false;
+    $('status').textContent='Could not read the next page of workspaces.';
+  }
+  const reader=frozenReader(signal,expired,failed);
+  button.disabled=false;
+  button.addEventListener('click',()=>{
+    button.disabled=true;
+    reader.read(button.dataset.href,data=>{
+      projectOptions(data);
+      button.disabled=false;
+    });
+  },{signal});
+}
 function controls(q) {
   for(const key of ['dataset','by','clock','client','historical']) form.elements[key].value=q.get(key) ?? form.elements[key].options[0].value;
   const project=q.get('project');
@@ -86,19 +95,20 @@ function expired() {
   $('summary-link').removeAttribute('href');
   $('status').textContent='This snapshot expired or the collector restarted. Refresh to current evidence to continue.';
 }
-function watch(q) {
+function watch(q,signal) {
   if(q.has('dataset')){
     const prefix=q.get('dataset')==='unmatched'?'Unmatched imports':'Saved history';
-    watchHistory(q,request.signal,message=>{$('status').textContent=prefix+' · '+message;},expired);
+    watchHistory(q,signal,message=>{$('status').textContent=prefix+' · '+message;},expired);
     return;
   }
-  events=new EventSource('/api/activity/events');
+  const events=new EventSource('/api/activity/events');
+  signal.addEventListener('abort',()=>events.close(),{once:true});
   events.addEventListener('activity',e=>{
     const v=JSON.parse(e.data), at=BigInt(q.get('as_of'));
     if (v.collector_epoch!==q.get('epoch') || BigInt(v.oldest_watermark)>at) expired();
     else $('status').textContent=BigInt(v.watermark)>at?'New evidence available. This view is frozen.':'Showing frozen evidence.';
-  });
-  events.onerror=()=>{$('status').textContent='Live connection interrupted. This view is frozen.';};
+  },{signal});
+  events.addEventListener('error',()=>{$('status').textContent='Live connection interrupted. This view is frozen.';},{signal});
 }
 document.addEventListener('click',e=>{
   const a=e.target.closest('a');
@@ -134,7 +144,7 @@ function narrower(target,href) {
   form.oninput=()=>end.setCustomValidity('');
   target.append(form);
 }
-async function load() {
+function load() {
   stopWatching();request=new AbortController();
   results.replaceChildren();$('coverage').textContent='';
   const q=new URLSearchParams(location.search);
@@ -147,36 +157,35 @@ async function load() {
     for(const k of ['dataset','floor']) if(q.has(k))pin.set(k,q.get(k));
     endpoint='/api/activity/item/'+id+'?'+pin;
   }
-  try {
-    const r=await fetch(endpoint,{cache:'no-store',signal:request.signal});
-    if(r.status===410){
-      if(q.has('dataset') && !q.has('epoch')){
-        $('status').textContent='Saved history is off. Use tell-tail history preview to see the fields and limits, then tell-tail history enable to start saving.';
-      } else expired();
-      return;
-    }
-    if(!r.ok)throw new Error('Could not read this selection (HTTP '+r.status+').');
-    const data=await r.json();
+  const reader=frozenReader(request.signal,()=>{
+    if(q.has('dataset') && !q.has('epoch')){
+      $('status').textContent='Saved history is off. Use tell-tail history preview to see the fields and limits, then tell-tail history enable to start saving.';
+    } else expired();
+  },error=>{
+    results.replaceChildren();
+    $('status').textContent=error.message;
+  });
+  reader.read(endpoint,(data,signal)=>{
     let pinned=q;
     if(id) {
+      if(data.id!==id) return expired();
       if(drill) {const parent=new URLSearchParams(q);parent.delete('id');const back=el('a','','Return to evidence list');back.href=path+'?'+parent;results.append(back);}
       record(results,data);
     } else {
       projectOptions(data);
+      projectPages(signal);
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
       if(drill) evidence(results,data,link);
       else if(pinned.has('dataset')) historicalSummary(results,data,pinned.get('by'),link,
         pinned.get('dataset')==='unmatched'?'Unmatched imports':'Saved history');
       else summary(results,data,pinned.get('by'),link);
-      if(data.selection?.preview_href)offerSave(results,data.selection,{signal:request.signal,link,expired,narrower});
+      if(data.selection?.preview_href)offerSave(results,data.selection,{signal,link,expired,narrower});
       if(data.next_href){const nav=el('nav');nav.append(link('Next page',data.next_href));results.append(nav);}
       $('coverage').textContent=coverageText(data.coverage);
     }
-    frozen(pinned);$('status').textContent='Showing frozen evidence.';watch(pinned);restoreFocus();
-  } catch(e) {
-    if(e.name!=='AbortError') {results.replaceChildren();$('status').textContent=e.message;}
-  }
+    frozen(pinned);$('status').textContent='Showing frozen evidence.';watch(pinned,signal);restoreFocus();
+  });
 }
 window.addEventListener('pagehide',stopWatching);
 window.addEventListener('pageshow',load);

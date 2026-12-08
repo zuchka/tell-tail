@@ -1,6 +1,11 @@
-use super::{monitor::multi::Viewer, theme};
+use super::{
+    Navigation, draw_review,
+    monitor::{self, multi::Viewer},
+    theme,
+};
 use crate::{
     cli::Args,
+    file_policy::MAX_PATH_BYTES,
     monitor::{
         files::{self, Files},
         frame::{Frame, Row},
@@ -19,6 +24,13 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
+
+// Bind the key to exactly the view that was drawn before polling. Only a
+// session with peers needs a projected frame for a launch file or stdin.
+pub(super) enum View<'a> {
+    File(&'a mut Navigation, &'a PublishedSnapshot),
+    Sources(Frame),
+}
 
 pub(super) struct Session {
     files: Files,
@@ -41,9 +53,20 @@ impl Session {
         })
     }
 
-    pub fn primary(&self, p: &PublishedSnapshot) -> Option<Frame> {
+    pub fn project(paths: &[PathBuf]) -> io::Result<Self> {
+        let mut session = Self::new(None, &[])?;
+        session.viewer.project = true;
+        for path in paths {
+            session.files.add_file(path.clone(), true)?;
+        }
+        Ok(session)
+    }
+
+    pub fn primary<'a>(&mut self, nav: &'a mut Navigation, p: &'a PublishedSnapshot) -> View<'a> {
+        nav.refresh(p);
         if self.files.is_empty() {
-            return None;
+            self.viewer.set_focus(None);
+            return View::File(nav, p);
         }
         let mut frame = Frame::new(p.snapshot.session_id.clone(), crate::mcp::time::now_ms());
         frame.push(Row::log(
@@ -53,14 +76,24 @@ impl Session {
             frame.at_ms,
         ));
         self.files.rows(&mut frame);
-        Some(frame)
+        View::Sources(frame)
     }
 
-    pub fn draw(&mut self, frame: &mut ratatui::Frame, live: &Frame) {
-        self.viewer.draw(frame, live);
+    pub fn draw(&mut self, frame: &mut ratatui::Frame, view: &View<'_>) {
+        match view {
+            View::File(nav, current) => draw_review(
+                frame,
+                nav.displayed(current),
+                nav.frozen.is_some(),
+                nav.review.controls.help,
+                &nav.review,
+            ),
+            View::Sources(live) => self.viewer.draw(frame, live),
+        }
+        self.overlay(frame);
     }
 
-    pub fn overlay(&self, frame: &mut ratatui::Frame) {
+    fn overlay(&self, frame: &mut ratatui::Frame) {
         let area = frame.area();
         let text = if let Some((action, value)) = &self.prompt {
             let prefix = if *action == 'a' { "Add file" } else { "Rename" };
@@ -101,7 +134,23 @@ impl Session {
         Ok(None)
     }
 
-    pub fn handle(&mut self, key: KeyCode, live: Option<&Frame>, can_add: bool) -> bool {
+    pub fn handle(&mut self, key: KeyCode, view: View<'_>, area: Rect) {
+        let can_edit = match &view {
+            View::File(nav, _) => {
+                monitor::fits(area) && nav.frozen.is_none() && !nav.review.controls.help
+            }
+            View::Sources(_) => self.viewer.editing_allowed(),
+        };
+        if self.edit(key, can_edit) {
+            return;
+        }
+        match view {
+            View::File(nav, current) => nav.key(key, current, area),
+            View::Sources(live) => self.viewer.key(key, &live),
+        }
+    }
+
+    fn edit(&mut self, key: KeyCode, can_edit: bool) -> bool {
         self.feedback = None;
         if let Some((action, mut value)) = self.prompt.take() {
             match key {
@@ -110,18 +159,17 @@ impl Session {
                     let result = if action == 'a' {
                         self.files
                             .add(value.into())
-                            .map(|key| self.viewer.focus = Some(key))
+                            .map(|key| self.viewer.set_focus(Some(key)))
                     } else {
-                        self.files.edit(
-                            self.viewer.focus.as_deref().unwrap_or_default(),
-                            action,
-                            &value,
-                        )
+                        self.files
+                            .edit(self.viewer.focused().unwrap_or_default(), action, &value)
                     };
                     self.feedback = result.err().map(|e| e.to_string());
                     return true;
                 }
-                KeyCode::Char(c) if !c.is_control() && value.len() + c.len_utf8() <= 4096 => {
+                KeyCode::Char(c)
+                    if !c.is_control() && value.len() + c.len_utf8() <= MAX_PATH_BYTES =>
+                {
                     value.push(c)
                 }
                 KeyCode::Backspace => {
@@ -132,11 +180,8 @@ impl Session {
             self.prompt = Some((action, value));
             return true;
         }
-        if can_add
-            && self.viewer.editing_allowed()
-            && let KeyCode::Char(action @ ('a' | 'p' | 'd' | 'r')) = key
-        {
-            let id = self.viewer.focus.as_deref().unwrap_or_default();
+        if can_edit && let KeyCode::Char(action @ ('a' | 'p' | 'd' | 'r')) = key {
+            let id = self.viewer.focused().unwrap_or_default();
             if action != 'a' && !id.starts_with("local:") {
                 self.feedback = Some("Select an added file first".into());
             } else if matches!(action, 'a' | 'r') {
@@ -146,26 +191,58 @@ impl Session {
             }
             return true;
         }
-        if let Some(live) = live {
-            self.viewer.key(key, live);
-            true
-        } else {
-            false
-        }
+        false
     }
-}
 
-impl Session {
+    pub fn can_choose(&self) -> bool {
+        self.prompt.is_none() && self.viewer.project && self.viewer.editing_allowed()
+    }
+
     pub fn read_only(&mut self, value: bool) {
         self.viewer.read_only = value;
     }
-    pub fn prepend_files(&self, live: &mut Frame) {
+
+    pub fn sources(&self, mut live: Frame) -> View<'static> {
         if !self.files.is_empty() {
             let events = std::mem::take(&mut live.rows);
-            self.files.rows(live);
+            self.files.rows(&mut live);
             for row in events {
                 live.push(row);
             }
         }
+        View::Sources(live)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monitor::fixture;
+
+    #[test]
+    fn edits_only_open_in_owned_live_watch() {
+        let mut session = Session::new(None, &[]).unwrap();
+        let mut nav = Navigation::default();
+        let current = PublishedSnapshot {
+            generation: 7,
+            snapshot: fixture::api(),
+        };
+        let area = Rect::new(0, 0, 48, 14);
+        let add = KeyCode::Char('a');
+        for key in [KeyCode::Enter, add, KeyCode::Esc, add, KeyCode::Char(' ')] {
+            let view = session.primary(&mut nav, &current);
+            assert!(matches!(view, View::File(..)));
+            session.handle(key, view, area);
+            assert!(session.prompt.is_none());
+        }
+        let view = session.primary(&mut nav, &current);
+        session.handle(add, view, area);
+        assert!(session.prompt.is_some());
+        let view = session.primary(&mut nav, &current);
+        session.handle(KeyCode::Esc, view, area);
+        session.read_only(true);
+        let view = session.sources(fixture::four());
+        session.handle(add, view, area);
+        assert!(session.prompt.is_none());
     }
 }

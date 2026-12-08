@@ -3,16 +3,18 @@ import {categories,age,el,safePreferences,savePreferences} from './activity-form
 import {renderRows,renderBins,renderExactTimes} from './activity-feed.mjs';
 import {renderSources,sourceSummary} from './activity-sources.mjs';
 import {renderDetail} from './activity-detail.mjs';
+import {frozenReader} from './frozen-read.mjs';
 
 const $=id=>document.getElementById(id);
 const defaults=()=>({q:'',scope:'',scopeLabel:'',category:'',range:'all',interval:null,client:'',source:'',plugin:'',server:'',outcome:'',historical:'',diagnostics:false});
 const preferences=safePreferences();
 const viewParam=new URLSearchParams(location.search).get('view');
 const initialView=['tools','problems','sources'].includes(viewParam)?viewParam:'activity';
-const state={view:initialView,filters:{activity:defaults(),tools:defaults(),problems:defaults()},snapshot:null,sources:null,page:null,bins:null,groups:new Map(),epoch:null,at:null,latest:null,latestEpoch:null,paused:false,held:false,cursor:null,next:null,selected:null,item:null,group:null,loading:false,connected:false,error:'',generation:0,request:null,detailRequest:null,detailGeneration:0,returnFocus:null,now:Date.now()};
+const state={view:initialView,filters:{activity:defaults(),tools:defaults(),problems:defaults()},snapshot:null,sources:null,page:null,bins:null,groups:new Map(),epoch:null,at:null,latest:null,latestEpoch:null,paused:false,held:false,cursor:null,next:null,selected:null,item:null,group:null,loading:false,connected:false,error:'',generation:0,request:null,detailRequest:null,query:null,returnFocus:null,now:Date.now()};
 const labels={activity:'Activity',tools:'Tools & MCP',problems:'Problems',sources:'Sources'};
 const narrow=matchMedia('(max-width:1099px)');
 let refreshTimer, searchTimer, stream;
+let pressedPointer=null;
 const frozen=()=>state.paused||state.held||state.cursor!==null||state.selected!==null||$('times-dialog').open;
 const filter=()=>state.filters[state.view]||state.filters.activity;
 
@@ -39,6 +41,9 @@ async function json(path,signal){
 function newer(){return state.latest!==null&&(state.latestEpoch!==state.epoch||state.at===null||BigInt(state.latest)>BigInt(state.at));}
 function hold(){if(!frozen())cancelView();state.held=true;updateStatus();}
 function updateStatus(){
+  // Freeze immediately, but don't move the pressed row or bin by inserting
+  // Return to live above it between pointerdown and pointerup.
+  if(pressedPointer!==null)return;
   $('pause').disabled=!state.snapshot;
   const pending=newer();
   $('pause').textContent=state.paused?'Resume display':'Pause display';$('pause').setAttribute('aria-pressed',String(state.paused));
@@ -71,7 +76,11 @@ function syncControls(){
   $('mcp-link').hidden=$('reliability-link').hidden=state.view!=='tools';
   const f=filter();$('scope-filter').hidden=!f.scope;$('scope-filter').textContent=f.scope ? `×  ${f.scopeLabel}` : '';
   $('view-title').textContent=labels[state.view];
-  document.querySelectorAll('[data-view]').forEach(n=>{if(n.dataset.view===state.view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+  for(const button of document.querySelectorAll('[data-view]')){
+    button.disabled=false;
+    if(button.dataset.view===state.view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
   $('query-controls').hidden=state.view==='sources';$('sources-view').hidden=state.view!=='sources';$('rows').hidden=state.view==='sources';$('list-heading').hidden=state.view==='sources';$('pagination').hidden=state.view==='sources';
   for(const id of ['client','source','plugin','server','outcome','historical'])$(id).value=f[id];
   $('search').value=f.q;$('diagnostics').checked=f.diagnostics;
@@ -110,7 +119,7 @@ async function load({live=false}={}){
     ]);
     if(generation!==state.generation)return;
     const [sourceResult,page,bins,problems]=responses;
-    state.snapshot=snapshot;state.sources=sourceResult.sources;state.epoch=epoch;state.at=at;state.now=now;state.error='';
+    state.query=query;state.snapshot=snapshot;state.sources=sourceResult.sources;state.epoch=epoch;state.at=at;state.now=now;state.error='';
     state.page=page;state.bins=bins;state.next=page?.next_cursor||null;state.groups=new Map();
     if(state.view==='sources'){
       $('view-count').textContent='Sources and coverage';$('empty').hidden=true;
@@ -134,7 +143,7 @@ function schedule(){
   clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(!state.loading&&!frozen())load({live:true});},200);
 }
 function closeInspector(restore=true){
-  state.detailRequest?.abort();state.detailGeneration++;state.selected=null;state.item=null;state.group=null;
+  state.detailRequest?.abort();state.selected=null;state.item=null;state.group=null;
   if($('inspector').open)$('inspector').close();
   $('workspace').dataset.inspector='false';
   document.querySelectorAll('.event-row').forEach(row=>row.setAttribute('aria-pressed','false'));
@@ -144,23 +153,37 @@ function showInspector(){
   const dialog=$('inspector');$('workspace').dataset.inspector='true';
   if(!dialog.open){if(narrow.matches)dialog.showModal();else dialog.show();}
 }
-async function inspect(id,focus,group=null){
+function inspect(id,focus,group=null){
   cancelView();state.held=true;state.selected=id;state.item=null;state.group=group;
   if(focus&&!$('inspector').contains(focus))state.returnFocus=focus;
-  state.detailRequest?.abort();const request=new AbortController();state.detailRequest=request;const generation=++state.detailGeneration;
+  state.detailRequest?.abort();
+  const request=state.detailRequest=new AbortController();
   const placeholder=el('h2','','Loading evidence…');placeholder.id='detail-title';$('detail-content').replaceChildren(placeholder);$('copy').disabled=true;$('copy-status').textContent='';
   document.querySelectorAll('.event-row').forEach(row=>row.setAttribute('aria-pressed',String(row.dataset.id===id)));
   showInspector();updateStatus();
-  const at=state.at,epoch=state.epoch;
-  try{
-    const item=await json(`/api/activity/item/${encodeURIComponent(id)}?${new URLSearchParams({as_of:at,epoch})}`,request.signal);
-    if(generation!==state.detailGeneration||id!==state.selected)return;
+  const at=state.at, epoch=state.epoch, selection=state.query;
+  function unavailable(message) {
+    placeholder.textContent='Evidence unavailable';
+    $('detail-content').append(el('p','detail-note',message));
+  }
+  const reader=frozenReader(request.signal,
+    ()=>unavailable('This view is no longer retained. Return to live to load current evidence.'),
+    error=>unavailable(error.message));
+  const pin=new URLSearchParams({as_of:at,epoch});
+  reader.read(`/api/activity/item/${encodeURIComponent(id)}?${pin}`, (item,signal)=>{
+    if (item.id!==id) throw new Error('The selected record is unavailable.');
     state.item=item;
-    const related=async(selected,mode)=>{
-      const query=new URLSearchParams({as_of:at,epoch,diagnostics:'true'});
+    const related=(selected,mode)=>{
+      // Start with the query that produced the row, without its page cursor.
+      const query=new URLSearchParams(selection);
       if(mode==='linked')query.set('scope',selected.scope_ref);
-      else {query.set('since',String(Math.max(0,selected.occurred_ms-5000)));query.set('until',String(selected.occurred_ms+5001));}
-      return json(`/api/activity/items?${query}`,request.signal);
+      else {
+        const since=Math.max(Number(query.get('since')),selected.occurred_ms-5000);
+        const until=Math.min(Number(query.get('until') ?? Infinity),selected.occurred_ms+5001);
+        query.set('since',since);
+        query.set('until',until);
+      }
+      return json(`/api/activity/items?${query}`,signal);
     };
     const inputUrl=`/api/activity/item/${encodeURIComponent(id)}?${new URLSearchParams({as_of:at,epoch,input:'1'})}`;
     renderDetail($('detail-content'),item,group,related,inspect,inputUrl,selected=>{
@@ -168,7 +191,7 @@ async function inspect(id,focus,group=null){
       state.filters.tools={...defaults(),category:'tools',scope:selected.scope_ref,scopeLabel:selected.inspection?.chat || `Execution ${selected.scope_ref.slice(5,13)}`};
       changed();
     });$('copy').disabled=false;
-  }catch(error){if(error.name==='AbortError')return;placeholder.textContent='Evidence unavailable';$('detail-content').append(el('p','detail-note',error.message));}
+  });
 }
 function changed(){
   clearTimeout(searchTimer);closeInspector(false);state.cursor=null;state.next=null;syncControls();$('feed').scrollTop=0;load({live:!frozen()});
@@ -213,8 +236,20 @@ $('pending').onclick=returnLive;$('latest').onclick=returnLive;
 $('older').onclick=()=>{if(!state.next)return;closeInspector(false);state.held=true;state.cursor=state.next;$('feed').scrollTop=0;load();};
 $('feed').addEventListener('scroll',()=>{if($('feed').scrollTop>8)hold();},{passive:true});
 window.addEventListener('scroll',()=>{if(matchMedia('(max-width:759px)').matches&&window.scrollY>64)hold();},{passive:true});
-$('rows').addEventListener('focusin',hold);
-$('lanes').addEventListener('focusin',hold);
+for(const target of [$('rows'),$('lanes')]){
+  target.addEventListener('focusin',hold);
+  target.addEventListener('pointerdown',event=>{
+    if(!event.isPrimary||event.button!==0||!event.target.closest('button'))return;
+    pressedPointer=event.pointerId;
+    hold();
+  });
+}
+function releasePointer(event){
+  if(pressedPointer===null||(event.type!=='blur'&&event.pointerId!==pressedPointer))return;
+  pressedPointer=null;
+  updateStatus();
+}
+for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,releasePointer);
 $('close-detail').onclick=()=>closeInspector();
 $('inspector').addEventListener('cancel',event=>{event.preventDefault();closeInspector();});
 narrow.addEventListener('change',()=>{if($('inspector').open){$('inspector').close();showInspector();}});

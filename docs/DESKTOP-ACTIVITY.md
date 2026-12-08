@@ -1,6 +1,11 @@
 # Tell-Tail · AI Activity
 
-Run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
+For a terminal project, run [`tell-tail .`](WORKSPACES.md#watch-a-project).
+On macOS you can select desktop MCP logs and Codex tool results alongside
+application logs. The source list belongs to this directory. Agent events
+can come from other local chats.
+
+For a foreground browser session, run `tell-tail ai --open` with Tell-Tail 0.6.0 or later. The 0.5.0
 release called this command `tell-tail desktop`.
 The agent collector combines supported local desktop observations, MCP
 server diagnostics, and opted-in Codex tool results. It does not read conversation
@@ -11,12 +16,18 @@ limits, native migration evidence and live capture results.
 
 ## Watch agent activity alongside logs
 
-In source builds, **Watch** opens with available tool results and server
+Use **s** in live project Watch to reopen settings. Choose **Monitor tool
+calls and timing** to start managed capture, then check **Show Codex tools
+here**. With that source selected, the project connects to the existing
+collector for Codex results. It follows selected Claude Desktop logs
+separately. Starting a second foreground collector is unnecessary.
+
+In the 0.7.0 browser, **Watch** opens with available tool results and server
 observations. A passive collector can show desktop log counts while it waits for
 those inputs. [Inspect a tool or server](WEB-DASHBOARD.md#inspect-a-tool-or-server)
 to compare outcomes and nearby events. Choose **Sources → Coverage and trace
 setup** to check collection. **Sources → Add log file** adds a
-file to the same view. The published 0.6.0 dashboard uses the Logs / AI Activity
+file to the same view. The 0.6.0 dashboard uses the Logs / AI Activity
 switch.
 
 **Sources → Desktop log counts** opens `/logs` for the aggregate from the existing
@@ -70,7 +81,7 @@ choose a category. **This minute** uses the receipt clock. **All retained**
 widens the same frozen search to collector memory, including observations
 read at startup. Saved history and unmatched imports stay separate.
 
-In the source build, run `tell-tail ai --demo --open` and search for
+In 0.7.0, run `tell-tail ai --demo --open` and search for
 `demo-deploy`. Select the failed status check to see the host result
 alongside the other matches.
 
@@ -87,17 +98,20 @@ selection. Your original search stays frozen.
   diagnostics. Provider suggestions come from observed tool namespaces, not an
   installed-plugin inventory. Searches cover all retained items, including pages
   beyond the first 100 rows.
-- **Problems** groups reported failures by available verified execution scope.
-  Unknown scopes stay separate. Recovery requires affirmative, matching MCP
-  evidence; a normal closure, silence, or successful transport is not a failure
-  or proof of application health.
+- **Problems** groups reported failures by verified execution scope. Unknown
+  scopes stay separate. For an MCP startup failure or unexpected close, look
+  for **Ready** from the same client, adapter, server and run after the last
+  failure in the group. A tied timestamp leaves recovery unconfirmed. A
+  normal close says nothing about application health.
 - **Sources** explains followed files, exporter state, unsupported records,
   skipped history, collector limits, rejected input and retained evidence.
 
 Select a row to inspect its outcome, timing, provenance, and safe diagnostic
-metadata. **Linked evidence** uses a shared local execution scope. **Nearby in
-time** compares recorded timestamps. When a result lacks a source timestamp, the
-feed labels its collector receipt time.
+metadata. **Linked evidence** looks for the same execution identifier.
+**Nearby in time** looks within five seconds of the source timestamp. Both
+keep the timeline’s filters and time bounds. To include hidden diagnostics,
+enable **Show diagnostics** on the timeline. When a result lacks a source
+timestamp, the feed labels its collector receipt time.
 
 With local call inspection enabled, search for a chat title or operation. Select
 **Show calls in this chat** to filter by the matching execution identifier, even
@@ -234,9 +248,14 @@ byte offsets can be visible to the recipient.
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
 recovery witness after restarting the desktop collector. Capture is off by default.
-Preview the fields, enable capture, then choose
-[Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window) in the browser monitor.
-An already running desktop collector picks up the setting.
+On macOS, select **Remember activity for 7 days** in `tell-tail .`, review
+the limits and confirm. A running desktop collector picks up the setting.
+For new Codex results, enable **Monitor tool calls and timing** as well.
+Choose [Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window)
+in the browser monitor to read the archive.
+
+For custom limits or scripted setup, preview the fields and choose a retention
+period and size. The picker preserves these limits when you toggle history.
 
 ```sh
 tell-tail history preview
@@ -296,14 +315,17 @@ Choose **Unmatched imports** in the time selector to inspect observations that l
 identity. They have separate counts. File imports write directly to the archive
 and never trigger live alerts.
 
-`tell-tail history disable` stops capture and leaves the retained evidence
+Clear **Remember activity** in the picker or run `tell-tail history disable`
+to stop saving new records. This leaves the retained evidence
 available for review. Opening or querying history enforces retention again
 after downtime. `tell-tail history purge` erases the saved evidence and import
 positions, rotates the store identity and disables capture.
 
 ### Workspace context and Codex CLI history
 
-Workspace attribution is opt-in for each exact root. Enable history, then
+The project picker remembers what to watch. It never associates a desktop
+call with a directory just because you opened Watch there, and it never
+imports a Codex CLI rollout. Workspace attribution is opt-in for each exact root. Enable history, then
 register the recorded working directory under an alias suitable for display
 and export. The CLI returns a store-local project ID. Two roots with the same
 basename or alias keep separate IDs, including two Git worktrees.
@@ -464,8 +486,9 @@ API or proof of support for every ChatGPT app version or surface. See the
 
 ## Persistent capture and migration
 
-New `tracing enable` installations run the `ai` collector. To migrate an owned
-installation, run the newly installed executable.
+The picker and `tracing enable` both install the `ai` collector. The
+picker offers an update if a selected Codex source needs a newer monitor.
+To migrate an owned installation manually, run the newly installed executable.
 
 ```sh
 tell-tail tracing upgrade

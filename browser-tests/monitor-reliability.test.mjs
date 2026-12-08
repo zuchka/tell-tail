@@ -78,7 +78,7 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   assert.equal(await count('reported_failure').innerText(),'1');
   assert.equal(await count('calls').innerText(),'1');
   assert.equal(await page.locator('#nearby').evaluate(d=>d.open),false);
-  assert.match(await panel.locator('.counts').first().innerText(),/No verdicts/);
+  assert.match(await panel.locator('.counts').first().innerText(),/No tool verdicts/);
   assert.equal(await count('p95').innerText(),'194 ms');
   assert.match(await panel.innerText(),/demo-deploy · status/);
   assert.equal(requests[0].get('anchor'),pin.get('id'));
@@ -98,6 +98,97 @@ test('Inspect looks up counts only on demand and holds the same pin across group
   await page.locator('#back').click();
   assert.equal(await panel.isVisible(),false);
   assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
+
+test('compact and full counts keep exact values, units and both sides of each drill', async t => {
+  const page = await inspectDemo(t);
+  const large = '18446744073709551615';
+  let data;
+  await page.route('**/api/activity/reliability?*', async route => {
+    data = await (await route.fetch()).json();
+    const [row] = data.rows;
+    row.metrics.calls.value = row.metrics.execution_known.value = large;
+    row.metrics.execution_failed.value = '0';
+    row.metrics.tool_known.value = '0';
+    row.metrics.undated.value = '0';
+    row.percentiles.p95.witness = null;
+    await route.fulfill({json:data});
+  });
+  await page.locator('#reliability > summary').click();
+  const counts = page.locator('#review .counts').first();
+  await counts.waitFor();
+  assert.match(await counts.innerText(), /No tool verdicts/);
+  assert.equal(await counts.locator('[data-metric=undated]').count(), 0);
+  const group = data.rows[0];
+  const full = await page.context().browser().newPage();
+  await full.route('**/api/activity/reliability?*', r => r.fulfill({json:data}));
+  await full.goto(new URL('/activity/reliability',page.url()).href);
+  const table = full.locator('#results tbody');
+  await table.waitFor({timeout:5000});
+  assert.match(await table.innerText(), /No tool verdicts/);
+  assert.doesNotMatch(await table.innerText(), /NaN|Infinity/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [key,value] of Object.entries({execution_failed:'0',execution_known:large,p50:'194 ms',p95:'Unavailable'})) {
+    const cell = counts.locator(`[data-metric="${key}"]`);
+    const link = table.locator(`td > a[data-metric="${key}"]`);
+    assert.equal(await cell.textContent(),value);
+    assert.equal(await link.textContent(),value);
+    assert.equal(await cell.getAttribute('aria-label'),await link.getAttribute('aria-label'));
+    const href = (group.metrics[key] ?? group.percentiles[key]).href;
+    assert.equal(new URL(await link.getAttribute('href'),page.url()).search,new URL(href,page.url()).search);
+    const read = page.waitForRequest(new URL(href,page.url()).href);
+    await cell.click();
+    await read;
+  }
+});
+
+test('a hidden tab retries only its unfinished count at the same pin and Back cancels a drill', async t => {
+  const page = await inspectDemo(t);
+  const reads = [];
+  page.on('request', r => {
+    if (r.url().includes('/api/activity/')) reads.push(r.url());
+  });
+  const hide = hidden => page.evaluate(value => {
+    if (value) Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    else delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  const first = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route('**/api/activity/reliability?*', async route => {
+    first.resolve();
+    await release.promise;
+    await route.fulfill({status:410}).catch(() => {});
+  }, {times:1});
+  await page.locator('#reliability > summary').click();
+  await first.promise;
+  await hide(true);
+  release.resolve();
+  await hide(false);
+  const calls = page.locator('#review [data-metric=calls]');
+  await calls.waitFor({timeout:3500});
+  assert.deepEqual(reads,[reads[0],reads[0]]);
+  await hide(true);
+  await hide(false);
+  // Hold the body after the response headers have arrived. Even a decoder
+  // that finishes after Back must not expire or repaint a reopened review.
+  await page.evaluate(() => {
+    const json = Response.prototype.json;
+    Response.prototype.json = async function() {
+      const data = await json.call(this);
+      if (this.url.includes('reliability/evidence?')) {
+        await new Promise(resolve => { window.releaseDrill = resolve; });
+      }
+      return data;
+    };
+  });
+  await calls.click();
+  await page.waitForFunction(() => window.releaseDrill);
+  await page.locator('#back').click();
+  await page.evaluate(() => window.releaseDrill());
+  assert.equal(await page.locator('#review').textContent(),'');
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+  assert.equal(reads.length,3);
+  assert.ok(reads[2].includes('reliability/evidence?'));
 });
 
 test('Inspect follows ranked timings and individual calls without leaving the selected failure', async t => {
@@ -224,6 +315,34 @@ test('an expired download clears the preview and never substitutes the current c
   assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
 
+test('a late result explains the missing call without silently widening the interval', async t => {
+  const page = await launch(t);
+  const frame = await (await fetch(new URL('/api/monitor/browser',page.url()),
+    {headers:{'X-Tell-Tail-Monitor':'1'}})).json();
+  const note = frame.rows.find(row => row.measure.Calls).notes.find(n => n.title === 'status');
+  note.investigation.first_ms = frame.at_ms - 90000;
+  await page.route('**/api/monitor/browser', route => route.fulfill({json:frame}));
+  const queries = [];
+  await page.route('**/api/activity/reliability?*', async route => {
+    const q = new URL(route.request().url()).searchParams;
+    queries.push(q);
+    const data = await (await route.fetch()).json();
+    if (q.has('since')) data.rows = [];
+    await route.fulfill({json:data});
+  });
+  await page.reload();
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  await page.locator('#reliability > summary').click();
+  await page.locator('#review').getByText(/first receipt was earlier/).waitFor();
+  assert.equal(queries.length,1);
+  assert.equal(queries[0].get('clock'),'receipt');
+  await page.getByLabel('Reliability range').selectOption('all');
+  await page.locator('[data-metric=calls]').waitFor();
+  assert.doesNotMatch(await page.locator('#review').innerText(),/first receipt was earlier/);
+  assert.equal(queries[1].get('range'),'all');
+  for (const k of ['epoch','as_of','anchor']) assert.equal(queries[0].get(k),queries[1].get(k));
+});
+
 test('a strip investigation uses exact receipt bounds and drops late evidence when the range changes', async t => {
   const page = await launch(t);
   await page.locator('#strip .failure').first().click();
@@ -272,6 +391,12 @@ test('a simultaneous Ready stays indeterminate in new incidents and is flagged i
   await page.locator('#notes button').filter({hasText:'Ready'}).waitFor();
   await page.locator('#notes button').filter({hasText:'Failed'}).click();
   await page.locator('#facts').getByText(/Indeterminate/).waitFor();
+  const timeline = await page.context().browser().newPage();
+  await timeline.goto(new URL('/activity?view=problems',page.url()).href);
+  await timeline.locator('.event-row').first().click();
+  await timeline.locator('#detail-content').getByText('No matching recovery observed').waitFor({timeout:5000});
+  assert.doesNotMatch(await timeline.locator('#rows').innerText(), /Recovery observed/);
+  await timeline.close();
   await page.locator('#reliability > summary').click();
   await page.locator('[data-metric=recovered]').getByText('0',{exact:true}).waitFor();
   await page.getByText('Preview incident export').click();

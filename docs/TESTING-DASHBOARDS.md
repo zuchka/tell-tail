@@ -47,9 +47,9 @@ RUN_HEADED_TESTS=1 npm --prefix browser-tests test
 # RUN_HEADED_TESTS=1 xvfb-run -a npm --prefix browser-tests test
 ```
 
-The pure frame tests need no Playwright installation. The default browser suite
-skips the native visibility test; do not report it as passed unless the headed
-run executes it. Browser tests use `target/debug/tell-tail` by default. To test a
+The pure frame tests need no Playwright installation. Run the two native
+visibility tests separately with `RUN_HEADED_TESTS=1` before reporting their
+results. Browser tests use `target/debug/tell-tail` by default. To test a
 release binary, build it and set `TELL_TAIL_BIN=target/release/tell-tail` for the
 npm invocation. A browser suite against an old binary is not validation of the
 current source. Dependencies and Chromium may need network access during setup.
@@ -62,6 +62,10 @@ current source. Dependencies and Chromium may need network access during setup.
 | Exact large counters, optional fields, malformed history and impossible ages rejected | [`web_frame.rs`](../tests/web_frame.rs), [`frame.test.mjs`](../browser-tests/frame.test.mjs) |
 | Weighted comparison of adjacent 30-second intervals, including empty denominators | [`frame.test.mjs`](../browser-tests/frame.test.mjs) |
 | Record ages, freeze/resume, retained final values, exact history tables | [`dashboard.test.mjs`](../browser-tests/dashboard.test.mjs) |
+| Same evidence, allowed reads and return position from existing bookmarks and Watch | [Task matrix](PLAN-MONITOR-CONSOLIDATION.md#phase-16--prove-each-remaining-workflow), [paired readers](../browser-tests/reader-paths.test.mjs), [saved and unmatched exports](../browser-tests/history.test.mjs) |
+| Host completion, tool verdict, process exit, first and result receipts, matching MCP recovery | [Tool fields](../browser-tests/tool-facts.test.mjs), [Inspect and Find](../browser-tests/monitor-find.test.mjs), [timeline](../browser-tests/activity.test.mjs) |
+| Late results across an interval boundary, exact ratios, unavailable timings and the records behind each count | [Clock boundaries](../src/web/activity/reliability/cohort.rs), [compact counts](../browser-tests/monitor-reliability.test.mjs), [full comparison](../browser-tests/reliability.test.mjs) |
+| Back during a pending read, hidden tabs, expired revisions and separate saved and unmatched evidence | [Find](../browser-tests/monitor-find.test.mjs), [history](../browser-tests/history.test.mjs), [native visibility](../browser-tests/visibility.test.mjs) |
 | Stale/disconnected status, burst coalescing, session reset and live history wrap | [`live.test.mjs`](../browser-tests/live.test.mjs) |
 | Terminal chart, error focus, inspection and resize | [48 × 14 and 80 × 24 cell tests](../src/tui/monitor/tests.rs), [visible terminal checks](../scripts/terminal_monitor.py) |
 | Demo phases, mixed-format evidence, intentional numeric/conflicting unknowns, partial reads without an accumulating queue | [`demo.rs`](../src/input/demo.rs) |
@@ -187,6 +191,7 @@ work/validation-venv/bin/pip install -r scripts/requirements-validation.txt
 work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
 work/validation-venv/bin/python scripts/check_multi_terminal.py
 work/validation-venv/bin/python scripts/check_attached_terminal.py
+work/validation-venv/bin/python scripts/check_project_terminal.py
 work/validation-venv/bin/python scripts/check_freshness.py
 ```
 
@@ -214,6 +219,22 @@ and loopback tool receipts. It attaches twice, checks session identity and
 deduplication, and exercises both sizes during frozen review, restart and
 disconnection. Finish builds before running these checks so subprocesses
 use the same binary throughout shutdown.
+
+The [project picker check](../scripts/check_project_terminal.py) opens the
+default build in a real terminal with a temporary home. It exercises first
+selection, watch once, resume, adding a future file and pressing **s** to
+reopen the picker while a log receives new lines. On macOS it also exercises the capture
+review without accepting a service change, toggles an isolated history
+archive, preserves an unrelated exporter and attaches to a synthetic
+collector. It checks both 48 × 14 and 80 × 24 layouts.
+
+For a manual review, follow the [two-log walkthrough](WORKSPACES.md#follow-an-api-a-worker-and-codex).
+Check that **Now** stays fixed while the proposed choices change. Cancel
+with **Esc** and check the original selection. Press **w** on a source-only
+change and confirm it disappears on the next launch. Press **Enter**
+instead and confirm it returns. Use an isolated service label to avoid
+changing your own collector during setup tests. A temporary home alone
+still shares your macOS login domain. See [native lifecycle verification](PLUGIN-TRACING.md#upgrade-roll-back-or-uninstall-the-collector).
 
 The freshness check measures producer-write-to-visible-terminal acknowledgment under controlled
 low load. It is distinct from the **activity age** shown in a snapshot, and from

@@ -4,18 +4,11 @@ Keep a local record of tool results and MCP events so you can reopen an investig
 
 ## Save future activity
 
-Review what the archive would keep.
+On macOS, run `tell-tail .` and press **s** if Watch opens. Check **Remember activity for 7 days**, press **Enter** and confirm with **y**. A running desktop collector picks up this change without a restart. Select **Monitor tool calls and timing** as well if you want new Codex results and collection is off.
 
-```sh
-tell-tail history preview
-```
+The default limits are seven days and 100 MiB. The picker preserves your custom limits and shows the configured number of days. The archive keeps tool and MCP summaries across projects. It excludes prompts, commands, outputs, chat titles and application log lines. Your [project source list](workspaces.md#where-are-the-choices-saved) is saved independently.
 
-To opt in, enable history and check its status. The default limits are seven days and 100 MiB. A running desktop collector picks up the change.
-
-```sh
-tell-tail history enable --days 7 --mib 100
-tell-tail history status
-```
+For a field preview, custom limits or scripted setup, see the [history commands](desktop-activity.md#saved-reliability-history).
 
 ## Revisit a count
 
@@ -29,7 +22,7 @@ Select a tool or switch **Tools** to **MCP servers**. Choose a count to see the 
 
 ## Add one Codex CLI session
 
-Run this from the project you want to recognize. Replace `backend` with a name you’ll remember. Replace `rollout.jsonl` with the path to one Codex CLI session file.
+Choosing a project in the picker never imports prior CLI sessions. To add one explicitly, run this from the project you want to recognize. Replace `backend` with a name you’ll remember. Replace `rollout.jsonl` with the path to one Codex CLI session file.
 
 ```sh
 tell-tail history workspace --path "$PWD" --alias backend
@@ -58,7 +51,7 @@ A verified match with a live exporter result counts once under **All sources**. 
 
 [Worktrees and import options](desktop-activity.md#workspace-context-and-codex-cli-history)
 
-Use `tell-tail history disable` to stop saving new records. Existing history remains subject to retention.
+Uncheck **Remember activity** in the picker and confirm to stop saving new records. Existing history remains subject to retention.
 
 [Save an offline investigation →](incidents.md) [Review storage and privacy →](privacy.md)
 { .next }

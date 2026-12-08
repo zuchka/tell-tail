@@ -1,5 +1,7 @@
 # Troubleshoot missing telemetry with doctor
 
+In `tell-tail .`, press **s** if Watch opens. Check that **Monitor tool calls and timing** is on and **Show Codex tools here** is selected. A checked MCP client supplies server events independently of tool calls.
+
 If the dashboard is empty, check whether the collector received anything. This command reads configuration and status without sending a test call, changing settings or creating an archive.
 
 ```sh

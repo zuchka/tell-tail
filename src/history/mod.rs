@@ -114,6 +114,24 @@ pub struct Status {
     pub records: i64,
 }
 
+impl diagnostics::Retention {
+    /// A toggle preserves custom retention limits, including after a pause.
+    pub fn set_enabled(self, dir: &Path, enabled: bool) -> Result<()> {
+        if self.enabled == enabled {
+            return Ok(());
+        }
+        if Self::read(dir)? != self {
+            return Err(Error::Busy);
+        }
+        let mut db = Db::open(dir, enabled)?;
+        if enabled {
+            db.enable(self.days, self.mib)
+        } else {
+            db.disable()
+        }
+    }
+}
+
 pub struct Db {
     conn: Connection,
 }

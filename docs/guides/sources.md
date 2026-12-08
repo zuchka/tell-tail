@@ -1,6 +1,32 @@
-# Add a worker
+# Watch a project
 
-You’re following `app.log`. A worker writes to `worker.log`. Keep the first file visible while you check the second.
+Run this in the directory where your project writes its logs.
+
+```sh
+tell-tail .
+```
+
+The picker finds `.log`, `.jsonl` and `.ndjson` files in the project. Up to 16 start checked. Use **↑/↓** to move, **Space** to toggle a row and **c** to clear the project selection. On macOS you can also choose desktop events.
+
+## Follow an API, a worker and Codex
+
+1. Check `logs/api.log` and `logs/worker.log`. If a file hasn't appeared yet, press **a**, enter its relative path and press **Enter**. A missing file waits for the application to create it.
+2. For tool results on a Mac, move up to **Monitor tool calls and timing**. If **Now** says **Off**, press **Space**. Under **This project**, make sure **Show Codex tools here** is checked.
+3. Select **Codex Desktop MCP** or **Claude Desktop MCP** to include server events when those logs are available. Leave these unchecked if you only want files and tool calls.
+4. Press **Enter**. If a review appears, read the proposed changes for all chats and press **y** to apply them. Restart Codex once when prompted.
+5. Let the API and worker write new lines. Run a tool in Codex and look for its name. Use **↑/↓** to compare rows and **Enter** to inspect a result.
+
+**Now** shows the saved settings. The checkboxes show your proposed changes. [Command inspection](commands.md) and [saved history](history.md) are optional. Codex events can come from other chats. Matching timestamps alone can't tie a tool call to this project.
+
+## Change the list later
+
+The next `tell-tail .` resumes the saved list. Press **s** in live Watch to discover new files or change settings. **Esc** cancels and returns to the same session. **Enter** saves the new list and starts fresh readers at the ends of the files.
+
+Use **w** in the picker to try a source list once. If you changed capture settings, undo those changes first. [Discovery limits and storage](workspaces.md#what-is-discovered)
+
+<a id="add-a-worker"></a>
+
+Already have a single file open? Here's how to add a worker for this run.
 
 ## Follow two files
 
@@ -36,7 +62,11 @@ Select the failed interval and check the highlighted source before comparing rec
 
 ## Combine files and tools
 
-Start an agent collector first. In its browser, add the two files as above. A separate file monitor continues to own its own inputs.
+For a saved terminal project, use [the picker](#follow-an-api-a-worker-and-codex) above. For the browser, start from an agent collector and add the files in **Sources**. The browser and terminal save their lists separately.
+
+Already watching a file or pipe in a browser? Expand **Sources → How to add agent activity**. You can read the commands while the file keeps flowing. Press Esc to return to the same view. If you were inspecting an error, it stays selected.
+
+If you already enabled managed capture, open its dashboard and add the two files there. For a practice run with synthetic agent events, use the demo.
 
 ```sh
 tell-tail ai --demo --open

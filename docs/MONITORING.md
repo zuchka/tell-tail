@@ -3,7 +3,7 @@
 Start in a [48 × 14 pane](#one-file-or-pipe-at-48--14). The same minute
 expands at [80 × 24](#one-file-or-pipe-at-80--24) and in the
 [browser](WEB-DASHBOARD.md#live-monitor). These controls use the
-[source build](COMMANDS.md#install-and-try-it).
+[0.7.0 monitor](COMMANDS.md#install-and-try-it).
 
 ## Start with your own logs
 
@@ -16,7 +16,8 @@ my-app 2>&1 | tell-tail
 tell-tail app.log --open
 ```
 
-The primary input is one file or stdin. Source builds can follow
+For a saved list of logs and agents, run [`tell-tail .`](WORKSPACES.md#watch-a-project).
+For the commands above the primary input is one file or stdin. Tell-Tail can follow
 [additional files in the terminal](#several-sources-at-48--14) or add them
 from **Sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
 `--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
@@ -31,7 +32,7 @@ At EOF the browser keeps the final report until Ctrl+C. See
 
 ## One file or pipe in a 48 × 14 pane
 
-In source builds the compact monitor fills panes at least 48 columns wide
+The compact monitor fills panes at least 48 columns wide
 and 14 rows high. It expands when [80 × 24](#one-file-or-pipe-at-80--24) fits.
 In a split terminal, run `tell-tail app.log` and let the application write
 new lines. For a pipe, use `my-app 2>&1 | tell-tail`. Keep the producer running
@@ -98,8 +99,14 @@ selection and Space brings the latest data into view.
 
 ## Several sources in a 48 × 14 pane
 
-Build this checkout with `cargo build --locked` and use `target/debug/tell-tail`
-for the following examples. File monitoring also works without the web feature.
+To remember several files together, run `tell-tail .`. Choose the sources
+with **Space** and save with **Enter**. From live project Watch, **s**
+opens the [picker](WORKSPACES.md#picker-keys) again. While you choose,
+the current readers keep running. **Esc** cancels. Saving starts the new
+session at the ends of the selected files.
+
+For a one-off session, specify the files directly. File monitoring also
+works without the web feature.
 
 ```sh
 tell-tail api.log --add-source worker.log
@@ -107,7 +114,7 @@ my-app 2>&1 | tell-tail - --add-source worker.log
 tell-tail api.log --add-source worker.log --add-source queue.log --add-source proxy.log
 ```
 
-The first file or pipe owns the session, alerts and final text report. EOF on
+For these commands the first file or pipe owns the session, alerts and final text report. EOF on
 a pipe ends the session. Each added file has its own reader, position and
 rotation handling. Added files inherit the primary parser and starting
 position. The terminal keeps up to 16 extra files for this session only.
@@ -119,6 +126,7 @@ File-only launches open no network listener and write no source registry.
 | PgUp / PgDn, Home / End | Move one page or jump to the first or last source. The scale shows the position when the list overflows. |
 | Enter, then ← / → | Pin the displayed frame and inspect older or newer evidence for that source. Use ↑ / ↓ to scroll details. |
 | Esc, Space | Esc returns to the frozen view. Space freezes a live view or catches up from Watch or Inspect. |
+| `s` in a project | Reopen settings while live. Change the saved list here. |
 | `a`, `r`, `p`, `d` | While live, add a file by path, rename an added file, pause or resume it, or remove it from the session. Resume starts a new reader at the end. Removing a source leaves the file on disk. |
 | `f`, `?`, `q` | Filter a log's previews to fatals, open help, or quit. |
 
@@ -126,6 +134,15 @@ Four pairs of rows fit above the dock. A fifth source scrolls the list.
 When only one remains, its strip and previews expand in place. A frozen view
 preserves its evidence if the source is paused, removed or restarted. Returning
 live keeps the same source when possible, otherwise the nearest remaining one.
+
+If a paused path now points to the launch file or another added file, pressing
+`p` shows **File already monitored** and leaves it paused. Restore the path to
+a distinct file and press `p` again. The reader starts at the end of that file.
+
+In live Watch, select an older error on an attached file. If another source
+appears, the list shows the latest evidence. Keep focus on the file and the
+earlier selection returns when the file fills the pane again. If the reader
+restarted or the error expired, press Home to select the latest evidence.
 
 <a id="several-sources-at-80--24"></a>
 

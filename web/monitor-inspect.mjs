@@ -1,4 +1,4 @@
-import { integer } from './frame.mjs';
+import { toolFields } from './tool-facts.mjs';
 
 function element(tag, value, tone = '') {
   const el = document.createElement(tag);
@@ -26,22 +26,6 @@ export function requestFields(note) {
       Number.isSafeInteger(r.duration_ms) && r.duration_ms >= 0 ? (r.duration_ms / 1000).toFixed(2) + 's' : '—',
       typeof r.request_id === 'string' ? r.request_id : '—'];
   } catch { return null; }
-}
-
-export function toolFacts(list, e, formatTime = timestamp) {
-  const v = e.verdict;
-  if (e.plugin) field(list, 'Plugin', e.plugin);
-  field(list, 'Host', e.host[0].toUpperCase() + e.host.slice(1));
-  const execution = v.execution_basis === 'failed_terminal_phase' ? 'Failed terminal phase'
-    : v.execution === null ? 'Unknown' : v.execution ? 'Reported success' : 'Reported failure';
-  field(list, 'Execution', execution, v.execution === false ? 'bad' : '');
-  field(list, 'Tool error', v.tool_error === null ? 'Unknown' : v.tool_error ? 'Yes' : 'No', v.tool_error ? 'bad' : '');
-  if (v.nonzero_exit !== null) field(list, 'Process', 'Exit ' + v.nonzero_exit, 'bad');
-  const basis = e.duration_basis === 'source_timestamps' ? 'source timestamps' : 'source reported';
-  field(list, 'Duration', e.duration_ms === null || !e.duration_basis ? 'Unknown' : integer(e.duration_ms) + ' ms · ' + basis);
-  field(list, 'First receipt', formatTime(e.first_ms) + (e.start_observed ? ' · start seen' : ' · start unseen'));
-  field(list, 'Result receipt', e.result_ms === null ? 'No result observed' : formatTime(e.result_ms));
-  if (e.gap) field(list, 'Coverage', 'Missing observations', 'bad');
 }
 
 function serverFacts(list, note, row) {
@@ -86,7 +70,7 @@ export function renderFacts(target, note, row) {
   }
   const list = element('dl', '', 'inspect-fields');
   if (e.kind === 'server') serverFacts(list, note, row);
-  else toolFacts(list, e);
+  else for (const entry of toolFields(e, timestamp)) field(list, ...entry);
   target.append(list);
 }
 

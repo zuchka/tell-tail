@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Tell-Tail · Live monitor</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/workspace.css">
+  <script type="module" src="/workspace.mjs"></script>
+  <!-- Watch assets -->
+  <title>Tell-Tail · Live monitor</title>
   <link rel="stylesheet" href="/monitor.css">
   <link rel="stylesheet" href="/log-sources.css">
-  <script type="module" src="/workspace.mjs"></script>
   <script type="module" src="/monitor.mjs"></script>
 </head>
 <body data-collector="standalone">
@@ -173,6 +174,21 @@
     <a id="timeline" href="/activity" hidden>Activity timeline</a>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
+  <main id="standalone-sources">
+    <h1>Sources</h1>
+    <details class="agent-guide" open>
+      <summary>How to add agent activity</summary>
+      <p>Keep this monitor running. For real activity, start a separate local dashboard in another terminal.</p>
+      <code>tell-tail ai --open</code>
+      <p>It reads supported desktop logs. Codex tool results require tracing setup. If you already use the Tell-Tail plugin, ask it to open your existing local collector.</p>
+      <p>Try the synthetic demo without reading client logs or setting up tracing.</p>
+      <code>tell-tail ai --demo --open</code>
+    </details>
+    <nav aria-label="Return to logs">
+      <a href="/monitor">← Monitor</a>
+      <a href="/logs">Log diagnostics</a>
+    </nav>
+  </main>
   <template id="collector-sources">
     <section class="readers" aria-label="Collector inputs">
       <article class="log-source-row">

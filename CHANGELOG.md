@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.0
+
+Follow a file with `tell-tail app.log` or try `tell-tail --demo`. Watch shows
+the last minute. Select an error and press Enter to inspect it while new
+lines arrive. Esc returns to the frozen selection. Space catches up.
+
+- **Project picker.** Run `tell-tail .` to select several logs and supported
+  desktop sources. The next run resumes the saved list. Press `s` in live
+  project Watch to scan again or change settings. On macOS, review and
+  apply Codex tool monitoring, command inspection and local history in
+  the same picker. Capture across chats and writing history require opt-in.
+- **One live monitor.** Start with a 48 × 14 terminal pane, resize to
+  80 × 24 or open `tell-tail app.log --open` for the same time strips and
+  evidence in a browser. A single input gets the full width.
+- **Multiple sources.** Press `a` in live terminal Watch or use
+  `--add-source worker.log`. Choose Sources in the browser. Pause a file
+  independently of freezing the display. Use `--attach PORT` for a read-only
+  terminal view of a running local collector.
+- **Find activity.** On an AI collector, search a frozen minute or all
+  retained observations. Inspect tool results, matching server recoveries,
+  reliability counts and incident exports in place. Use the time selector
+  for saved history and unmatched imports.
+- **More reliable evidence.** Keep the selected record across updates,
+  distinguish tool verdicts from host completion and require a strictly
+  later Ready from the same run before reporting MCP recovery.
+
+**Upgrading from 0.6.0.** Existing log, activity, MCP and reliability
+bookmarks still work. Use `--output web --open` for stdin or the log demo.
+Upgrading a managed collector restarts it and clears in-memory activity.
+Saved history remains on disk. Capture and persistence remain opt-in.
+
 ## 0.6.0
 
 Open `tell-tail ai --demo --open` to explore AI Activity with synthetic data.

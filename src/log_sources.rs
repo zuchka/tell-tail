@@ -1,15 +1,19 @@
 //! User-selected file monitors. Reuses the original engine, never interprets files as AI events.
-use crate::{cli::Args, runtime::Running, snapshots::PublishedSnapshot};
+use crate::{
+    cli::Args,
+    file_policy::{duplicate, valid_name, valid_path},
+    runtime::Running,
+    snapshots::PublishedSnapshot,
+};
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::PathBuf,
-    sync::{Arc, atomic::AtomicUsize},
 };
 
-pub const MAX_SOURCES: usize = 16;
+pub use crate::file_policy::MAX_SOURCES;
 const MAX_REGISTRY: u64 = 128 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,18 +54,12 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 impl Config {
     fn args(&self) -> io::Result<Args> {
-        if self.name.trim().is_empty()
-            || self.name.len() > 120
-            || self.name.chars().any(char::is_control)
-        {
+        if !valid_name(&self.name) {
             return Err(invalid(
                 "Use a name of 1–120 bytes without control characters",
             ));
         }
-        if !self.path.is_absolute()
-            || self.path.as_os_str().len() > 4096
-            || self.path.to_string_lossy().chars().any(char::is_control)
-        {
+        if !self.path.is_absolute() || !valid_path(&self.path) {
             return Err(invalid(
                 "Use an absolute local file path of at most 4096 bytes",
             ));
@@ -117,27 +115,6 @@ struct Source {
     running: Option<Running>,
     error: Option<String>,
 }
-impl Source {
-    fn start(saved: Saved) -> Self {
-        let mut source = Self {
-            saved,
-            running: None,
-            error: None,
-        };
-        if source.saved.enabled {
-            match source
-                .saved
-                .config
-                .args()
-                .and_then(|a| Running::start(&a, Arc::new(AtomicUsize::new(0))))
-            {
-                Ok(r) => source.running = Some(r),
-                Err(e) => source.error = Some(e.to_string()),
-            }
-        }
-        source
-    }
-}
 pub(crate) struct MonitorInput {
     pub id: u64,
     pub label: String,
@@ -145,12 +122,25 @@ pub(crate) struct MonitorInput {
     pub publication: Option<PublishedSnapshot>,
 }
 
+struct RegistryLock(File);
+
+impl Drop for RegistryLock {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the file description open until exec.
+        // Release our lock explicitly so that a new collector can start now.
+        let _ = rustix::io::retry_on_intr(|| {
+            rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock)
+        });
+    }
+}
+
 pub struct Manager {
     primary: Option<PathBuf>,
     path: Option<PathBuf>,
-    _lock: Option<File>,
     next_id: u64,
     sources: Vec<Source>,
+    // Fields drop in declaration order. Keep the lock until every reader has joined.
+    _lock: Option<RegistryLock>,
 }
 impl Manager {
     /// The launch reader is owned by the CLI, outside the editable registry.
@@ -188,7 +178,7 @@ impl Manager {
                 .map_err(|_| {
                     io::Error::other("Source registry is already in use by another collector")
                 })?;
-            lock = Some(file);
+            lock = Some(RegistryLock(file));
             match crate::platform::open_regular(path) {
                 Ok(file) => {
                     let mut bytes = vec![];
@@ -207,19 +197,38 @@ impl Manager {
             return Err(invalid("Unsupported or oversized source registry"));
         }
         let mut ids = std::collections::BTreeSet::new();
-        for source in &registry.sources {
-            if source.id == 0 || source.id >= registry.next_id || !ids.insert(source.id) {
+        // Validate the entire registry before starting any readers.
+        let mut checked = Vec::with_capacity(registry.sources.len());
+        for saved in registry.sources {
+            if saved.id == 0 || saved.id >= registry.next_id || !ids.insert(saved.id) {
                 return Err(invalid("Invalid source identifiers"));
             }
-            source.config.args()?;
+            checked.push((saved.config.args()?, saved));
         }
-        Ok(Self {
+        let mut manager = Self {
             primary: None,
             path,
-            _lock: lock,
             next_id: registry.next_id,
-            sources: registry.sources.into_iter().map(Source::start).collect(),
-        })
+            sources: Vec::with_capacity(checked.len()),
+            _lock: lock,
+        };
+        for (args, saved) in checked {
+            // Paths can change while the collector is stopped. Keep a
+            // conflicting registration visible so it can be repaired in place.
+            let mut source = Source {
+                saved,
+                running: None,
+                error: None,
+            };
+            if source.saved.enabled {
+                match manager.start_file(&source.saved, &args) {
+                    Ok(running) => source.running = Some(running),
+                    Err(e) => source.error = Some(e.to_string()),
+                }
+            }
+            manager.sources.push(source);
+        }
+        Ok(manager)
     }
     fn persist(&self, sources: Vec<Saved>, next_id: u64) -> io::Result<()> {
         if let Some(path) = &self.path {
@@ -241,15 +250,9 @@ impl Manager {
     fn saved(&self) -> Vec<Saved> {
         self.sources.iter().map(|s| s.saved.clone()).collect()
     }
-    fn validate_new(&self, config: &Config, except: Option<u64>) -> io::Result<()> {
-        config.args()?;
-        // Permit an absent regular file: the original follower waits for creation.
-        match crate::platform::open_regular(&config.path) {
-            Ok(_) => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        };
-        let matches = |path: &PathBuf| crate::monitor::files::duplicate(path, &config.path);
+    fn check_identity(&self, saved: &Saved) -> io::Result<()> {
+        let config = &saved.config;
+        let matches = |path: &PathBuf| duplicate(path, &config.path);
         if self.path.as_ref().is_some_and(matches) {
             return Err(invalid("The source registry cannot monitor itself"));
         }
@@ -261,11 +264,36 @@ impl Manager {
         if self
             .sources
             .iter()
-            .any(|s| Some(s.saved.id) != except && matches(&s.saved.config.path))
+            .any(|s| s.saved.id != saved.id && matches(&s.saved.config.path))
         {
             return Err(invalid("This file is already an application log source"));
         }
         Ok(())
+    }
+    fn start_file(&self, saved: &Saved, args: &Args) -> io::Result<Running> {
+        self.check_identity(saved)?;
+        Running::start_follower(args)
+    }
+    fn prepare(&self, saved: Saved) -> io::Result<Source> {
+        let args = saved.config.args()?;
+        let running = if saved.enabled {
+            Some(self.start_file(&saved, &args)?)
+        } else {
+            // A paused edit needs the same regular-file check as a running
+            // follower. Allow a missing file that can appear later.
+            self.check_identity(&saved)?;
+            match crate::platform::open_regular(&saved.config.path) {
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+            None
+        };
+        Ok(Source {
+            saved,
+            running,
+            error: None,
+        })
     }
     pub fn add(&mut self, config: Config) -> io::Result<u64> {
         if self.sources.len() >= MAX_SOURCES {
@@ -273,19 +301,15 @@ impl Manager {
                 "At most 16 application log sources can be configured",
             ));
         }
-        self.validate_new(&config, None)?;
         let id = self.next_id;
         let next = id
             .checked_add(1)
             .ok_or_else(|| invalid("Source identifiers exhausted"))?;
-        let source = Source::start(Saved {
+        let source = self.prepare(Saved {
             id,
             enabled: true,
             config,
-        });
-        if let Some(error) = &source.error {
-            return Err(io::Error::other(error.clone()));
-        }
+        })?;
         let mut saved = self.saved();
         saved.push(source.saved.clone());
         self.persist(saved, next)?;
@@ -294,16 +318,17 @@ impl Manager {
         Ok(id)
     }
     pub fn edit(&mut self, id: u64, config: Config) -> io::Result<()> {
-        self.validate_new(&config, Some(id))?;
         let index = self.index(id)?;
-        let source = Source::start(Saved {
+        let source = self.prepare(Saved {
             id,
             enabled: self.sources[index].saved.enabled,
             config,
-        });
-        if let Some(error) = &source.error {
-            return Err(io::Error::other(error.clone()));
-        }
+        })?;
+        self.replace(index, source)
+    }
+    fn replace(&mut self, index: usize, source: Source) -> io::Result<()> {
+        // On a failed write the candidate drops and joins here. The previous
+        // follower and its publication stay in the registry until commit.
         let mut saved = self.saved();
         saved[index] = source.saved.clone();
         self.persist(saved, self.next_id)?;
@@ -318,21 +343,21 @@ impl Manager {
     }
     pub fn action(&mut self, id: u64, action: &str) -> io::Result<()> {
         let index = self.index(id)?;
-        let mut saved = self.saved();
         match action {
             "remove" => {
+                let mut saved = self.saved();
                 saved.remove(index);
                 self.persist(saved, self.next_id)?;
                 self.sources.remove(index);
             }
             "pause" => {
+                let mut saved = self.saved();
                 saved[index].enabled = false;
-                self.persist(saved.clone(), self.next_id)?;
+                self.persist(saved, self.next_id)?;
                 let s = &mut self.sources[index];
-                s.saved = saved[index].clone();
+                s.saved.enabled = false;
                 if let Some(r) = &mut s.running {
-                    r.stop();
-                    let _ = r.join();
+                    let _ = r.stop_and_join();
                 }
             }
             "resume" => {
@@ -344,14 +369,10 @@ impl Manager {
                 {
                     return Ok(());
                 }
-                self.validate_new(&saved[index].config, Some(id))?;
-                saved[index].enabled = true;
-                let source = Source::start(saved[index].clone());
-                if let Some(error) = &source.error {
-                    return Err(io::Error::other(error.clone()));
-                }
-                self.persist(saved, self.next_id)?;
-                self.sources[index] = source;
+                let mut saved = self.sources[index].saved.clone();
+                saved.enabled = true;
+                let source = self.prepare(saved)?;
+                self.replace(index, source)?;
             }
             _ => return Err(invalid("Unknown source action")),
         }
@@ -423,6 +444,51 @@ mod tests {
         assert!(m.monitor_inputs().is_empty());
     }
     #[test]
+    fn restart_preserves_settings_but_does_not_follow_new_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sources.json");
+        let first = dir.path().join("first.log");
+        let second = dir.path().join("second.log");
+        let third = dir.path().join("third.log");
+        fs::write(&first, "ERROR once\n").unwrap();
+        let mut m = Manager::open(Some(path.clone())).unwrap();
+        let id = m.add(config(first.clone())).unwrap();
+        let peer = m.add(config(second.clone())).unwrap();
+        let registry_alias = m.add(config(third.clone())).unwrap();
+        drop(m);
+        let saved = fs::read(&path).unwrap();
+        fs::hard_link(&first, &second).unwrap();
+        std::os::unix::fs::symlink(&path, &third).unwrap();
+        let mut m = Manager::open(Some(path.clone())).unwrap();
+        assert!(m.publication(id).is_ok());
+        assert!(m.publication(peer).is_err());
+        assert!(m.publication(registry_alias).is_err());
+        assert_eq!(m.list()["sources"][1]["state"], "failed");
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        fs::remove_file(&second).unwrap();
+        m.action(peer, "resume").unwrap();
+        assert!(m.publication(peer).is_ok());
+    }
+
+    #[test]
+    fn registry_reopens_while_an_unrelated_child_still_has_the_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sources.json");
+        let open = || Manager::open(Some(path.clone()));
+        let owner = open().unwrap();
+        // A dup shares the open file description, just like a child between
+        // fork and exec. Keep it alive without relying on scheduler timing.
+        let inherited = owner._lock.as_ref().unwrap().0.try_clone().unwrap();
+        assert!(open().is_err());
+        drop(owner);
+        let next = open().unwrap();
+        drop(inherited);
+        assert!(open().is_err());
+        drop(next);
+        assert!(open().is_ok());
+    }
+
+    #[test]
     fn registry_preserves_settings_pause_and_source_identity_without_file_mutation() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("app.log");
@@ -464,14 +530,82 @@ mod tests {
         assert_eq!(fs::read_to_string(path).unwrap(), "broken");
     }
     #[test]
-    fn failed_save_does_not_add_or_remove_sources() {
+    fn browser_pause_retains_the_closed_publication_until_edit_or_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app.log");
+        fs::write(&file, "ERROR first\n").unwrap();
+        let mut m = Manager::session(None).unwrap();
+        let id = m.add(config(file.clone())).unwrap();
+        let reader = |m: &Manager| m.sources[0].running.as_ref().unwrap().snapshot_reader();
+        let first = reader(&m);
+        let original = first.latest().snapshot.session_id;
+        m.action(id, "pause").unwrap();
+        assert!(first.is_closed());
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, original);
+        assert!(m.monitor_inputs()[0].publication.is_none());
+        m.action(id, "resume").unwrap();
+        let resumed = reader(&m);
+        assert_ne!(resumed.latest().snapshot.session_id, original);
+        m.edit(id, config(file.clone())).unwrap();
+        assert!(resumed.is_closed());
+        let edited = reader(&m);
+        m.action(id, "pause").unwrap();
+        m.edit(id, config(file.clone())).unwrap();
+        assert!(edited.is_closed());
+        assert!(m.publication(id).is_err());
+        assert_eq!(m.list()["sources"][0]["state"], "paused");
+        m.action(id, "resume").unwrap();
+        let last = reader(&m);
+        drop(m);
+        assert!(last.is_closed());
+        assert_eq!(fs::read_to_string(file).unwrap(), "ERROR first\n");
+    }
+
+    #[test]
+    fn failed_changes_leave_only_the_original_follower_running() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sources.json");
         let mut m = Manager::open(Some(path.clone())).unwrap();
-        let id = m.add(config(dir.path().join("absent.log"))).unwrap();
+        let original = dir.path().join("original.log");
+        let other = dir.path().join("candidate.log");
+        let id = m.add(config(original.clone())).unwrap();
+        let reader = m.sources[0].running.as_ref().unwrap().snapshot_reader();
+        let session = reader.latest().snapshot.session_id;
+        let before = fs::read(&path).unwrap();
+        assert!(m.edit(id, config(dir.path().into())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        // A directory at the registry path makes atomic replacement fail.
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
+        let candidate = m
+            .prepare(Saved {
+                id,
+                enabled: true,
+                config: config(other.clone()),
+            })
+            .unwrap();
+        let rejected = candidate.running.as_ref().unwrap().snapshot_reader();
+        assert!(!rejected.is_closed());
+        assert!(m.replace(0, candidate).is_err());
+        assert!(rejected.is_closed());
+        assert!(m.add(config(other.clone())).is_err());
+        assert!(m.action(id, "pause").is_err());
         assert!(m.action(id, "remove").is_err());
-        assert_eq!(m.list()["sources"].as_array().unwrap().len(), 1);
+        assert!(!reader.is_closed());
+        assert_eq!(m.sources.len(), 1);
+        assert_eq!(m.sources[0].saved.config.path, original);
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, session);
+
+        fs::remove_dir(&path).unwrap();
+        m.action(id, "pause").unwrap();
+        assert!(reader.is_closed());
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(m.action(id, "resume").is_err());
+        assert!(!m.sources[0].saved.enabled);
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, session);
+        fs::remove_dir(&path).unwrap();
+        assert_eq!(m.add(config(other)).unwrap(), id + 1);
     }
 }

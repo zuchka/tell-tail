@@ -1,9 +1,34 @@
 # Tool-call tracing
 
-Available in Tell-Tail 0.5.0 with the default `web` feature. The collector receives **Codex OTLP HTTP/protobuf tool results**. The
-passive `tell-tail mcp --open` command still requires no client configuration.
+Run `tell-tail .` in a project on macOS and choose **Monitor tool calls and
+timing**. If Watch opens with a saved list, press **s**. Check **Show Codex
+tools here**, press **Enter**, review the changes and press **y**. Restart
+Codex when prompted. Run a tool and confirm that its name and outcome arrive.
 
-A source build opens [Watch](WORKSPACES.md) on the managed collector.
+## What the picker configures
+
+| Choice | Where the evidence comes from | What you can see |
+| --- | --- | --- |
+| **Codex Desktop MCP** or **Claude Desktop MCP** | Existing desktop logs | Server startup, connection and failure events where the client records them. No exporter is needed. |
+| **Monitor tool calls and timing** | Codex's built-in OpenTelemetry exporter sends OTLP HTTP/protobuf results to the local receiver at `/v1/logs`. | Tool names, reported outcomes and available timings across chats. |
+| **Inspect commands and nested calls** | A second signal at `/v1/traces` supplies call relationships. The collector also uses the local chat index and matching session files. | Available command inputs, chat names, nested calls and turn details in the [local inspector](#local-call-inspection). |
+| **Remember activity for 7 days** | Tell-Tail writes selected fields to a private SQLite archive. | [Saved tool and MCP summaries](DESKTOP-ACTIVITY.md#saved-reliability-history) across collector restarts. No additional exporter. |
+
+The two Codex signals share one authenticated loopback receiver. The picker
+starts the per-user login service and handles changes to the managed exporter.
+You need neither a separate OpenTelemetry Collector nor the chat panel to use
+the terminal. A project can hide calls with **Show Codex tools here** while
+other projects continue showing them. To stop delivery for all chats, clear
+**Monitor tool calls and timing**, confirm and restart Codex. Turn off saved
+history separately to stop future writes by any collector using that archive.
+
+**Now** describes saved configuration. To verify receipt, look for a specific
+new result in Watch. A running service can still be waiting for Codex.
+[Project settings](WORKSPACES.md#what-do-the-three-settings-do) · [Troubleshoot delivery](OPERATIONS.md#missing-ai-activity-or-tool-results)
+
+## Inspect in the browser
+
+Tell-Tail 0.7.0 opens [Watch](WORKSPACES.md) on the managed collector.
 Select a call in **Watch** to inspect its reported outcome, duration and
 process exit. Compare [nearby events](WEB-DASHBOARD.md#inspect-a-tool-or-server)
 or expand **Source details → All tool calls** for the live search.
@@ -50,22 +75,29 @@ See the [capture audit](PLUGIN-TRACE-CAPTURE-AUDIT.md) for evidence and limitati
 
 ## Investigate retained tool results
 
-In a source build, open a result and expand **Reliability and export** in
+In 0.7.0, open a result and expand **Reliability and export** in
 [Inspect](WEB-DASHBOARD.md#follow-a-count-and-save-the-evidence). In 0.6.0,
 open **AI Activity → Tools & MCP → Reliability**
 to inspect per-tool or per-server outcomes. Each metric opens the records used
 to compute it, including both parts of a failure rate and the ranked timing
 sample. [Reliability metric definitions](DESKTOP-ACTIVITY.md#investigate-reliability)
 
-Live inspection reads richer details on demand. Separately, `history enable`
-opts into a bounded SQLite archive of normalized evidence. A Codex CLI rollout
+Live inspection reads richer details on demand. **Remember activity for
+7 days** independently enables a bounded archive of normalized evidence. A Codex CLI rollout
 can add a structured exit code and timing for a matching exported call. The
 original commands, chat titles and output excerpts stay outside saved history
 and incident files. [Saved history](DESKTOP-ACTIVITY.md#saved-reliability-history) · [CLI imports](DESKTOP-ACTIVITY.md#workspace-context-and-codex-cli-history)
 
 ## Local call inspection
 
-On macOS, use `tell-tail tracing enable --inspect-calls` for a new installation.
+In the macOS project picker, check **Inspect commands and nested calls**.
+Tool monitoring is selected automatically. Uncheck inspection to keep tool
+results without collecting new command inputs. Confirm the change and restart
+Codex when prompted. Changing inspection on a running collector clears its
+in-memory activity. The terminal shows summaries. For the full inspector,
+open **Source details → All tool calls** on the managed dashboard.
+
+For scripted setup, use `tell-tail tracing enable --inspect-calls` for a new installation.
 For an existing installation, run the **new executable** with
 `tracing upgrade --inspect-calls`. The upgrade restarts the collector, which clears
 in-memory history. A subsequent upgrade preserves the setting. Use
@@ -103,14 +135,16 @@ complete child list when Codex explicitly records completeness.
 
 ## Persistent macOS setup
 
-With the installed CLI, run
+The [project picker](WORKSPACES.md#watch-a-project) handles standard setup.
+For automation or an older CLI with managed tracing, the equivalent basic
+setup and status check are
 
 ```sh
 tell-tail tracing enable
 tell-tail tracing status
 ```
 
-After installation, the self-contained management executable is:
+The installed management executable can also report the dashboard URL.
 
 ```sh
 "$HOME/Library/Application Support/Tell-Tail/tell-tail" tracing status
@@ -142,7 +176,7 @@ For a known temporary receiver migration, stop that receiver and pass
 `--import-token-file /absolute/path/to/existing-private-key` to `tracing enable`,
 using its existing trace port. Never put the token value in shell arguments.
 
-To disable:
+For scripted shutdown, use the installed executable.
 
 ```sh
 "$HOME/Library/Application Support/Tell-Tail/tell-tail" tracing disable
@@ -157,7 +191,9 @@ check that setup is no longer running before removing that lock and retrying.
 
 ## Upgrade, roll back, or uninstall the collector
 
-Run the **new** executable's `tracing upgrade` command after obtaining a newer
+When a selected Codex source needs a newer collector for the project
+monitor, the picker offers to update it during review. To upgrade manually,
+run the **new** executable's `tracing upgrade` command after obtaining a newer
 build. A plugin update alone does not replace the separately installed collector.
 For a source checkout, use `cargo run --locked -- tracing upgrade`. The command
 preserves the credential, ports, exporter and unrelated settings, retains one
@@ -198,7 +234,7 @@ preservation, edited-exporter refusal, uninstall and interrupted cleanup recover
 
 ## Install the desktop plugin
 
-In a source build, the panel shows up to 30 recent calls from the existing
+In 0.7.0, the panel shows up to 30 recent calls from the existing
 feed. Its minute strip counts calls by **first receipt**. The feed has no
 separate result receipt time, so the strip cannot show when a late outcome
 arrived. Blank intervals can also mean older evidence fell outside the limit.

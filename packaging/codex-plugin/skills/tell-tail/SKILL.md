@@ -32,17 +32,18 @@ tracing, run the packaged executable with `tracing enable`. It refuses to
 replace an existing or edited exporter; preserve those settings if it refuses.
 Do not print config.toml, otel.toml, credentials, or private backups.
 
-Run `tracing status` to inspect health. Use its `dashboard` URL to open Activity,
-with Tools & MCP, Problems and Sources alongside it. The login service never
-opens browser windows automatically. Open the URL when the user requests the
-dashboard; do not launch a second collector when the managed service is healthy.
+Run `tracing status` to inspect health. When the user requests the dashboard,
+open its `dashboard` URL. In 0.7.0, Watch shows live activity. Select a result
+to inspect it, use Find activity to search, or choose Sources to check coverage.
+Older collectors can still open the Activity timeline. The login service never
+opens browser windows automatically. Reuse the healthy managed collector.
 A temporary passive session is `ai --open`; `ai --demo --open` reads
 only synthetic data. Neither enables the exporter.
 The receiver must be healthy and `exporter_configured` and `service_loaded` must
 be true. `waiting_for_exporter` after first setup normally requires one Codex
 restart. Let the user restart their app; do not terminate active chats. If this
 same endpoint and credential were already loaded, another restart is unnecessary.
-When setup succeeds, open Activity if requested and report whether it is
+When setup succeeds, open the monitor if requested and report whether it is
 following desktop logs or has already received tool results. Future app
 restarts keep tracing enabled. The service also starts at login and
 recovers after a collector exit.
@@ -91,6 +92,6 @@ exporter. Plugin removal alone does not stop the separately installed login
 service. Disable keeps a private credential and backup under
 `~/Library/Application Support/Tell-Tail` for re-enabling. Uninstall removes those
 owned files; it preserves unrelated config and user-added files. Saved application
-log source names and paths can be removed in Logs → Manage sources before
+log source names and paths can be removed in Sources before
 uninstall or by deleting the retained `log-sources.json` afterward. Never
 restore the whole backup over newer user edits. No lifecycle hook runs silently.

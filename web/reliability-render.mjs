@@ -32,30 +32,44 @@ function table(target, headings) {
   wrap.append(t); target.append(wrap);
   return body;
 }
-function metricLink(row,key,link) {
-  const cell=row.metrics[key];
-  const a=link(cell.value,cell.href);
-  a.setAttribute('aria-label',name(key)+', '+cell.value+' '+cell.unit);
-  a.dataset.metric=key;
+export const rateLabels = {
+  execution:'Execution failed / known', tool_result:'Tool errors / known', timing:'Timed / eligible',
+};
+const missing = {execution:'No host verdicts', tool_result:'No tool verdicts', timing:'No eligible calls'};
+export const hasCount = cell => cell?.value != null && BigInt(cell.value) > 0n;
+
+export function metricLink(row,key,link) {
+  const count = row.metrics[key];
+  const cell = count ?? row.percentiles[key];
+  const text = count ? String(count.value ?? 'Unavailable')
+    : cell.witness ? cell.witness.ms + ' ms' : 'Unavailable';
+  const a = link(text, cell.href);
+  a.dataset.metric = key;
+  a.setAttribute('aria-label', name(key) + ', ' + text + (count?.unit ? ' ' + count.unit : ''));
   return a;
 }
-function percentileLink(row,key,link) {
-  const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
-  const a=link(text,p.href); a.dataset.metric=key;
-  a.setAttribute('aria-label',name(key)+', '+text);
-  return a;
+
+export function ratio(row,key) {
+  const {numerator,denominator} = row.rates[key];
+  const unavailable = !hasCount(row.metrics[denominator]) ? missing[key]
+    : row.metrics[numerator].value == null ? 'Unavailable' : null;
+  return {numerator,denominator,unavailable};
 }
+
+const percent = new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1});
 function rate(td,row,key,link) {
-  const {numerator, denominator}=row.rates[key];
+  const {numerator,denominator,unavailable} = ratio(row,key);
   td.append(metricLink(row,numerator,link),' / ',metricLink(row,denominator,link));
-  const n=row.metrics[numerator].value, d=row.metrics[denominator].value;
-  const note=el('div','context');
-  if (d) {
-    const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(n/d);
-    const a=link(percent,row.metrics[numerator].href);
-    a.setAttribute('aria-label',percent+' · '+name(numerator)+' · '+n+' of '+d);
+  const note = el('div','context');
+  if (unavailable) note.textContent = unavailable;
+  else {
+    // Round the ratio to tenths of a percent before converting to Number.
+    const n = BigInt(row.metrics[numerator].value), d = BigInt(row.metrics[denominator].value);
+    const text = percent.format(Number((n*1000n + d/2n)/d) / 1000);
+    const a = link(text,row.metrics[numerator].href);
+    a.setAttribute('aria-label',text+' · '+name(numerator)+' · '+n+' of '+d);
     note.append(a);
-  } else note.textContent={execution:'No host verdicts',tool_result:'No tool verdicts',timing:'No eligible calls'}[key];
+  }
   td.append(note);
 }
 export function summary(target,data,by,link) {
@@ -67,14 +81,14 @@ export function summary(target,data,by,link) {
   }
   const mcp=by==='mcp'||by==='mcp_execution', execution=by==='execution'||by==='mcp_execution';
   const headings=mcp ? [execution?'Server execution':'Server','Observations','Failures','Ready','Failure groups','Recovered groups']
-    : [execution?'Execution':by==='tool'?'Qualified tool':'Transport server','Calls','Reported failure','Execution failed / known','Tool errors / known','Timed / eligible','p50','p95'];
+    : [execution?'Execution':by==='tool'?'Qualified tool':'Transport server','Calls','Reported failure',...Object.values(rateLabels),'p50','p95'];
   const body=table(target,headings);
   for (const row of data.rows) {
     const tr=body.insertRow(), first=tr.insertCell();
     const d=row.dimensions;
     first.append(el('strong','',groupName(d)),el('p','context',dimensions(d)));
     first.append(link('Investigate',row.investigation_href));
-    if (row.metrics.undated.value) {
+    if (hasCount(row.metrics.undated)) {
       const missing=el('p','context');
       missing.append('Missing source time · ',metricLink(row,'undated',link));first.append(missing);
     }
@@ -86,9 +100,9 @@ export function summary(target,data,by,link) {
       tr.insertCell().append(metricLink(row,key,link));
     }
     if (!mcp) {
-      for (const key of ['execution','tool_result','timing']) rate(tr.insertCell(),row,key,link);
+      for (const key of Object.keys(rateLabels)) rate(tr.insertCell(),row,key,link);
       for (const key of ['p50','p95']) {
-        tr.insertCell().append(percentileLink(row,key,link));
+        tr.insertCell().append(metricLink(row,key,link));
       }
     }
   }
@@ -106,7 +120,7 @@ export function historicalSummary(target, data, by, link, label) {
     for (const key of ['calls','reported_failure','observations','failures','recovered']) {
       const cell = row.metrics[key];
       if (!cell) continue;
-      const tone = !cell.value || key === 'observations' || key === 'calls' ? '' : key === 'recovered' ? 'recovered' : 'failed';
+      const tone = !hasCount(cell) || key === 'observations' || key === 'calls' ? '' : key === 'recovered' ? 'recovered' : 'failed';
       const item = el('div', tone);
       item.append(name(key) + ' ', el('strong','',cell.value));
       totals.append(item);
@@ -123,11 +137,11 @@ export function historicalSummary(target, data, by, link, label) {
       add(name(key)).append(metricLink(row,key,link));
     }
     if (row.metrics.calls) {
-      for (const [key,label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
+      for (const [key,label] of Object.entries(rateLabels)) {
         rate(add(label),row,key,link);
       }
       for (const key of ['p50','p95']) {
-        add(name(key)).append(percentileLink(row,key,link));
+        add(name(key)).append(metricLink(row,key,link));
       }
     }
   }, {remember:true});

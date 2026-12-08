@@ -35,7 +35,7 @@ async function monitorPage(t,server,path='') {
   await page.goto(server.url+path);
   const time=page.getByLabel('Time window',{exact:true});
   const panel=page.locator('#history-panel');
-  return {page,time,panel,historyRequests};
+  return {browser,page,time,panel,historyRequests};
 }
 
 test('the time selector isolates saved and unmatched records and restores a frozen investigation',async t=>{
@@ -44,11 +44,27 @@ test('the time selector isolates saved and unmatched records and restores a froz
   cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
   cli('history','disable');
   const server=await start();
-  const {page,time,panel,historyRequests}=await monitorPage(t,server);
+  const {browser,page,time,panel,historyRequests}=await monitorPage(t,server);
   await page.locator('#inspect').click();
   const receipt=await page.locator('#clock').innerText();
   assert.deepEqual(historyRequests,[]);
   for(const [lane,n] of [['saved',4],['unmatched',1]]){
+    const startIndex=historyRequests.length;
+    const comparison=await browser.newPage();
+    comparison.setDefaultTimeout(6000);
+    await comparison.goto(server.url+'activity/reliability?dataset='+lane+'&range=all&by=tool&clock=source');
+    await comparison.getByRole('link',{name:'Inspect',exact:true}).click();
+    await comparison.getByText('Preview incident export').click();
+    const url=comparison.waitForRequest('**/api/activity/reliability/download?*');
+    const original=comparison.waitForEvent('download');
+    await comparison.getByText('Save selected incident').click();
+    const pin=new URL((await url).url());
+    assert.equal(pin.searchParams.get('dataset'),lane);
+    for(const key of ['epoch','as_of','floor']) assert.ok(pin.searchParams.has(key));
+    const file=await original;
+    const expected=await readFile(await file.path(),'utf8');
+    await comparison.close();
+
     await time.selectOption(lane);
     await panel.getByText(/Capture disabled · 3 days · 12 MiB/).waitFor();
     assert.equal(await page.locator('#layout').isVisible(),false);
@@ -64,6 +80,7 @@ test('the time selector isolates saved and unmatched records and restores a froz
       await panel.getByLabel('Saved interval').selectOption('hour');
       await panel.getByText(/including records with no source time/).waitFor();
       assert.ok(await panel.getByRole('button',{name:'Missing source time, 1'}).isVisible());
+      await panel.getByLabel('Saved interval').selectOption('all');
     }
     await panel.getByText('Preview incident export').click();
     await panel.getByText('Save selected incident').waitFor();
@@ -81,6 +98,9 @@ test('the time selector isolates saved and unmatched records and restores a froz
     await (await downloaded).saveAs(path);
     const content=await readFile(path,'utf8');
     assert.doesNotMatch(content,/PRIVATE/);
+    const downloads=historyRequests.slice(startIndex).filter(u=>u.pathname.endsWith('/download'));
+    assert.deepEqual(downloads.map(u=>u.href),[pin.href]);
+    assert.ok(content===expected,lane+' must export the same bytes as the frozen comparison');
     const bundle=JSON.parse(content);
     assert.equal(bundle.selection.dataset,lane);
     assert.equal(bundle.records.length,n);
@@ -185,6 +205,32 @@ test('a missing source can read history without enabling it, retry storage and e
   await time.selectOption('minute');
   await page.locator('#missing').waitFor();
   assert.equal(await time.evaluate(el=>el===document.activeElement),true);
+});
+
+test('restoring saved history checks retention without reloading the selected group',async t=>{
+  const {cli,start}=await fixture(t);
+  cli('history','enable');
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  const {page,time,panel,historyRequests}=await monitorPage(t,await start());
+  await time.selectOption('saved');
+  await panel.getByText(/Showing committed evidence/).waitFor();
+  await panel.locator('[data-metric=calls]').click();
+  await panel.locator('.members tbody').waitFor();
+  const before=await panel.locator('.members').innerText();
+  const reads=()=>historyRequests.filter(u=>u.pathname.includes('reliability')).map(u=>u.href);
+  const initial=reads();
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const refreshed=page.waitForResponse('**/api/activity/history');
+  await page.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await refreshed;
+  assert.equal(await panel.locator('.members').innerText(),before);
+  assert.deepEqual(reads(),initial);
 });
 
 test('switching time scopes discards late history responses and preserves the live receipt',async t=>{

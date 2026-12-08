@@ -8,3 +8,8 @@ pub(crate) mod log;
 pub(crate) mod fixture;
 
 pub(crate) mod files;
+
+#[cfg(all(test, feature = "web"))]
+mod file_contract;
+
+pub(crate) mod scope;

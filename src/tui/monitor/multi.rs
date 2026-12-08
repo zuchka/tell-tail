@@ -5,6 +5,7 @@ use super::{
 };
 use crate::monitor::activity::quantity;
 use crate::monitor::frame::{Cue, Frame, Measure, Note, Request, Row};
+use crate::tui::navigation::{Action, Controls, Inspect};
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -25,16 +26,15 @@ const VISIBLE: usize = 4;
 #[derive(Default)]
 pub(in crate::tui) struct Viewer {
     pub pin: Option<Frame>,
-    pub focus: Option<String>,
+    focus: Option<String>,
     area: Rect,
     index: usize,
     start: usize,
-    detail: Option<usize>,
+    controls: Controls,
     chosen: Option<(String, u64)>,
-    offset: usize,
     fatal: bool,
-    help: bool,
     pub read_only: bool,
+    pub project: bool,
 }
 
 impl Viewer {
@@ -42,17 +42,22 @@ impl Viewer {
         self.pin.as_ref().unwrap_or(live)
     }
 
+    pub fn focused(&self) -> Option<&str> {
+        self.focus.as_deref()
+    }
+
+    pub fn set_focus(&mut self, focus: Option<String>) {
+        if self.focus != focus {
+            self.chosen = None;
+            self.fatal = false;
+            self.focus = focus;
+        }
+    }
+
     fn select(&mut self, index: usize, live: &Frame) {
         let rows = &self.displayed(live).rows;
         let index = index.min(rows.len().saturating_sub(1));
-        let focus = rows.get(index).map(|r| r.key.clone());
-        if self.focus != focus || rows.len() != 1 {
-            self.chosen = None;
-        }
-        if self.focus != focus {
-            self.fatal = false;
-        }
-        self.focus = focus;
+        self.set_focus(rows.get(index).map(|r| r.key.clone()));
         self.index = index;
         self.start = self
             .start
@@ -77,7 +82,10 @@ impl Viewer {
     }
 
     pub fn editing_allowed(&self) -> bool {
-        self.pin.is_none() && !self.help && self.detail.is_none()
+        !self.read_only
+            && self.pin.is_none()
+            && !self.controls.help
+            && self.controls.inspect.is_none()
     }
 
     fn notes<'a>(&self, r: &'a Row) -> Vec<&'a Note> {
@@ -85,55 +93,39 @@ impl Viewer {
     }
 
     pub fn key(&mut self, key: KeyCode, live: &Frame) {
-        match key {
-            KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Esc if self.help => self.help = false,
-            KeyCode::Esc => self.detail = None,
-            KeyCode::Char(' ') => {
-                self.help = false;
-                self.detail = None;
-                if self.pin.take().is_none() {
-                    self.pin = Some(live.clone());
-                }
+        let selected = if key == KeyCode::Enter {
+            // A list focuses the source and shows its newest evidence. Keep
+            // an older choice for when this source fills the pane again.
+            match self.displayed(live).rows.as_slice() {
+                [] => None,
+                [row] => self.chosen_index(row),
+                _ => Some(0),
+            }
+        } else {
+            None
+        };
+        match self.controls.key(key, self.pin.is_some(), selected) {
+            Action::Handled => (),
+            Action::Pin => self.pin = Some(live.clone()),
+            Action::Resume => {
+                self.pin = None;
                 self.sync(live);
             }
-            _ if self.help => (),
-            _ if self.detail.is_some() => {
+            Action::Detail => {
                 let Some(row) = self.displayed(live).rows.get(self.index) else {
                     return;
                 };
                 let (count, body) = self.detail_lines(row);
-                let last = count.saturating_sub(1);
-                let page = usize::from(self.area.height.saturating_sub(5)).max(1);
-                let max = body.len().saturating_sub(page);
-                self.offset = self.offset.min(max);
-                let i = self.detail.unwrap();
-                match key {
-                    KeyCode::Left | KeyCode::Right => {
-                        self.detail = Some(if key == KeyCode::Left {
-                            (i + 1).min(last)
-                        } else {
-                            i.saturating_sub(1)
-                        });
-                        self.offset = 0;
-                    }
-                    KeyCode::Up => self.offset = self.offset.saturating_sub(1),
-                    KeyCode::Down => self.offset = (self.offset + 1).min(max),
-                    KeyCode::PageUp => self.offset = self.offset.saturating_sub(page),
-                    KeyCode::PageDown => self.offset = (self.offset + page).min(max),
-                    KeyCode::End => self.offset = max,
-                    KeyCode::Home => self.offset = 0,
-                    _ => (),
+                if let Some(detail) = &mut self.controls.inspect {
+                    detail.navigate(key, self.area, count, body.len());
                 }
             }
-            KeyCode::Enter if !self.displayed(live).rows.is_empty() => {
-                let Some(index) = self.chosen_index(&self.displayed(live).rows[self.index]) else {
-                    return;
-                };
-                self.pin.get_or_insert_with(|| live.clone());
-                self.offset = 0;
-                self.detail = Some(index);
-            }
+            Action::Watch => self.watch_key(key, live),
+        }
+    }
+
+    fn watch_key(&mut self, key: KeyCode, live: &Frame) {
+        match key {
             KeyCode::Char('f')
                 if self
                     .displayed(live)
@@ -162,7 +154,10 @@ impl Viewer {
 
     fn diagnostics(&self, row: &Row, lines: &mut Vec<Line<'static>>) {
         let mut add = |s: &str, c| wrap(lines, s, self.area.width.max(48), c);
-        if let Some(note) = self.notes(row).get(self.detail.unwrap_or_default()) {
+        if let Some(note) = self
+            .notes(row)
+            .get(self.controls.inspect.map_or(0, |d| d.index))
+        {
             if let Some(ms) = note.received_ms {
                 add(
                     &format!("Received {} UTC", clock(ms as f64 / 1000.)),
@@ -244,6 +239,11 @@ impl Viewer {
                 } else {
                     "   60s".into()
                 }),
+                if self.project && self.editing_allowed() {
+                    Span::styled("  s Settings", theme::BRAND)
+                } else {
+                    Span::raw("")
+                },
             ]),
             Line::from(vec![
                 label,
@@ -444,7 +444,7 @@ impl Viewer {
                 Line::from(dim(format!("  {} sources", f.rows.len()))),
                 "  Resize to 48 × 14 · q Quit".into(),
             ]);
-        } else if self.help {
+        } else if self.controls.help {
             lines.extend(
                 [
                     "  Keys · ingestion continues while frozen",
@@ -465,7 +465,11 @@ impl Viewer {
                     } else {
                         "  r Rename     d Remove session file"
                     },
-                    "  q Quit   Ctrl-C Interrupt",
+                    if self.project {
+                        "  s Settings in live Watch   q Quit"
+                    } else {
+                        "  q Quit   Ctrl-C Interrupt"
+                    },
                     "  Esc Close help",
                 ]
                 .map(Line::from),
@@ -473,10 +477,10 @@ impl Viewer {
             let footer = lines.pop().unwrap();
             lines.resize(height - 1, Line::default());
             lines.push(footer);
-        } else if let Some(i) = self.detail
+        } else if let Some(detail) = self.controls.inspect
             && let Some(row) = f.rows.get(self.index)
         {
-            self.inspect(row, i, &mut lines);
+            self.inspect(row, detail, &mut lines);
         } else if let [row] = f.rows.as_slice()
             && super::standard_size(area)
             && matches!(row.measure, Measure::Log { .. })
@@ -520,7 +524,9 @@ impl Viewer {
             };
             lines[0] = pair(
                 width,
-                Line::styled(format!("tell-tail   {status}"), theme::WARNING),
+                // Leave the full frozen indicator visible alongside the
+                // reattach instruction, even at 48 columns.
+                Line::styled(format!("tell-tail {status}"), theme::WARNING),
                 Line::from(dim(frozen)),
             );
         }

@@ -2,7 +2,7 @@
 
 ## Investigate a change
 
-Start with the affected source. In the [source build](COMMANDS.md#install-and-try-it),
+Start with the affected source. In the [0.7.0 monitor](COMMANDS.md#install-and-try-it),
 press Enter or select an observation in the browser. Esc or **Back** keeps
 the view frozen. Press Space or choose **Go live** to see new arrivals.
 
@@ -18,7 +18,31 @@ fatal previews, each capped at 512 UTF-8 bytes. Restarting clears them.
 For tool and MCP evidence, [saved history](DESKTOP-ACTIVITY.md#saved-reliability-history)
 is opt-in. To preserve one investigation, [export a frozen incident](DESKTOP-ACTIVITY.md#save-and-reopen-a-frozen-incident).
 
+## Project picker problems
+
+| What you see | What to check |
+| --- | --- |
+| A directory error or no picker | Check `tell-tail --help` for `--choose`. The [project build](COMMANDS.md#install-and-try-it) needs an interactive terminal at least 48 × 14. Use a file for redirection or browser output. |
+| Watch opens immediately | A list was saved for this directory. Press **s** while live. If frozen, press **Space** first. |
+| A missing file or **Partial** scan | Press **s** to rescan. Use **a** in the picker for a relative path, including a file that hasn't been created yet. Check the [scan limits](WORKSPACES.md#what-is-discovered). |
+| My choices disappeared | **w** watches once. Edits made directly in Watch last for that session. Use **s**, edit and press **Enter** to save for this directory. Another worktree has a separate list. |
+| **Waiting** or zero records | Confirm the path and have the application write a complete new line. Project Watch starts at the end of an existing file. |
+| No desktop rows | Automatic client discovery uses supported macOS logs. A client must have written a recognized log. Linux and builds without managed capture support don't offer the three Mac settings. |
+| **?** under **Now** | Tell-Tail couldn't verify the setting. Check whether another exporter owns the configuration or whether the private history store is accessible. Opening the picker leaves those settings alone. |
+| History is on but empty | A desktop collector needs to receive new activity. History stores tool and MCP summaries. Project file contents and earlier calls aren't imported by the switch. |
+
 ## Missing AI Activity or tool results
+
+In `tell-tail .`, check **Monitor tool calls and timing** under the Mac
+settings and **Show Codex tools here** under the project. **On** reports
+configuration. **No results** means Watch has no result to show yet. Restart
+Codex after an exporter change and run a tool. Check for that specific call.
+MCP startup events alone can't verify tool delivery.
+
+If the row says **Offline** or the collector disconnects, project files keep
+running. Once the collector is available, press **s** and **Enter** to
+reconnect. If the picker offers a collector update, review it first. A
+restart clears the collector's recent in-memory activity.
 
 Run `tell-tail doctor` with Tell-Tail 0.6.0 or later to see which signals the
 collector has received. A healthy listener can still be waiting for its first
@@ -151,7 +175,7 @@ replaying an old file measures present scan throughput. See the
 [migration notes](../CHANGELOG.md), [output isolation contract](OUTPUT.md), and
 [validation commands](TESTING-0.2.md).
 
-In source builds, the 48 × 14 monitor shows recent errors in a bottom dock.
+In 0.7.0, the 48 × 14 monitor shows recent errors in a bottom dock.
 Press Enter for unknown and parse-failure counts, skipped bytes and other
 input diagnostics. Below that minimum the summary can clip, but `q` still
 works. At 80 × 24, a single file or pipe expands into a chart and error

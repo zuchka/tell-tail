@@ -53,7 +53,7 @@ fn rule(width: usize) -> Line<'static> {
 
 // Cut only at grapheme boundaries. A retained prefix may already have lost
 // bytes even when it fits in the terminal.
-fn clip(text: &str, width: usize, truncated: bool) -> String {
+pub(super) fn clip(text: &str, width: usize, truncated: bool) -> String {
     let span = Span::raw(text);
     if !truncated && span.width() <= width {
         return text.into();
@@ -479,7 +479,7 @@ fn watch(frame: &mut Frame, s: &Snapshot, frozen: bool, review: &Review) {
 pub(super) fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool, review: &Review) {
     if help {
         inspect::help(frame, s, frozen, review);
-    } else if let Some(detail) = review.inspect {
+    } else if let Some(detail) = review.controls.inspect {
         inspect::draw(frame, s, review, detail);
     } else if standard_size(frame.area()) {
         standard::watch(frame, s, frozen, review);

@@ -2,7 +2,9 @@ mod attach;
 pub use attach::attach;
 mod monitor;
 mod navigation;
+mod project;
 mod session;
+pub use project::project;
 mod theme;
 
 use crate::{
@@ -42,8 +44,9 @@ impl Write for SharedWriter {
         self.0.borrow_mut().flush()
     }
 }
+type Screen = Terminal<CrosstermBackend<SharedWriter>>;
 struct Restore {
-    terminal: Option<Terminal<CrosstermBackend<SharedWriter>>>,
+    terminal: Option<Screen>,
     writer: Rc<RefCell<StdoutWriter>>,
 }
 fn restore_screen() {
@@ -112,24 +115,8 @@ pub fn run_files(
     let mut nav = Navigation::default();
     loop {
         let current = reader.latest();
-        nav.refresh(&current);
-        let multi = session.primary(&current);
-        let area = terminal
-            .draw(|frame| {
-                if let Some(live) = &multi {
-                    session.draw(frame, live);
-                } else {
-                    draw_review(
-                        frame,
-                        nav.displayed(&current),
-                        nav.frozen.is_some(),
-                        nav.help,
-                        &nav.review,
-                    );
-                }
-                session.overlay(frame);
-            })?
-            .area;
+        let view = session.primary(&mut nav, &current);
+        let area = terminal.draw(|frame| session.draw(frame, &view))?.area;
         if current.snapshot.state.is_final() {
             return Ok(current.snapshot);
         }
@@ -138,11 +125,7 @@ pub fn run_files(
             continue;
         }
         if let Some(code) = session.poll(&stop)? {
-            let can_add =
-                multi.is_some() || (monitor::fits(area) && nav.frozen.is_none() && !nav.help);
-            if !session.handle(code, multi.as_ref(), can_add) {
-                nav.key(code, current, area);
-            }
+            session.handle(code, view, area);
         }
     }
 }
@@ -151,21 +134,36 @@ pub(crate) fn run_sources(
     signals: &crate::runtime::Signals,
     paths: &[std::path::PathBuf],
     read_only: bool,
-    mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+    source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
 ) -> io::Result<i32> {
     let mut session = session::Session::new(None, paths)?;
     session.read_only(read_only);
+    watch_sources(signals, session, source, None)
+}
+
+fn watch_sources(
+    signals: &crate::runtime::Signals,
+    mut session: session::Session,
+    mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+    mut editor: Option<&mut project::Editor<'_>>,
+) -> io::Result<i32> {
     let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
     let terminal = restore.terminal.as_mut().expect("active terminal");
     while signals.requested.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        let mut live = source()?;
-        session.prepend_files(&mut live);
-        terminal.draw(|frame| {
-            session.draw(frame, &live);
-            session.overlay(frame);
-        })?;
+        let view = session.sources(source()?);
+        let area = terminal.draw(|frame| session.draw(frame, &view))?.area;
         if let Some(key) = session.poll(&signals.requested)? {
-            session.handle(key, Some(&live), !read_only);
+            if let Some(editor) = &mut editor
+                && key == crossterm::event::KeyCode::Char('s')
+                && monitor::fits(area)
+                && session.can_choose()
+            {
+                if editor.open(signals, terminal)? {
+                    return Ok(0);
+                }
+                continue;
+            }
+            session.handle(key, view, area);
         }
     }
     let sig = signals.requested.load(std::sync::atomic::Ordering::Relaxed);

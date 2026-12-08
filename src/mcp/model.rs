@@ -16,6 +16,13 @@ pub enum Host {
     ClaudeDesktop,
 }
 impl Host {
+    pub(crate) fn client_id(self) -> &'static str {
+        match self {
+            Self::CodexDesktop => "chatgpt_codex_desktop",
+            Self::ClaudeDesktop => "claude_desktop",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::CodexDesktop => "Codex Desktop",

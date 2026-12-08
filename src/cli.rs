@@ -73,11 +73,11 @@ pub fn start_help() -> String {
     format!(
         "Watch local logs and inspect failures.
 
+  tell-tail .                 Logs and agents
   tell-tail app.log           Follow new lines
   my-app 2>&1 | tell-tail     Read a pipe
   tell-tail --demo            Try sample logs
-{browser}
-Use --from start to include existing lines.
+{browser}Use --from start to include existing lines.
 Enter to inspect · Esc to go back
 Space to resume  · q to quit"
     )
@@ -111,7 +111,12 @@ MCP diagnostics
 For a file named ai, desktop, mcp, tracing, history, doctor, or incident, use a path such as ./ai or put -- before the filename."
 )]
 pub struct Args {
-    /// File to follow; omit or use - to read stdin.
+    #[arg(skip)]
+    pub project_file: bool,
+    /// Review a directory's saved sources and discover new files.
+    #[arg(long, requires = "file")]
+    pub choose: bool,
+    /// File to follow, project directory to watch, or - for stdin.
     pub file: Option<PathBuf>,
     /// Add a session-only file to the terminal. Repeat for multiple files.
     #[arg(long, value_name="PATH", conflicts_with_all=["once","demo","apple_unified"])]

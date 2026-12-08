@@ -214,8 +214,11 @@ async function inspection() {
     assert.equal(result.status, 200);
     await p.locator('.event-row').filter({ hasText: 'Exit 101' }).click();
     await p.getByText('Show shell command', { exact: true }).click();
-    await p.getByText('cargo test --lib', { exact: true }).first().waitFor();
-    await shot('command', '#inspector', 713);
+    await p.locator('#inspector details[open]').getByText('cargo test --lib', { exact: true }).waitFor();
+    await p.locator('.turn-panel').getByText(/Exit 101/).filter({visible:true}).waitFor();
+    const bottom = await p.getByRole('button', {name:'Show calls in this chat'}).evaluate(button =>
+      button.getBoundingClientRect().bottom - button.closest('#inspector').getBoundingClientRect().top);
+    await shot('command', '#inspector', Math.ceil(bottom) + 12);
     await p.keyboard.press('Escape');
     await p.locator('.event-row').filter({ hasText: 'functions.exec' }).filter({ hasNotText: 'Exit 101' }).first().click();
     await p.getByText('Why did cargo test exit early?', { exact: true }).waitFor();

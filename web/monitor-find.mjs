@@ -1,11 +1,11 @@
-import { clock, el, outcomes, scopes, sourceNames } from './activity-format.mjs';
+import { clock, el, evidenceReference, outcomes, sourceFields } from './activity-format.mjs';
 import { title } from './activity-feed.mjs';
-import { toolFacts } from './monitor-inspect.mjs';
+import { activityToolFields, exactTime } from './tool-facts.mjs';
+import { frozenReader } from './frozen-read.mjs';
 import { drawStrip } from './time-strip.mjs';
 
 const $ = id => document.getElementById('find-' + id);
 const names = {tools:'Tools', mcp:'MCP', desktop:'Desktop', connections:'Connections'};
-const exact = ms => ms == null ? 'Unknown' : new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC');
 const concise = {opened_observed:'Opened', closed_observed:'Closed', ready_observed:'Ready', start_observed:'Start'};
 const label = row => concise[row.outcome] || outcomes[row.outcome] || 'Observed';
 const tone = row => row.severity === 'error' ? 'bad' : '';
@@ -40,19 +40,13 @@ function matchStrip(marks, pin, end, row) {
 
 function evidence(item) {
   const fields = el('dl', 'inspect-fields');
-  const field = (key, value) => fields.append(el('dt', '', key), el('dd', '', value));
-  const tool = item.facts?.domain === 'tool' && item.reliability_verdict;
-  if (!tool) field('Received', exact(item.watch_ms));
-  field('Source time', exact(item.occurred_ms));
-  field('Source', sourceNames[item.source] || item.source);
-  field('Scope', scopes[item.scope] || 'Unknown');
-  if (item.client === 'synthetic_replay') field('Origin', 'Synthetic replay');
-  else if (item.historical) field('Origin', 'Read at startup');
+  const field = (key, value, tone) => fields.append(el('dt', '', key), el('dd', tone, value));
+  const tool = activityToolFields(item);
+  if (!tool) field('Received', exactTime(item.watch_ms));
+  field('Source time', exactTime(item.occurred_ms));
+  for (const entry of sourceFields(item)) field(...entry);
   if (tool) {
-    toolFacts(fields, {plugin:item.plugin, host:item.facts.status, verdict:item.reliability_verdict,
-      first_ms:item.received_ms, result_ms:item.terminal_received_ms ?? null,
-      start_observed:item.start_observed, duration_ms:item.duration_ms, duration_basis:item.duration_basis,
-      gap:item.gap_observed}, exact);
+    for (const [label, value, tone] of tool) field(label, value, tone);
   } else {
     field('Log level', item.source_level);
     if (item.attempt != null) field('Retry count', item.attempt);
@@ -61,7 +55,7 @@ function evidence(item) {
   origin.append(el('summary', '', 'Provenance'), el('p', '', [item.adapter, item.source_ref].filter(Boolean).join(' · ')));
   if (item.scope_ref) origin.append(el('p', '', 'Local scope · ' + item.scope_ref));
   for (const ref of item.evidence) {
-    origin.append(el('p', '', `${ref.source} · generation ${ref.generation} · byte ${ref.offset}`));
+    origin.append(el('p', '', evidenceReference(ref)));
   }
   $('detail').replaceChildren(el('p', tone(item), `${names[item.category]} · #${item.id} · ${label(item)}`),
     el('h1', '', title(item)), el('p', '', item.note), fields, origin);
@@ -72,7 +66,7 @@ export function mountFind(frame, signal, exit) {
   const pin = new URLSearchParams({epoch:frame.epoch, as_of:frame.activity.as_of});
   const end = Math.floor(frame.at_ms / 1000) * 1000;
   const narrow = matchMedia('(max-width: 760px)');
-  let selected, opened = false, expired = false, active, pending;
+  let selected, opened = false, expired = false;
   const rail = $('rail'), detail = $('detail'), results = $('results');
   const list = $('list'), older = $('older'), newer = $('newer');
   // Six rows fit the rail. Server pages also have a byte limit, so keep
@@ -104,8 +98,7 @@ export function mountFind(frame, signal, exit) {
       return inspect(prior, prior.followed);
     }
     if (!narrow.matches || !opened) return exit();
-    active?.abort();
-    pending = null;
+    reader.cancel();
     opened = false;
     layout();
     selected?.focus({preventScroll:true});
@@ -129,8 +122,7 @@ export function mountFind(frame, signal, exit) {
     if (expired) return;
     expired = true;
     clearTimeout(timer);
-    active?.abort();
-    pending = null;
+    reader.cancel();
     for (const field of filters) field.disabled = true;
     $('hidden').textContent = '';
     list.replaceChildren();
@@ -138,37 +130,12 @@ export function mountFind(frame, signal, exit) {
     $('status').textContent = 'This snapshot expired';
     message('The collector restarted or dropped this revision. Choose Go live to see current activity.');
   }
-  // Only the last request may update this mounted search. A hidden tab
-  // resumes its pending read at the same revision, never at the live head.
-  async function read(path, render) {
-    if (signal.aborted || expired) return;
-    active?.abort();
-    const request = active = new AbortController();
-    pending = () => read(path, render);
-    if (document.hidden) return;
-    try {
-      const response = await fetch('/api/activity/' + path, {cache:'no-store', signal:request.signal});
-      if (request.signal.aborted) return;
-      if (response.status === 410) return expire();
-      if (!response.ok) throw new Error('Activity unavailable');
-      const data = await response.json();
-      if (!request.signal.aborted) render(data);
-    } catch {
-      if (!request.signal.aborted) {
-        $('status').textContent = 'Could not read frozen activity';
-        message('Check the collector connection and retry this snapshot.', 'Retry', () => load(0, true));
-      }
-    } finally {
-      if (active === request && !request.signal.aborted) pending = null;
-    }
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) active?.abort();
-    else pending?.();
-  }, {signal});
+  const reader = frozenReader(signal, expire, () => {
+    $('status').textContent = 'Could not read frozen activity';
+    message('Check the collector connection and retry this snapshot.', 'Retry', () => load(0, true));
+  });
   signal.addEventListener('abort', () => {
     clearTimeout(timer);
-    active?.abort();
     reset();
     for (const field of filters) field.disabled = false;
     list.replaceChildren();
@@ -191,7 +158,7 @@ export function mountFind(frame, signal, exit) {
     layout();
     if (opened && narrow.matches || trail.length) $('back').focus();
     detail.textContent = 'Reading event…';
-    read('item/' + row.id + '?' + detailParams, item => {
+    reader.read('/api/activity/item/' + row.id + '?' + detailParams, item => {
       if (item.id !== row.id || item.revision !== row.revision) return expire();
       evidence(item);
       if (minute() && page.strip?.length === 30) matchStrip(page.strip, frame.activity, end, item);
@@ -292,6 +259,7 @@ export function mountFind(frame, signal, exit) {
     else if (!narrow.matches) select(rows[0], false);
   }
   function move(forward) {
+    reader.cancel();
     trail.length = 0;
     const before = positions.at(-1);
     if (forward) positions.push(next);
@@ -305,8 +273,7 @@ export function mountFind(frame, signal, exit) {
   newer.addEventListener('click', () => move(false), {signal});
   function load(delay = 0, keepPage = false) {
     trail.length = 0;
-    active?.abort();
-    pending = null;
+    reader.cancel();
     clearTimeout(timer);
     openFirst = false;
     selected = null;
@@ -337,7 +304,7 @@ export function mountFind(frame, signal, exit) {
     if (term) params.set('q', term);
     detailParams = params.toString();
     if (cursor) params.set('cursor', cursor);
-    timer = setTimeout(() => read('items?' + params, data => render(data, keepPage)), delay);
+    timer = setTimeout(() => reader.read('/api/activity/items?' + params, data => render(data, keepPage)), delay);
   }
   list.addEventListener('keydown', event => {
     if (!['ArrowDown','ArrowUp'].includes(event.key)) return;

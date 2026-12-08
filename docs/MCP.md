@@ -1,7 +1,14 @@
 # Passive MCP diagnostics
 
-[Install Tell-Tail](COMMANDS.md#install-and-try-it) and run `tell-tail mcp --open`.
-In a source build, select a failed server event in Watch. Inspect shows
+On macOS run [`tell-tail .`](WORKSPACES.md#watch-a-project) to select **Codex
+Desktop MCP** or **Claude Desktop MCP** alongside project logs. The picker
+offers clients with supported logs. It watches events across local chats.
+Individual server rows appear as the client records activity. A server
+can be installed without having produced any visible events.
+
+For the browser diagnostics below, [install Tell-Tail](COMMANDS.md#install-and-try-it)
+and run `tell-tail mcp --open`.
+In 0.7.0, select a failed server event in Watch. Inspect shows
 the reason when known and checks for a later Ready from the same run.
 Open **Source details → MCP diagnostics** for the timeline. If a server
 is missing, use **MCP diagnostics** from Watch on an MCP collector. On an AI
@@ -26,18 +33,21 @@ shutdown. The dashboard prominently labels the demo.
 
 ## Opt-in tool-call tracing
 
-For completed tool calls, see [Tool-call tracing](PLUGIN-TRACING.md). This separate
-mode uses an explicitly configured client exporter and a Tool calls tab. Ordinary
-passive MCP logs do not provide complete per-plugin call coverage. The verified
-initial adapter is result-only Codex OTLP capture, with Railway nested/parallel
-lookups tested on the installed desktop version.
+For completed calls, choose **Monitor tool calls and timing** in the Mac
+picker. **Show Codex tools here** adds those results to this project. A
+server Ready event only tells you about startup. The Codex exporter can
+supply a separate result and duration for a call through that server.
+See [tool-call tracing](PLUGIN-TRACING.md#what-the-picker-configures) for
+the differences between results, richer inspection and saved history.
 
 ## What developers can investigate
 
-The diagnostic reader shows reported failures, their server and execution scope, a live
-timeline, source freshness, and recognition limits. Matching affirmative evidence
-can mark a group recovered; another execution's success cannot clear it. Repeated
-failures increment observation counts, not an invented count of outages.
+The diagnostic reader shows reported failures, their server and execution
+scope, a live timeline, source freshness and recognition limits. For startup
+failures and unexpected closes, recovery requires a **Ready** event from
+the same client, server and run. Look for the first Ready strictly after
+the last failure in the group. A tied timestamp or an undated failure
+leaves the order unproven. Repeated failures increase the observation count.
 
 Use client/server filters to narrow the overview. Timeline search, category, and
 time filters query up to 2,000 retained events, with 100 per page. Pause holds the

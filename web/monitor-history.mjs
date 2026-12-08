@@ -1,4 +1,5 @@
 import {el} from './activity-format.mjs';
+import {frozenReader} from './frozen-read.mjs';
 import {watchHistory} from './history-status.mjs';
 import {readerLink, reviewGroup} from './monitor-reliability.mjs';
 import {coverageText, savedGroups, stamp} from './reliability-render.mjs';
@@ -11,7 +12,7 @@ export function readHistory(dataset, lifetime) {
   for (const option of by.options) option.hidden = dataset === 'unmatched' && option.value.startsWith('mcp');
   const previous = [];
   const end = Date.now() + 1;
-  let pending, snapshot;
+  let snapshot;
 
   function filter() {
     previous.length = 0;
@@ -25,30 +26,25 @@ export function readHistory(dataset, lifetime) {
     load('/api/activity/reliability?'+q);
   }
 
-  async function load(href) {
-    pending?.abort();
-    pending = new AbortController();
-    const signal = AbortSignal.any([lifetime,pending.signal]);
-    function expired() {
-      if (signal.aborted) return;
-      pending.abort();
-      filters.hidden = true;
-      target.replaceChildren();
-      status.textContent = 'This snapshot expired. Refresh to read the remaining history.';
-    }
+  function expired() {
+    reader.cancel();
+    filters.hidden = true;
+    target.replaceChildren();
+    status.textContent = 'This snapshot expired. Refresh to read the remaining history.';
+  }
+  const reader = frozenReader(lifetime, href => {
+    if (new URL(href,location.origin).searchParams.has('epoch')) return expired();
+    status.textContent = 'History is off. Run tell-tail history preview to review fields and limits before enabling capture.';
+  }, () => {
+    reader.cancel();
+    target.replaceChildren();
+    status.textContent = 'History unavailable. Refresh to retry.';
+  });
+
+  function load(href) {
     status.textContent = 'Reading local history…';
     target.replaceChildren();
-    try {
-      const r = await fetch(href,{cache:'no-store',signal});
-      if (signal.aborted) return;
-      if (r.status === 410) {
-        if (new URL(href,location.origin).searchParams.has('epoch')) return expired();
-        status.textContent = 'History is off. Run tell-tail history preview to review fields and limits before enabling capture.';
-        return;
-      }
-      if (!r.ok) throw Error();
-      const data = await r.json();
-      if (signal.aborted) return;
+    reader.read(href, (data,signal) => {
       const pin = new URL(data.href, location.origin).searchParams;
       if (pin.get('dataset') !== dataset || !pin.has('floor')
         || pin.get('epoch') !== data.epoch || pin.get('as_of') !== data.as_of
@@ -80,12 +76,7 @@ export function readHistory(dataset, lifetime) {
         group = new AbortController();
         reviewGroup(focus,data,row,AbortSignal.any([signal,group.signal]),expired);
       });
-    } catch {
-      if (signal.aborted) return;
-      pending.abort();
-      target.replaceChildren();
-      status.textContent = 'History unavailable. Refresh to retry.';
-    }
+    });
   }
   filters.addEventListener('change',filter,{signal:lifetime});
   filter();

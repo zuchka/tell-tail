@@ -30,6 +30,7 @@ pub mod web;
 
 pub mod prometheus;
 
+mod file_policy;
 mod monitor;
 
 pub mod tui;
@@ -57,3 +58,5 @@ mod loopback;
 
 #[cfg(feature = "web")]
 pub mod incident;
+
+pub mod project;

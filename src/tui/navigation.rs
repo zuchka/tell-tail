@@ -13,7 +13,6 @@ use ratatui::layout::Rect;
 #[derive(Default)]
 pub(super) struct Navigation {
     pub frozen: Option<PublishedSnapshot>,
-    pub help: bool,
     pub review: Review,
     clock_origin: Option<f64>,
 }
@@ -27,7 +26,51 @@ pub(super) struct Review {
     pub expired: bool,
     pub live_state: Option<State>,
     pub relative_time: bool,
+    pub controls: Controls,
+}
+
+// The same transitions apply to a file publication and a collector frame.
+// Each owner pins its own displayed data and interprets movement in Watch.
+#[derive(Default)]
+pub(super) struct Controls {
+    pub help: bool,
     pub inspect: Option<Inspect>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Action {
+    Handled,
+    Pin,
+    Resume,
+    Detail,
+    Watch,
+}
+
+impl Controls {
+    pub fn key(&mut self, code: KeyCode, frozen: bool, selected: Option<usize>) -> Action {
+        match code {
+            KeyCode::Char('?') => self.help = !self.help,
+            KeyCode::Esc if self.help => self.help = false,
+            KeyCode::Esc => self.inspect = None,
+            KeyCode::Char(' ') => {
+                self.help = false;
+                self.inspect = None;
+                return if frozen { Action::Resume } else { Action::Pin };
+            }
+            _ if self.help => (),
+            _ if self.inspect.is_some() => return Action::Detail,
+            KeyCode::Enter => {
+                if let Some(index) = selected {
+                    self.inspect = Some(Inspect::new(index));
+                    if !frozen {
+                        return Action::Pin;
+                    }
+                }
+            }
+            _ => return Action::Watch,
+        }
+        Action::Handled
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -59,84 +102,80 @@ impl Navigation {
         }
     }
 
-    pub fn key(&mut self, code: KeyCode, current: PublishedSnapshot, area: Rect) {
-        match code {
-            KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Esc if self.help => self.help = false,
-            KeyCode::Esc => self.review.inspect = None,
-            KeyCode::Char(' ') => {
-                self.help = false;
-                self.review.inspect = None;
-                if self.frozen.take().is_none() {
-                    self.frozen = Some(current);
-                }
-            }
-            _ if self.help => (),
-            _ if self.review.inspect.is_some() => {
+    pub fn key(&mut self, code: KeyCode, current: &PublishedSnapshot, area: Rect) {
+        let selected = monitor::fits(area).then_some(self.review.offset);
+        match self
+            .review
+            .controls
+            .key(code, self.frozen.is_some(), selected)
+        {
+            Action::Handled => (),
+            Action::Pin => self.frozen = Some(current.clone()),
+            Action::Resume => self.frozen = None,
+            Action::Detail => {
                 if monitor::fits(area)
                     && let Some(pin) = &self.frozen
                 {
                     self.review.detail_key(code, &pin.snapshot, area);
                 }
             }
-            KeyCode::Enter if monitor::fits(area) => {
-                self.frozen.get_or_insert(current);
-                self.review.inspect = Some(Inspect {
-                    index: self.review.offset,
-                    scroll: 0,
-                });
-            }
-            KeyCode::Char('f') => {
+            Action::Watch if code == KeyCode::Char('f') => {
                 self.review.fatal_only = !self.review.fatal_only;
                 self.review.follow();
             }
-            KeyCode::Up
-            | KeyCode::Down
-            | KeyCode::PageUp
-            | KeyCode::PageDown
-            | KeyCode::Home
-            | KeyCode::End => {
+            Action::Watch => {
                 if monitor::fits(area) {
-                    let displayed = self.frozen.as_ref().unwrap_or(&current);
+                    let displayed = self.frozen.as_ref().unwrap_or(current);
                     self.review.scroll(code, &displayed.snapshot);
                 }
             }
-            _ => (),
         }
+    }
+}
+
+impl Inspect {
+    pub fn new(index: usize) -> Self {
+        Self { index, scroll: 0 }
+    }
+
+    pub fn navigate(&mut self, key: KeyCode, area: Rect, count: usize, lines: usize) {
+        let page = usize::from(area.height.saturating_sub(5)).max(1);
+        let max = lines.saturating_sub(page);
+        let pos = self.scroll.min(max);
+        self.scroll = match key {
+            KeyCode::Left | KeyCode::Right if count > 0 => {
+                self.index = if key == KeyCode::Left {
+                    (self.index + 1).min(count - 1)
+                } else {
+                    self.index.saturating_sub(1)
+                };
+                0
+            }
+            KeyCode::Up => pos.saturating_sub(1),
+            KeyCode::Down => pos + 1,
+            KeyCode::PageUp => pos.saturating_sub(page),
+            KeyCode::PageDown => pos + page,
+            KeyCode::Home => 0,
+            KeyCode::End => max,
+            _ => pos,
+        }
+        .min(max);
     }
 }
 
 impl Review {
     fn detail_key(&mut self, key: KeyCode, s: &Snapshot, area: Rect) {
-        let Some(mut detail) = self.inspect else {
+        let Some(mut detail) = self.controls.inspect else {
             return;
         };
-        let page = usize::from(area.height) - 5;
-        if matches!(key, KeyCode::Left | KeyCode::Right) && !self.expired {
-            let last = self.entries(s).len().saturating_sub(1);
-            detail.index = if key == KeyCode::Left {
-                (detail.index + 1).min(last)
-            } else {
-                detail.index.saturating_sub(1)
-            };
-            detail.scroll = 0;
+        let count = if self.expired {
+            0
         } else {
-            let max = monitor::detail_lines(s, self, detail.index, area)
-                .len()
-                .saturating_sub(page);
-            let pos = detail.scroll.min(max);
-            detail.scroll = match key {
-                KeyCode::Up => pos.saturating_sub(1),
-                KeyCode::Down => pos + 1,
-                KeyCode::PageUp => pos.saturating_sub(page),
-                KeyCode::PageDown => pos + page,
-                KeyCode::Home => 0,
-                KeyCode::End => max,
-                _ => pos,
-            }
-            .min(max);
-        }
-        self.inspect = Some(detail);
+            self.entries(s).len()
+        };
+        let lines = monitor::detail_lines(s, self, detail.index, area).len();
+        detail.navigate(key, area, count, lines);
+        self.controls.inspect = Some(detail);
     }
 
     pub fn entries<'a>(&self, s: &'a Snapshot) -> Vec<&'a RecentError> {
@@ -174,7 +213,7 @@ impl Review {
             KeyCode::PageUp => self.offset.saturating_sub(5),
             KeyCode::End => usize::MAX,
             KeyCode::Home => 0,
-            _ => self.offset,
+            _ => return,
         }
         .min(entries.len().saturating_sub(1));
         if index == 0 {
@@ -206,11 +245,50 @@ mod tests {
     }
 
     #[test]
+    fn only_live_inspection_requests_a_new_pin_and_help_intercepts_movement() {
+        let mut controls = Controls::default();
+        let space = KeyCode::Char(' ');
+        assert_eq!(controls.key(KeyCode::Enter, false, None), Action::Handled);
+        assert!(controls.inspect.is_none());
+        assert_eq!(controls.key(KeyCode::Enter, false, Some(2)), Action::Pin);
+        assert_eq!(controls.inspect.unwrap().index, 2);
+        controls.key(KeyCode::Char('?'), true, None);
+        assert_eq!(controls.key(KeyCode::Down, true, None), Action::Handled);
+        controls.key(KeyCode::Esc, true, None);
+        assert_eq!(controls.key(KeyCode::Down, true, None), Action::Detail);
+        controls.key(KeyCode::Esc, true, None);
+        assert_eq!(controls.key(KeyCode::Down, true, None), Action::Watch);
+        assert_eq!(controls.key(KeyCode::Enter, true, Some(1)), Action::Handled);
+        assert_eq!(controls.inspect.unwrap().index, 1);
+        controls.key(KeyCode::Char('?'), true, None);
+        assert_eq!(controls.key(space, true, None), Action::Resume);
+        assert!(!controls.help && controls.inspect.is_none());
+        assert_eq!(controls.key(space, false, None), Action::Pin);
+    }
+
+    #[test]
+    fn detail_scroll_clamps_after_resize_and_resets_only_when_stepping_through_evidence() {
+        let mut detail = Inspect::new(0);
+        detail.navigate(KeyCode::PageDown, SMALL, 2, 30);
+        assert_eq!(detail.scroll, 9);
+        detail.navigate(KeyCode::End, SMALL, 2, 30);
+        assert_eq!(detail.scroll, 21);
+        detail.navigate(KeyCode::Up, Rect::new(0, 0, 80, 24), 2, 30);
+        assert_eq!(detail.scroll, 10);
+        detail.navigate(KeyCode::Left, SMALL, 0, 30);
+        assert_eq!((detail.index, detail.scroll), (0, 10));
+        detail.navigate(KeyCode::Left, SMALL, 2, 30);
+        assert_eq!((detail.index, detail.scroll), (1, 0));
+        detail.navigate(KeyCode::Right, SMALL, 2, 30);
+        assert_eq!(detail.index, 0);
+    }
+
+    #[test]
     fn live_selection_survives_insertions_but_never_aliases_an_evicted_record() {
         let mut nav = Navigation::default();
         let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
         let first = publish(&mut engine, 1, b"ERROR first\nERROR second\n");
-        nav.key(KeyCode::Down, first, SMALL);
+        nav.key(KeyCode::Down, &first, SMALL);
         let next = publish(&mut engine, 2, b"ERROR third\n");
         nav.refresh(&next);
         assert!(nav.frozen.is_none());
@@ -221,21 +299,21 @@ mod tests {
         assert!(nav.review.expired);
         nav.refresh(&next);
         assert!(!nav.review.expired);
-        nav.key(KeyCode::Char(' '), next, SMALL);
+        nav.key(KeyCode::Char(' '), &next, SMALL);
         let mut later = publish(&mut engine, 3, &b"ERROR later\n".repeat(21));
         later.snapshot.state = State::Waiting;
         nav.refresh(&later);
         assert_eq!(nav.review.live_state, Some(State::Waiting));
         assert_eq!(nav.displayed(&later).totals.records, 3);
-        nav.key(KeyCode::Char(' '), later.clone(), SMALL);
+        nav.key(KeyCode::Char(' '), &later, SMALL);
         nav.refresh(&later);
         assert!(nav.review.expired);
-        nav.key(KeyCode::Home, later.clone(), SMALL);
+        nav.key(KeyCode::Home, &later, SMALL);
         assert!(!nav.review.expired);
         assert_eq!(nav.review.offset, 0);
-        nav.key(KeyCode::PageDown, later.clone(), SMALL);
+        nav.key(KeyCode::PageDown, &later, SMALL);
         assert_eq!(nav.review.offset, 5);
-        nav.key(KeyCode::Char('f'), later.clone(), SMALL);
+        nav.key(KeyCode::Char('f'), &later, SMALL);
         assert!(nav.review.entries(&later.snapshot).is_empty());
         assert!(nav.frozen.is_none());
     }
@@ -257,18 +335,18 @@ mod tests {
         ] {
             let area = Rect::new(0, 0, w, h);
             let mut nav = Navigation::default();
-            nav.key(KeyCode::Down, current.clone(), area);
+            nav.key(KeyCode::Down, &current, area);
             assert!(nav.frozen.is_none());
             assert_eq!(nav.review.offset, 1);
-            nav.key(KeyCode::Enter, current.clone(), area);
+            nav.key(KeyCode::Enter, &current, area);
             nav.refresh(&later);
-            assert_eq!(nav.review.inspect.unwrap().index, 1);
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
+            assert_eq!(nav.review.controls.inspect.unwrap().index, 1);
+            nav.key(KeyCode::Esc, &later, SMALL);
             assert_eq!(
                 nav.displayed(&later).recent_errors[nav.review.offset].record,
                 1
             );
-            nav.key(KeyCode::Char(' '), later.clone(), area);
+            nav.key(KeyCode::Char(' '), &later, area);
             nav.refresh(&later);
             assert!(nav.frozen.is_none());
             assert_eq!(nav.review.offset, 2);
@@ -282,28 +360,28 @@ mod tests {
         let later = publish(&mut engine, 2, b"ERROR fourth\n");
         for manual_freeze in [false, true] {
             let mut nav = Navigation::default();
-            nav.key(KeyCode::Down, first.clone(), SMALL);
+            nav.key(KeyCode::Down, &first, SMALL);
             if manual_freeze {
-                nav.key(KeyCode::Char(' '), first.clone(), SMALL);
+                nav.key(KeyCode::Char(' '), &first, SMALL);
             }
             let at_enter = if manual_freeze { &later } else { &first };
-            nav.key(KeyCode::Enter, at_enter.clone(), SMALL);
+            nav.key(KeyCode::Enter, at_enter, SMALL);
             nav.refresh(&later);
             assert_eq!(nav.frozen.as_ref().unwrap().generation, 1);
-            assert_eq!(nav.review.inspect.unwrap().index, 1);
-            nav.key(KeyCode::Left, later.clone(), SMALL);
-            assert_eq!(nav.review.inspect.unwrap().index, 2);
-            nav.key(KeyCode::End, later.clone(), SMALL);
-            assert!(nav.review.inspect.unwrap().scroll > 0);
-            nav.key(KeyCode::Char('?'), later.clone(), SMALL);
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
-            assert!(!nav.help);
-            assert!(nav.review.inspect.is_some());
-            nav.key(KeyCode::Esc, later.clone(), SMALL);
-            assert!(nav.review.inspect.is_none());
+            assert_eq!(nav.review.controls.inspect.unwrap().index, 1);
+            nav.key(KeyCode::Left, &later, SMALL);
+            assert_eq!(nav.review.controls.inspect.unwrap().index, 2);
+            nav.key(KeyCode::End, &later, SMALL);
+            assert!(nav.review.controls.inspect.unwrap().scroll > 0);
+            nav.key(KeyCode::Char('?'), &later, SMALL);
+            nav.key(KeyCode::Esc, &later, SMALL);
+            assert!(!nav.review.controls.help);
+            assert!(nav.review.controls.inspect.is_some());
+            nav.key(KeyCode::Esc, &later, SMALL);
+            assert!(nav.review.controls.inspect.is_none());
             assert_eq!(nav.review.offset, 1);
             assert_eq!(nav.displayed(&later).totals.records, 3);
-            nav.key(KeyCode::Char(' '), later.clone(), SMALL);
+            nav.key(KeyCode::Char(' '), &later, SMALL);
             nav.refresh(&later);
             assert_eq!(nav.review.offset, 2);
             assert_eq!(nav.displayed(&later).totals.records, 4);

@@ -7,13 +7,17 @@ hide: [toc]
 
 <a id="install"></a>
 
-[Build the preview](install.md) and try one file in a terminal beside your code.
+[Install a build with the picker](install.md#project-build), then open a terminal in your project directory.
 
 ```sh
-tell-tail app.log
+tell-tail .
 ```
 
-Replace `app.log` with your file. Watch waits for new lines. Add `--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
+Use **↑/↓** and **Space** to choose logs. On macOS, you can also select desktop activity, review Codex capture and choose whether to save history. Press **Enter** to save and watch. If a change applies across chats, review it and press **y** to confirm.
+
+The next `tell-tail .` opens the saved project. Press **s** in live Watch to change the list or rescan. [Try two logs and Codex together](sources.md).
+
+For one file, run `tell-tail app.log`. Watch waits for new lines. Add `--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
 
 ![Watch in 48 columns and 14 rows with three error marks and three HTTP 504 previews](screens/terminal.png "Synthetic API traffic. The last second had 182 records. The three marks on the right lead to recent timeouts.")
 
@@ -25,7 +29,7 @@ Pipe a process with `my-app 2>&1 | tell-tail` or open the same file in a browser
 
 [**01** Read the monitor](logs.md){ #your-first-log-stream }
 
-[**02** Add a source](sources.md)
+[**02** Watch a project](sources.md)
 
 [**03** Investigate a failure](metrics.md#find-an-example)
 

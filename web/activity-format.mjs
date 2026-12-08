@@ -3,6 +3,13 @@ export const outcomes = {observed:'Observed',opened_observed:'Opened observed',c
 export const scopes = {app_wide:'App-wide',unknown:'Scope unknown',server_execution:'Server execution',unlinked_execution:'Execution',named_chat:'Codex chat'};
 export const sourceNames = {desktop_logs:'Desktop log',mcp_logs:'MCP diagnostics',tool_telemetry:'Tool telemetry'};
 export const clientNames = {chatgpt_codex_desktop:'ChatGPT / Codex desktop',codex_exporter:'Codex exporter',claude_desktop:'Claude Desktop'};
+export function sourceFields(item) {
+  const origin = item.client === 'synthetic_replay' ? 'Synthetic replay'
+    : item.historical ? 'Read at startup' : 'Received after collector startup';
+  return [['Source',sourceNames[item.source] || item.source], ['Scope',scopes[item.scope] || 'Unknown'],
+    ['Origin',origin]];
+}
+export const evidenceReference = ref => `${ref.source} · generation ${ref.generation} · byte ${ref.offset}`;
 export function clock(ms) {return Number.isFinite(ms)?new Date(ms).toLocaleTimeString([], {hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Unknown';}
 export function dateTime(ms) {return Number.isFinite(ms)?new Date(ms).toLocaleString([], {hour12:false}):'Not reported';}
 export function duration(ms) {if(!Number.isFinite(ms))return '—';if(ms<1000)return `${ms.toLocaleString()} ms`;if(ms<60000)return `${(ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})} s`;return `${(ms/60000).toLocaleString(undefined,{maximumFractionDigits:1})} min`;}
