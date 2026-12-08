@@ -153,7 +153,17 @@ which call set the 95th percentile for duration.
 
 ## Everyday workflows
 
-Replace the example filenames and commands with your own:
+Tell-Tail recognizes common text, JSON, logfmt and syslog records. For
+scripts, use plain text, NDJSON or Prometheus metrics. The local web server
+also exposes [JSON snapshots and a live event stream](docs/WEB-SERVER.md#routes-and-events).
+
+Alerts are off by default. Configure a webhook to hear when the error
+percentage reaches your threshold and when it drops back below it.
+Notifications include the source name and aggregate counts. Raw log lines
+stay local.
+
+<details>
+<summary>Follow a worker, scan a capture or choose a log format</summary>
 
 ```sh
 # Watch a service while deploying or debugging it
@@ -169,10 +179,9 @@ tell-tail worker.ndjson --level-field severity
 tell-tail capture.ndjson --once
 ```
 
-If a piped program buffers its output, configure that program to flush promptly;
-Tell-Tail can only measure records once they arrive. A fast scan of an old file
-shows processing throughput, not its original event rate. No recent logs alone
-cannot establish whether the application is healthy or stalled.
+Tell-Tail measures records as they arrive. If your program buffers output,
+configure it to flush promptly. When you scan an old file, the rate shows
+how fast Tell-Tail reads it.
 
 ## Log formats with minimal setup
 
@@ -197,6 +206,11 @@ selectors override automatic field selection; conflicting automatic candidates
 remain unknown. Browser hints and terminal `?` help explain recognized rule counts
 and corrective flags. See the [format reference](docs/LOG-FORMATS.md) for exact
 mappings, examples, compatibility changes, container limits, and troubleshooting.
+
+</details>
+
+<details>
+<summary>Write text, NDJSON or Prometheus metrics and use the local web dashboard</summary>
 
 ## Inputs and output
 
@@ -296,6 +310,11 @@ Web support is included by default. Build with `--no-default-features` for the
 CLI-only binary. See the [dashboard guide](docs/WEB-DASHBOARD.md),
 [server behavior and limits](docs/WEB-SERVER.md), and the
 [web JSON contract](docs/WEB-FRAMES.md); CLI JSON schema 2 is unchanged.
+
+</details>
+
+<details>
+<summary>Set up Slack, Discord or JSON alerts and see how errors are counted</summary>
 
 ## Webhook alerts
 
@@ -503,7 +522,6 @@ contents. Missing files and incomplete lines have separate waiting guidance.
 - Auto mode selects JSON, logfmt, syslog priority headers, or leading-level text
   per record. Malformed structured input never falls back to message guessing.
   Multiline event reconstruction and arbitrary custom layouts remain unsupported.
-  Published 0.2.0 has the earlier, narrower parser; see the format reference above.
 - Warning ratio is warn / all records. Error ratio is (error + fatal) / all records.
   Unknown records remain in both denominators. These are log ratios, not request
   failure rates.
@@ -514,7 +532,13 @@ once warmed up, with less than 100 ms of extra coverage at the left edge.
 `observed_seconds` reports that actual duration, including startup;
 `window.resolution_seconds` is 0.1. Counts are exact for the included buckets.
 Idle windows expire while session totals remain. The chart shows completed seconds.
-See [the 0.2 migration notes](CHANGELOG.md) for the change from schema 1.
+See the [log format reference](docs/LOG-FORMATS.md) for supported fields
+and the [monitoring guide](docs/MONITORING.md) for examples of each calculation.
+
+</details>
+
+<details>
+<summary>Check memory limits, file rotation, backpressure and exit codes</summary>
 
 ## Operational behavior
 
@@ -529,7 +553,7 @@ Incomplete records are discarded at generation boundaries, with counters. Starti
 at EOF inside an existing line skips its later suffix. SIGINT/SIGTERM report
 pending bytes without treating the unfinished record as complete.
 
-There are no durable checkpoints: restarts reset statistics. Late writes to an old
+Restarting the log monitor resets its counters and file position. Late writes to an old
 rotated file after handoff and truncate/regrow cycles between polls can be missed.
 Named file inputs must be regular files. Stdin accepts regular files, pipes,
 stream sockets, and `/dev/null`; other devices and datagram sockets are rejected. Backlog is reported
@@ -549,7 +573,22 @@ from being displayed.
 A service manager can supervise long-running headless processes. See the
 [Linux service example and troubleshooting guide](docs/OPERATIONS.md).
 
+</details>
+
+[All guides](docs/README.md) · [Troubleshooting](docs/OPERATIONS.md) · [Changelog](CHANGELOG.md)
+
 ## Development
+
+Build from a checkout with Rust 1.89 or later. The default build includes
+the browser dashboard.
+
+```sh
+cargo build --locked
+cargo run --locked -- --demo --window 5
+```
+
+<details>
+<summary>Run tests, terminal checks and benchmarks</summary>
 
 ```sh
 cargo fmt --check
@@ -565,20 +604,11 @@ python3 scripts/soak.py --seconds 60
 python3 scripts/soak.py --seconds 60 --tui
 ```
 
-CI runs on macOS and Linux. Parsing, framing, and statistics are portable; Unix
-file identity, readiness, signals, and terminal I/O are isolated for future
-Windows support. See [the implementation plan](docs/PLAN.md) for scope and
-subsequent increments, and [validation results](docs/VALIDATION.md) for measured
-performance and test coverage.
+</details>
 
-The [0.2 implementation plan](docs/PLAN-0.2.md) records that release's reliability
-scope, focused increments, and validation criteria. For current dashboard work,
-use the [feature validation guide](docs/TESTING-DASHBOARDS.md).
-
-The [0.2 implementation validation](docs/VALIDATION-0.2.md) records checks and
-open items at that milestone; the [release validation](docs/VALIDATION-0.2-RELEASE.md)
-records the later release decision. See [validation commands](docs/TESTING-0.2.md)
-for the expanded test, fuzz, soak, benchmark, and package workflows.
+CI runs on macOS and Linux. See the [developer reference](docs/DEVELOPMENT.md)
+for API contracts and validation results, the [dashboard testing guide](docs/TESTING-DASHBOARDS.md)
+for interactive checks and the [release guide](docs/RELEASING.md) for packaging.
 
 ## License
 
