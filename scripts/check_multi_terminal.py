@@ -169,7 +169,7 @@ def files(root):
         t.proc.stdin.flush()
         t.expect("ERROR first")
         t.resize(80, 24)
-        t.expect("ERROR first", "Last receipt", "↑↓ Focus")
+        t.expect("first", "ERROR", "Last receipt", "↑↓ Focus")
         t.expect("FROZEN", "Recent evidence", "ERROR #1", key=b"\r")
         assert all(c.fg == c.bg == "default" for row in t.screen.buffer.values() for c in row.values())
         t.quit(eof=True)

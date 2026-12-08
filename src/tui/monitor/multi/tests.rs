@@ -408,3 +408,19 @@ fn long_execution_labels_leave_room_for_the_action_and_remain_available_in_inspe
     f.rows[3].notes[1].details[2] = "Run mcp-ffff12345678".into();
     assert!(!sized(&mut v, &f, 80, 24)[17].contains("…345678"));
 }
+
+#[test]
+fn text_observation_spends_its_cells_on_the_message_and_keeps_the_original_in_inspect() {
+    let mut f = four();
+    f.rows[0].notes[0].title = "ERROR checkout timeout".into();
+    let mut v = Viewer::default();
+    let rows = sized(&mut v, &f, 80, 24);
+    assert!(rows[17].contains("checkout timeout") && rows[17].matches("ERROR").count() == 1);
+    v.key(KeyCode::Enter, &f);
+    v.key(KeyCode::End, &f);
+    assert!(
+        sized(&mut v, &f, 80, 24)
+            .join("")
+            .contains("ERROR checkout timeout")
+    );
+}

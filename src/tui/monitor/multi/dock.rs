@@ -109,13 +109,19 @@ impl Viewer {
                         theme::TEXT
                     },
                 };
-                if matches!(row.measure, Measure::Log { .. })
-                    && let Some(http) = request(n)
-                {
-                    item.what = http.route();
-                    item.result = http.status();
-                    item.context = http.id().into();
-                    item.detail = http.context();
+                if matches!(row.measure, Measure::Log { .. }) {
+                    if let Some(http) = request(n) {
+                        item.what = http.route();
+                        item.result = http.status();
+                        item.context = http.id().into();
+                        item.detail = http.context();
+                    } else if let Some(message) = n
+                        .title
+                        .strip_prefix(&item.result)
+                        .and_then(|s| s.strip_prefix(' '))
+                    {
+                        item.what = message.into();
+                    }
                 }
                 item
             })
