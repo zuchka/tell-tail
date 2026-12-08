@@ -86,14 +86,14 @@ function evidence(row) {
   const ended = ['Complete', 'Stopped', 'Failed'].includes(row.status);
   const requests = log ? notes.map(request) : [];
   const http = requests.length > 0 && requests.every(Boolean);
-  const heading = row.measure.Calls ? 'Tool results' : row.measure.Server ? 'Startup evidence'
+  const heading = row.key === 'desktop' ? 'Desktop log coverage' : row.measure.Calls ? 'Tool results' : row.measure.Server ? 'Startup evidence'
     : !log ? 'No retained evidence' : log.all_timeouts ? (log.errors === '3' ? 'Three upstream timeouts' : plural(log.errors, 'upstream timeout'))
     : notes.length ? 'Recent errors' : log.errors !== '0' ? 'Error evidence unavailable'
     : log.seconds ? 'No errors in covered intervals' : ended ? 'No retained error previews'
     : row.status === 'Waiting' ? 'Waiting for the file' : 'Waiting for a completed second';
   text($('heading'), heading);
   $('columns').hidden = !http || shown.rows.length > 1;
-  $('kind').hidden = !log || shown.rows.length > 1;
+  $('kind').hidden = row.key === 'desktop' || !log || shown.rows.length > 1;
   const list = $('notes');
   while (list.childElementCount > notes.length) list.lastChild.remove();
   notes.forEach((n, i) => {
@@ -118,7 +118,9 @@ function evidence(row) {
     const session = row.context.find(line => line.startsWith('Session · '));
     if (session) coverage.push(session);
   }
-  if (log && BigInt(log.errors) > inside) coverage.push(`${inside} of ${integer(log.errors)} error previews retained in this window`);
+  if (row.key === 'desktop') {
+    coverage.push('Aggregate counts only. Log bodies are never retained. Waiting for tool or MCP observations.');
+  } else if (log && BigInt(log.errors) > inside) coverage.push(`${inside} of ${integer(log.errors)} error previews retained in this window`);
   if (log && inside < row.notes.length) coverage.push('Includes receipts outside the completed intervals');
   if (row.partial) coverage.push('Partial coverage');
   text($('coverage'), coverage.join(' · '));

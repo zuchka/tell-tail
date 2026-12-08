@@ -104,6 +104,7 @@ async fn serve(
     };
     let monitor = Arc::new(std::sync::Mutex::new(super::monitor::Monitor::new(
         crate::monitor::collector::Collector::new(running, demo),
+        logs.clone(),
         sources.clone(),
     )));
     let source_app = super::log_sources::App {

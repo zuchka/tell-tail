@@ -22,7 +22,7 @@ use std::{
 };
 
 enum Input {
-    Activity(Box<Collector>),
+    Activity(Box<Collector>, crate::mcp::log_metrics::Shared),
     Standalone(SnapshotReader, bool),
 }
 
@@ -34,9 +34,13 @@ pub(super) struct Monitor {
 }
 
 impl Monitor {
-    pub fn new(collector: Collector, files: Arc<Mutex<Manager>>) -> Self {
+    pub fn new(
+        collector: Collector,
+        logs: crate::mcp::log_metrics::Shared,
+        files: Arc<Mutex<Manager>>,
+    ) -> Self {
         Self {
-            input: Input::Activity(Box::new(collector)),
+            input: Input::Activity(Box::new(collector), logs),
             browser: browser::Cache::default(),
             files,
             latest: None,
@@ -60,7 +64,7 @@ impl Monitor {
             .monitor_inputs();
         let at = crate::mcp::time::now_ms();
         let (mut frame, activity) = match &mut self.input {
-            Input::Activity(collector) => {
+            Input::Activity(collector, _) => {
                 let mut frame = collector.frame(at)?;
                 let rows = std::mem::take(&mut frame.rows);
                 (frame, rows)
@@ -102,7 +106,33 @@ impl Monitor {
         if let Some(bytes) = self.browser.recent() {
             return Ok(bytes);
         }
-        let frame = self.project()?;
+        let mut frame = self.project()?;
+        // A passive collector may be following files before any tool or MCP
+        // observation arrives. Reuse its body-free aggregate, never a second
+        // reader. It is a fallback, not another count of the same events.
+        if frame.rows.is_empty()
+            && let Input::Activity(_, logs) = &self.input
+        {
+            let snapshot = logs
+                .lock()
+                .map_err(|_| io::Error::other("Log metrics unavailable"))?
+                .snapshot();
+            if !snapshot.state.is_final() {
+                let publication = crate::snapshots::PublishedSnapshot {
+                    generation: (snapshot.elapsed_seconds * 1000.) as u64,
+                    snapshot,
+                };
+                let mut row = Row::log(
+                    "desktop".into(),
+                    "Desktop logs".into(),
+                    &publication,
+                    frame.at_ms,
+                );
+                row.context
+                    .push("Aggregate counts only · no log bodies retained".into());
+                frame.push(row);
+            }
+        }
         self.browser.publish(&frame)
     }
 
