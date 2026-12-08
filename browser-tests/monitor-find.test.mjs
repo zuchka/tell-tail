@@ -109,6 +109,23 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
   assert.equal(await page.locator('#state').innerText(), 'Frozen');
 });
 
+test('widening after a narrow page change previews a result from the visible page', async t => {
+  const {page} = await launch(t, 360, true);
+  await page.locator('#summary').getByText(/4 results/).waitFor();
+  await page.locator('#find-open').click();
+  await page.locator('.find-hit').filter({hasText:'demo-deploy'}).click();
+  await page.locator('#find-detail h1').getByText(/demo-deploy/).waitFor();
+  await page.locator('#find-back').click();
+  await page.locator('#find-older').click();
+  const first = page.locator('.find-hit').first();
+  const id = await first.getAttribute('data-id');
+  await page.setViewportSize({width:1024, height:740});
+  await page.locator('#find-detail').waitFor();
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
+  await page.locator('#find-detail dl').waitFor();
+  assert.ok((await page.locator('#find-detail > p').first().textContent()).includes('#' + id + ' ·'));
+});
+
 test('an older result needs explicit expansion and stays outside the frozen minute', async t => {
   const {page, server, requests} = await launch(t, 360, true);
   // Advance the screen clock without waiting five minutes or changing the store.

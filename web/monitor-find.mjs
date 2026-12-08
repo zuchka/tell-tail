@@ -177,7 +177,7 @@ export function mountFind(frame, signal, exit) {
     $('message').replaceChildren();
     $('back').textContent = '‹ Back';
   });
-  function select(button, row, open) {
+  function select(row, open) {
     trail.length = 0;
     listTop = list.scrollTop;
     windowTop = scrollY;
@@ -262,6 +262,9 @@ export function mountFind(frame, signal, exit) {
     results.hidden = false;
     $('message').hidden = true;
     list.replaceChildren();
+    // A narrow page change can reuse the same API response. Drop the old
+    // preview so widening the panel selects a record from the new page.
+    detail.replaceChildren();
     const {cursor, offset, start} = positions.at(-1);
     const rows = page.items.slice(offset, offset + 6);
     const after = offset + rows.length;
@@ -279,14 +282,14 @@ export function mountFind(frame, signal, exit) {
         ? date.toLocaleDateString() + ' · ' : '';
       button.append(el('time', '', day + clock(row.watch_ms)), el('span', 'outcome ' + tone(row),
         names[row.category] + ' · ' + label(row)), el('strong', '', title(row)));
-      button.onclick = () => select(button, row, true);
+      button.onclick = () => select(row, true);
       list.append(button);
     }
     list.scrollTop = 0;
     layout();
     if (focus) list.firstElementChild.focus();
     if (openFirst) list.firstElementChild.click();
-    else if (!narrow.matches) select(list.firstElementChild, rows[0], false);
+    else if (!narrow.matches) select(rows[0], false);
   }
   function move(forward) {
     trail.length = 0;
