@@ -115,27 +115,6 @@ struct Source {
     running: Option<Running>,
     error: Option<String>,
 }
-impl Source {
-    fn start(saved: Saved) -> Self {
-        let mut source = Self {
-            saved,
-            running: None,
-            error: None,
-        };
-        if source.saved.enabled {
-            match source
-                .saved
-                .config
-                .args()
-                .and_then(|a| Running::start_follower(&a))
-            {
-                Ok(r) => source.running = Some(r),
-                Err(e) => source.error = Some(e.to_string()),
-            }
-        }
-        source
-    }
-}
 pub(crate) struct MonitorInput {
     pub id: u64,
     pub label: String,
@@ -218,19 +197,38 @@ impl Manager {
             return Err(invalid("Unsupported or oversized source registry"));
         }
         let mut ids = std::collections::BTreeSet::new();
-        for source in &registry.sources {
-            if source.id == 0 || source.id >= registry.next_id || !ids.insert(source.id) {
+        // Validate the entire registry before starting any readers.
+        let mut checked = Vec::with_capacity(registry.sources.len());
+        for saved in registry.sources {
+            if saved.id == 0 || saved.id >= registry.next_id || !ids.insert(saved.id) {
                 return Err(invalid("Invalid source identifiers"));
             }
-            source.config.args()?;
+            checked.push((saved.config.args()?, saved));
         }
-        Ok(Self {
+        let mut manager = Self {
             primary: None,
             path,
             next_id: registry.next_id,
-            sources: registry.sources.into_iter().map(Source::start).collect(),
+            sources: Vec::with_capacity(checked.len()),
             _lock: lock,
-        })
+        };
+        for (args, saved) in checked {
+            // Paths can change while the collector is stopped. Keep a
+            // conflicting registration visible so it can be repaired in place.
+            let mut source = Source {
+                saved,
+                running: None,
+                error: None,
+            };
+            if source.saved.enabled {
+                match manager.start_file(&source.saved, &args) {
+                    Ok(running) => source.running = Some(running),
+                    Err(e) => source.error = Some(e.to_string()),
+                }
+            }
+            manager.sources.push(source);
+        }
+        Ok(manager)
     }
     fn persist(&self, sources: Vec<Saved>, next_id: u64) -> io::Result<()> {
         if let Some(path) = &self.path {
@@ -252,15 +250,8 @@ impl Manager {
     fn saved(&self) -> Vec<Saved> {
         self.sources.iter().map(|s| s.saved.clone()).collect()
     }
-    fn prepare(&self, saved: Saved) -> io::Result<Source> {
+    fn check_identity(&self, saved: &Saved) -> io::Result<()> {
         let config = &saved.config;
-        config.args()?;
-        // Permit an absent regular file: the original follower waits for creation.
-        match crate::platform::open_regular(&config.path) {
-            Ok(_) => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        };
         let matches = |path: &PathBuf| duplicate(path, &config.path);
         if self.path.as_ref().is_some_and(matches) {
             return Err(invalid("The source registry cannot monitor itself"));
@@ -277,11 +268,32 @@ impl Manager {
         {
             return Err(invalid("This file is already an application log source"));
         }
-        let source = Source::start(saved);
-        if let Some(error) = source.error {
-            return Err(io::Error::other(error));
-        }
-        Ok(source)
+        Ok(())
+    }
+    fn start_file(&self, saved: &Saved, args: &Args) -> io::Result<Running> {
+        self.check_identity(saved)?;
+        Running::start_follower(args)
+    }
+    fn prepare(&self, saved: Saved) -> io::Result<Source> {
+        let args = saved.config.args()?;
+        let running = if saved.enabled {
+            Some(self.start_file(&saved, &args)?)
+        } else {
+            // A paused edit needs the same regular-file check as a running
+            // follower. Allow a missing file that can appear later.
+            self.check_identity(&saved)?;
+            match crate::platform::open_regular(&saved.config.path) {
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+            None
+        };
+        Ok(Source {
+            saved,
+            running,
+            error: None,
+        })
     }
     pub fn add(&mut self, config: Config) -> io::Result<u64> {
         if self.sources.len() >= MAX_SOURCES {
@@ -431,6 +443,33 @@ mod tests {
         m.action(id, "remove").unwrap();
         assert!(m.monitor_inputs().is_empty());
     }
+    #[test]
+    fn restart_preserves_settings_but_does_not_follow_new_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sources.json");
+        let first = dir.path().join("first.log");
+        let second = dir.path().join("second.log");
+        let third = dir.path().join("third.log");
+        fs::write(&first, "ERROR once\n").unwrap();
+        let mut m = Manager::open(Some(path.clone())).unwrap();
+        let id = m.add(config(first.clone())).unwrap();
+        let peer = m.add(config(second.clone())).unwrap();
+        let registry_alias = m.add(config(third.clone())).unwrap();
+        drop(m);
+        let saved = fs::read(&path).unwrap();
+        fs::hard_link(&first, &second).unwrap();
+        std::os::unix::fs::symlink(&path, &third).unwrap();
+        let mut m = Manager::open(Some(path.clone())).unwrap();
+        assert!(m.publication(id).is_ok());
+        assert!(m.publication(peer).is_err());
+        assert!(m.publication(registry_alias).is_err());
+        assert_eq!(m.list()["sources"][1]["state"], "failed");
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        fs::remove_file(&second).unwrap();
+        m.action(peer, "resume").unwrap();
+        assert!(m.publication(peer).is_ok());
+    }
+
     #[test]
     fn registry_reopens_while_an_unrelated_child_still_has_the_descriptor() {
         let dir = tempfile::tempdir().unwrap();
