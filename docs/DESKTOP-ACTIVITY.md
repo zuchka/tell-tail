@@ -66,7 +66,7 @@ require it. Demo and trace replay read no client logs and cannot enable an intak
 
 ## Find and inspect activity
 
-For a search that spans the collector, open **More → Activity timeline**.
+For a search that spans the collector, open **Activity timeline**.
 This reader includes desktop and connection events beyond Watch’s previews.
 
 - **Activity** starts with compact rows and a four-lane time navigator. Recorded
@@ -118,7 +118,7 @@ In Watch, open a tool result or server observation. Choose
 to follow counts in the frozen minute. Use **Full investigation at this
 snapshot** to open the same group in a separate tab.
 
-For collector-wide comparisons, choose **More → Activity timeline →
+For collector-wide comparisons, choose **Activity timeline →
 Tools & MCP → Reliability**. In this full reader, choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
 server** shows observations from the server logs. The default window is the last
@@ -223,7 +223,8 @@ byte offsets can be visible to the recipient.
 
 Use saved history to reopen a reliability count, rate, percentile sample or MCP
 recovery witness after restarting the desktop collector. Capture is off by default.
-Preview the fields, enable capture, then select **Saved history** in Reliability.
+Preview the fields, enable capture, then choose
+[Last 60s → Saved history](WEB-DASHBOARD.md#change-the-time-window) in the browser monitor.
 An already running desktop collector picks up the setting.
 
 ```sh
@@ -280,7 +281,7 @@ tell-tail history import --format otlp --file tool-results.pb --apply
 
 An imported OTLP result can share a saved live record only when its native
 execution and call identifiers match. Fixture identifiers have their own scope.
-Open **Unmatched imports** to inspect imported observations that lack a reliable
+Choose **Unmatched imports** in the time selector to inspect observations that lack a reliable
 identity. They have separate counts. File imports write directly to the archive
 and never trigger live alerts.
 
@@ -343,8 +344,9 @@ Changes to the bytes or selection invalidate the cursor. For a call, the offset
 locates its first observed record. For an interrupted turn, it locates the
 abort or the start that remained open at end of input.
 
-In **More → Saved history**, select **Codex CLI rollout**,
-and the workspace. Choose **All retained** for an older run. Click a metric,
+In **Saved history**, open **Source and workspace filters**. Choose
+**Codex CLI rollout**, the workspace and **All retained** for an older run.
+Choose **Apply filters**. Click a metric,
 then a record. Requests, structured completions and output markers for the same
 native call appear in one detail with recorded field values and individual
 source byte offsets. Compare the opaque source reference to the apply receipt.

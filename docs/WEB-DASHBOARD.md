@@ -113,6 +113,35 @@ activity store.
 Opening **Nearby events** closes reliability review. **Back** returns
 to frozen Watch. Only **Go live** or Space catches up with intake.
 
+### Change the time window
+
+On an AI collector, open **Last 60s** in the header. The two archive
+choices read local records across all workspaces, even when Watch has
+no selected source. Opening either leaves capture settings unchanged.
+
+- **Saved history** shows committed tool results and MCP events. Choose
+  **Tools** or **MCP servers** to start. Read the capture setting, retention
+  limits and snapshot number above the [group list](guides/screens/saved-groups.png).
+- **Unmatched imports** keeps ambiguous imports separate from the saved
+  totals. An [observation without a call identity](guides/screens/unmatched.png)
+  can also lack a timestamp. Select either count to check its record.
+
+The archive starts at **All retained**. **Last hour** uses the hour ending
+when you opened or refreshed the snapshot. **Source time** lists undated
+records separately. Their evidence travels with an export. **First receipt**
+places records by the collector’s clock. Archive totals have no live strip.
+
+Changing the grouping, interval or clock keeps the same saved revision.
+Select a count to inspect its members or preview an incident as above.
+**Source and workspace filters** opens the same snapshot in the full
+reader, where you can bookmark a selection. **Refresh** reads the latest
+committed evidence. If retention or a purge expires a snapshot, its
+records and download disappear.
+
+**Back**, Esc or **Last 60s** restores the frozen minute and any open
+investigation. **Go live** returns to current intake. To start or stop
+saving, see [Saved reliability history](DESKTOP-ACTIVITY.md#saved-reliability-history).
+
 ### Open the full readers
 
 In **Measurements and parsing**, **Live charts and exact totals** opens
@@ -121,9 +150,8 @@ The charts can advance independently. Close the tab to see the same frozen
 error. **Open live monitor** in the chart tab opens Watch on that file.
 
 On a collector, open **Sources** for desktop log counts and trace setup.
-On an AI collector, **More** offers **Activity timeline**, **Saved history**
-and **Unmatched imports**. Esc closes it
-first, keeping Inspect open. Even without a selected source, the timeline
+On an AI collector, choose **Activity timeline** at the foot of the
+monitor. Even without a selected source, the timeline
 has **Problems**. **Tools & MCP** reaches both **Reliability** and
 **MCP diagnostics**. On an MCP-only
 collector, **MCP diagnostics** opens the timeline directly from Watch.
