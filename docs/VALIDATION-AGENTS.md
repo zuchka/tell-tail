@@ -152,3 +152,7 @@ Eighteen `cargo test --locked --lib -- monitor::activity tui::monitor::multi` ch
 ## 8.2a · Audit archive and incident privacy for all six agent identities
 
 Five `cargo test --locked --lib -- history::fact history::diagnostics incident::record` checks and all four `cargo test --locked --test doctor_live` checks passed. Verified pre-origin decoding, provider and session isolation, stable keys across collector restarts, custom retention, private canaries, incident re-keying and diagnostics. Default Rust suite found a stale duration fixture. Chromium passed both prior main failures but had a rolling-window timing failure under concurrent builds. Both headed visibility cases passed. Next, refresh and independently recheck the fixture and browser suite.
+
+## 8.2b · Refresh the shared browser minute for tool duration evidence
+
+The fixture generator changed only tool note details. `cargo test --locked --lib browser_matches_the_terminal_minute_without_rounding_counters` passed without the update flag. All 24 isolated `node --test browser-tests/live.test.mjs browser-tests/monitor.test.mjs` checks passed, including the previously failing rolling-window assertion. Next, verify explicit parent links.
