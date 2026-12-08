@@ -1,4 +1,5 @@
 import {clientNames, el} from './activity-format.mjs';
+import {offerSave} from './incident-export.mjs';
 import {coverageText, evidence, metricName, record} from './reliability-render.mjs';
 
 // Watch places results on the strip. Reliability uses the first receipt
@@ -178,10 +179,16 @@ export function reviewSelection(target, frame, row, note, mark, signal) {
       const members = el('div');
       members.id = 'members';
       const link = drill(members,data,current,expired);
+      const save = el('div','save-incident');
+      const size = group.record_count === 1 ? '1 record' : 'all ' + group.record_count + ' records';
+      save.append(el('p','','Export covers ' + size + ' in the selected group and time range.'));
+      offerSave(save,group,{signal:current,link,expired,narrower(info) {
+        info.append(el('p','','Choose a shorter range above or open the full investigation to set exact times.'));
+      }});
       body.replaceChildren(el('strong','',title),
         el('p','context','First receipt · snapshot ' + data.as_of + '. Select a count for records.'),
         ...counts(group,link), link('Highlights and records',group.investigation_href), members,
-        el('p','context',coverageText(data.coverage)),
+        el('p','context',coverageText(data.coverage)), save,
         readerLink('Full investigation at this snapshot (new tab)',group.investigation_href));
     } catch {
       if (!current.aborted) body.textContent = 'Reliability unavailable. Reopen to retry.';

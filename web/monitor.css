@@ -123,6 +123,11 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #members table { width: 100%; table-layout: fixed; border-collapse: collapse }
 #members th, #members td { padding: 7px 6px; border-bottom: 1px solid var(--tt-border); text-align: left; vertical-align: top }
 #members tr[data-witness] { background: var(--tt-selected) }
+#review .save-incident { border-block: 1px solid var(--tt-border); margin: 10px 0; padding-block: 12px }
+#review .save-incident p { margin-bottom: 8px }
+#review .save-incident h3 { margin: 12px 0 6px }
+#review .save-incident section > div:not(:empty) { margin-top: 8px }
+#review .save-incident section > div > button { background: #7ee787; color: #17251c; border-color: transparent }
 @container (max-width: 580px) {
   #members table, #members tbody { display: block }
   #members thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }

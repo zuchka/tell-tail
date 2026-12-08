@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, monitorDesktop } from './helpers.mjs';
+import { chromium, monitorDesktop, openIncident } from './helpers.mjs';
 import { read } from './reliability-evidence.mjs';
 
 const base = '/api/activity/reliability';
@@ -149,4 +149,75 @@ test('an MCP count keeps the matching Ready and failures pinned while intake adv
   assert.doesNotMatch(await records.innerText(),/PRIVATE/);
   await page.locator('#freeze').click();
   await page.locator('#finding').getByText('Unresolved').waitFor();
+});
+
+test('preview names the full frozen group, then saves the same records for offline review', async t => {
+  const page = await inspectDemo(t);
+  const receipt = await page.locator('#when').innerText();
+  const panel = page.locator('#reliability');
+  const preview = panel.getByRole('button',{name:'Preview incident export'});
+  const save = panel.getByRole('button',{name:'Save selected incident'});
+  const exports = [];
+  page.on('request',r => {
+    if (/reliability\/(preview|download)/.test(r.url())) exports.push(new URL(r.url()));
+  });
+  await panel.locator('summary').first().click();
+  await page.getByLabel('Reliability group').selectOption('execution');
+  await panel.locator('[data-metric=reported_failure]').click();
+  await panel.locator('#members tbody').waitFor();
+  assert.equal(await panel.locator('#members tr:has(td)').count(),1);
+  assert.match(await panel.innerText(),/Export covers all 4 records/);
+  assert.equal(await save.count(),0);
+  assert.equal(exports.length,0);
+  await preview.click();
+  await panel.getByText(/Omits prompts/).waitFor();
+  assert.equal(exports.length,1);
+  await panel.getByRole('button',{name:'4 records',exact:true}).click();
+  await panel.locator('#members tr:has(td)').nth(3).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const event = page.waitForEvent('download');
+  await save.click();
+  const download = await event;
+  assert.equal(download.suggestedFilename(),'tell-tail-incident.json');
+  assert.equal(exports.length,2);
+  assert.equal(exports[0].search,exports[1].search);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const bytes = Buffer.concat(chunks);
+  assert.ok((await panel.innerText()).includes(bytes.length+' bytes'));
+  const bundle = JSON.parse(bytes);
+  assert.equal(bundle.records.length,4);
+  assert.equal(bundle.selection.by,'execution');
+  assert.equal(bundle.relationships.members.reported_failure.length,1);
+  assert.doesNotMatch(bytes.toString(),/PRIVATE_|demo-execution/);
+  assert.equal(await page.locator('#when').innerText(),receipt);
+  await page.getByLabel('Reliability group').selectOption('tool');
+  await panel.getByText(/Export covers 1 record/).waitFor();
+  assert.equal(await save.count(),0);
+  const dir = await mkdtemp(join(tmpdir(),'tt-inspect-offline-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const file = join(dir,download.suggestedFilename());
+  await download.saveAs(file);
+  const offline = await openIncident(file);
+  t.after(() => offline.close());
+  await page.goto(offline.url);
+  await page.locator('.archive-focus [data-metric=reported_failure]').getByText('1',{exact:true}).waitFor();
+});
+
+test('an expired download clears the preview and never substitutes the current collector', async t => {
+  const page = await inspectDemo(t);
+  const receipt = await page.locator('#when').innerText();
+  const requests = [];
+  await page.route('**/reliability/download?*',r => {
+    requests.push(r.request().url());
+    return r.fulfill({status:410});
+  });
+  await page.locator('#reliability > summary').click();
+  await page.getByText('Preview incident export').click();
+  await page.getByText('Save selected incident').click();
+  await page.locator('#review').getByText(/snapshot expired/).waitFor();
+  assert.equal(requests.length,1);
+  assert.equal(await page.getByText('Save selected incident').count(),0);
+  assert.equal(await page.locator('#when').innerText(),receipt);
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
 });
