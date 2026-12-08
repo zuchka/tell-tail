@@ -8,6 +8,8 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/monitor.css">
+  <link rel="stylesheet" href="/log-sources.css">
+  <script type="module" src="/log-sources.mjs"></script>
   <script type="module" src="/workspace.mjs"></script>
   <script type="module" src="/monitor.mjs"></script>
 </head>
@@ -61,6 +63,7 @@
     <span class="clock">Window ends · <time id="clock">—</time></span>
   </footer>
   <nav aria-label="Monitor options">
+    <button id="manage-monitor">Manage sources</button>
     <a id="diagnostics" href="/logs">Log diagnostics</a>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>

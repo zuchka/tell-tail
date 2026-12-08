@@ -146,3 +146,10 @@ body.inspecting #steps { margin-left: auto }
   .inspecting #rail { display: none }
   .split .evidence.http { grid-template-columns: 63px minmax(0,1fr) auto }
 }
+nav { flex-wrap: wrap }
+#manage-monitor { color: var(--tt-accent); margin-right: auto }
+@media (max-width: 480px) {
+  nav { justify-content: space-between; gap: 3px }
+  nav a, nav button { font-size: 12px; padding-inline: 0 }
+  #manage-monitor { margin: 0 }
+}
