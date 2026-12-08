@@ -147,6 +147,23 @@ test('More gives each investigation one stable route, even without a selected so
   }
 });
 
+test('the timeline reaches tools, problems and MCP diagnostics with no source selected at 360px', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'tt-empty-'));
+  t.after(() => rm(dir, {recursive:true,force:true}));
+  const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
+  await page.goto(server.url + 'monitor?source=999');
+  await page.locator('#missing').waitFor();
+  await page.locator('#explore').click();
+  await page.getByRole('link',{name:'Activity timeline'}).click();
+  for (const view of ['problems', 'tools']) {
+    await page.locator('[data-view='+view+']').click();
+    await page.locator('[data-view='+view+'][aria-current=page]').waitFor();
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('link',{name:'MCP diagnostics'}).click();
+  await page.locator('#timeline-tab[aria-selected=true]').waitFor();
+});
+
 test('Sources reports missing access and keeps setup available if coverage fails', async t => {
   const dir = await mkdtemp(join(tmpdir(),'tt-absent-'));
   t.after(() => rm(dir, {recursive:true,force:true}));

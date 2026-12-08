@@ -68,7 +68,7 @@ function facetOptions(id,values,caption){
   node.replaceChildren(new Option(caption,''),...wanted.map(v=>new Option(v,v)));node.value=value;
 }
 function syncControls(){
-  $('reliability-link').hidden=state.view!=='tools';
+  $('mcp-link').hidden=$('reliability-link').hidden=state.view!=='tools';
   const f=filter();$('scope-filter').hidden=!f.scope;$('scope-filter').textContent=f.scope ? `×  ${f.scopeLabel}` : '';
   $('view-title').textContent=labels[state.view];
   document.querySelectorAll('[data-view]').forEach(n=>{if(n.dataset.view===state.view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
