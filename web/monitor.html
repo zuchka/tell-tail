@@ -69,20 +69,34 @@
     <button id="explore" aria-expanded="false" aria-controls="investigations" hidden>More</button>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
-  <section id="investigations" aria-label="Collection and evidence" hidden>
-    <div>
-      <h2>Collection</h2>
-      <a href="/activity?view=sources" data-ai>Sources and trace setup</a>
-      <a href="/logs">Desktop log counts</a>
-      <p>Run <code>tell-tail doctor</code> to check local collection.</p>
-    </div>
+  <template id="collector-sources">
+    <section class="readers" aria-label="Collector inputs">
+      <article class="log-source-row">
+        <div class="log-source-info">
+          <div class="log-source-title"><strong>Desktop logs</strong><span id="desktop-state">Checking…</span></div>
+          <p id="access"></p>
+          <p id="servers"></p>
+        </div>
+        <a href="/logs">Desktop log counts</a>
+      </article>
+      <article class="log-source-row">
+        <div class="log-source-info">
+          <div class="log-source-title"><strong>Tool results</strong><span id="trace-state">Checking…</span></div>
+          <p id="calls"></p>
+        </div>
+        <a href="/activity?view=sources" data-ai>Coverage and trace setup</a>
+        <a href="/mcp?view=traces" data-mcp>Tool results and trace setup</a>
+      </article>
+      <p class="log-source-disclosure">Run <code>tell-tail doctor</code> to check local collection.</p>
+    </section>
+  </template>
+  <section id="investigations" aria-label="Investigations and evidence" hidden>
     <div>
       <h2>Investigate</h2>
       <a href="/activity" data-ai>Activity timeline</a>
       <a href="/activity?view=tools" data-ai>Tool calls</a>
       <a href="/activity?view=problems" data-ai>Problems</a>
       <a href="/mcp?view=timeline">MCP diagnostics</a>
-      <a href="/mcp?view=traces" data-mcp>Tool results and trace setup</a>
     </div>
     <div data-ai>
       <h2>Evidence</h2>

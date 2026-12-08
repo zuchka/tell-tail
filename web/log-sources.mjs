@@ -1,5 +1,6 @@
 // Application logs use the original metrics UI. No file bodies enter AI Activity.
 const monitorButton=document.getElementById('manage-monitor');
+const collector = monitorButton && document.body.dataset.collector === 'managed';
 const managed=document.body.dataset.collector==='desktop'||document.getElementById('user-sources');
 const selected=new URL(location.href).searchParams.get('source');
 const validId=value=>/^[1-9]\d{0,15}$/.test(value||'');
@@ -21,7 +22,7 @@ function sourceRow(label, state, tone, path) {
   const title = el('div', 'log-source-title');
   title.append(el('strong', '', label), el('span', 'log-source-state ' + tone, state));
   info.append(title);
-  if (path) info.append(el('code', 'log-source-path', path));
+  if (path && path !== label) info.append(el('code', 'log-source-path', path));
   row.append(info);
   return row;
 }
@@ -35,6 +36,14 @@ export function updateInputs(frame, problem) {
   if (dialog.open && !home.hidden) renderInputs();
 }
 function renderInputs() {
+  if (collector) {
+    for (const [kind, id] of [['Calls', 'calls'], ['Server', 'servers']]) {
+      const labels = latest?.rows.filter(r => r.measure[kind]).map(r => r.label + ' · ' + r.status) || [];
+      const target = document.getElementById(id);
+      const text = labels.join('\n');
+      if (text !== target.textContent) target.textContent = text;
+    }
+  }
   const launch = latest?.rows.find(row => row.key === 'primary');
   const key = JSON.stringify([launch?.revision, launch?.status, trouble]);
   if (inputs.dataset.key === key) return;
@@ -46,6 +55,38 @@ function renderInputs() {
   const row = sourceRow(launch.label, state, launch.status.toLowerCase(), launch.context[0]);
   row.append(el('span', 'log-source-state', latest.demo ? 'Demo input' : 'Launch input'));
   inputs.append(row);
+}
+
+// Coverage is only needed with Sources open. Never infer a working reader
+// from an old tool result or a server's last observed state.
+async function coverage(path) {
+  try {
+    const response = await fetch(path, {cache:'no-store', signal:AbortSignal.timeout(4000)});
+    if (response.ok) return await response.json();
+  } catch { /* Each reader reports missing coverage independently. */ }
+}
+async function refreshReaders() {
+  let logs, trace;
+  if (document.body.dataset.kind === 'activity') {
+    logs = (await coverage('/api/activity/sources'))?.sources;
+    trace = logs?.trace;
+  } else {
+    [logs, trace] = await Promise.all([coverage('/api/mcp/snapshot'), coverage('/api/traces/snapshot')]);
+  }
+  const files = logs?.files ?? logs?.sources;
+  const following = files?.filter(f => f.status === 'watching').length;
+  const issues = (logs?.roots || []).filter(r => r.status !== 'watching').map(r => r.host + ' · ' + r.status);
+  if (following < files?.length) issues.push((files.length - following) + ' unable to read');
+  if (Number(logs?.open_failures)) issues.push(logs.open_failures + ' open failures');
+  if (Number(logs?.rejected_files)) issues.push(logs.rejected_files + ' rejected files');
+  if (logs?.discovery_limited) issues.push('Discovery limit reached');
+  document.getElementById('desktop-state').textContent = !files ? 'Coverage unavailable'
+    : logs.demo ? 'Demo · synthetic logs' : !logs.running ? 'Collector stopped'
+    : following + (following === 1 ? ' file followed' : ' files followed');
+  document.getElementById('access').textContent = issues.join('\n');
+  const state = trace?.status?.replaceAll('_', ' ');
+  document.getElementById('trace-state').textContent = !state ? 'Coverage unavailable'
+    : state[0].toUpperCase() + state.slice(1);
 }
 
 function viewLogs(source) {
@@ -81,7 +122,22 @@ function render(){if(!data)return;if(sourceId){const source=data.sources.find(s=
  if(select){const optionsKey=JSON.stringify(data.sources.map(s=>[s.id,s.enabled,s.config.name]));if(select.dataset.options!==optionsKey){select.dataset.options=optionsKey;select.replaceChildren(new Option('Desktop logs · aggregate',''));for(const source of data.sources)select.add(new Option(`${source.config.name}${source.enabled?'': ' · paused'}`,String(source.id)));}if(sourceId&&!data.sources.some(s=>String(s.id)===sourceId)){if(![...select.options].some(o=>o.value===sourceId))select.add(new Option('Source unavailable',sourceId));document.getElementById('log-selection-note').textContent='This source was removed or is unavailable. Select another source or open Manage sources.';}else{const s=data.sources.find(s=>String(s.id)===sourceId);document.getElementById('log-selection-note').textContent=s?(s.state==='paused'?'Monitoring paused. Resume in Manage sources to start a new metrics session.':s.error||'Application log · original parsing, charts, and recent error previews.'):'Desktop aggregate and your own application logs share this dashboard.';}select.value=sourceId||'';}
  if(dialog.open&&form.hidden)rows(list);
 }
-async function refresh(){if(refreshing||busy)return;refreshing=true;try{data=await request();render();}catch(e){if(dialog.open)showStatus(e.message,true);if(toolbar)document.getElementById('log-selection-note').textContent=e.message;if(overview)document.getElementById('user-sources-note').textContent=e.message;}finally{refreshing=false;}}
+async function refresh() {
+  if (refreshing || busy || (monitorButton && !dialog.open)) return;
+  refreshing = true;
+  const readers = collector && !home.hidden && refreshReaders();
+  try {
+    data = await request();
+    render();
+  } catch (e) {
+    if (dialog.open) showStatus(e.message, true);
+    if (toolbar) document.getElementById('log-selection-note').textContent = e.message;
+    if (overview) document.getElementById('user-sources-note').textContent = e.message;
+  } finally {
+    await readers;
+    refreshing = false;
+  }
+}
 function open(){returnFocus=document.activeElement;dialog.showModal();back();refresh();dialog.querySelector('[data-add]').focus();}
 function close(){dialog.close();returnFocus?.focus();}
 function back() {
@@ -110,6 +166,7 @@ function setup(){
  home=dialog.querySelector('.log-source-home');
  inputs=dialog.querySelector('.log-source-inputs');
  if (monitorButton) dialog.querySelector('.eyebrow').remove();
+ if (collector) home.append(document.getElementById('collector-sources').content);
  if(monitorButton&&document.body.dataset.collector==='standalone'){
   const guide=el('a','log-source-view','How to add agent activity');
   guide.href='/activity';

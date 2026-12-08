@@ -69,8 +69,15 @@ test('collector evidence links retain the selected revision and expose only supp
   await page.locator('#results').getByText(/Record /).first().waitFor();
   await page.goto(server.url);
   await page.locator('#explore').click();
-  assert.equal(await page.locator('a[data-mcp]').isVisible(),false);
-  await page.getByText('Sources and trace setup').click();
+  assert.doesNotMatch(await page.locator('#investigations').innerText(), /trace setup|Desktop log counts|doctor/i);
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/Demo · synthetic logs/).waitFor();
+  await dialog.getByText(/demo-calendar MCP/).waitFor();
+  await dialog.getByText(/Codex · /).waitFor();
+  assert.equal(await dialog.locator('a[data-mcp]').isVisible(),false);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await dialog.getByText('Coverage and trace setup').click();
   await page.locator('#capture-sources').getByRole('heading', {name:'Tool telemetry'}).waitFor();
 });
 
@@ -80,10 +87,43 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#name').getByText(/MCP/).waitFor();
   await page.locator('#explore').click();
   assert.equal(await page.locator('#investigations [data-ai]:visible').count(),0);
-  await page.getByText('Tool results and trace setup').waitFor();
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Tool results and trace setup').waitFor();
+  await dialog.getByText('Disabled').waitFor();
+  assert.equal(await dialog.locator('a[data-ai]:visible').count(),0);
+  await page.keyboard.press('Escape');
   await page.locator('#diagnostics').click();
   await page.locator('#timeline-tab[aria-selected=true]').waitFor();
   assert.equal(new URL(page.url()).pathname,'/mcp');
+});
+
+test('Sources reports missing access and keeps setup available if coverage fails', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'tt-absent-'));
+  t.after(() => rm(dir, {recursive:true,force:true}));
+  const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',join(dir,'missing')]);
+  const sources = page.getByRole('button',{name:'Sources',exact:true});
+  const dialog = page.getByRole('dialog');
+  const requests = [];
+  page.on('request', r => requests.push(new URL(r.url()).pathname));
+  await page.goto(server.url + 'monitor?source=999');
+  await page.locator('#missing').waitFor();
+  assert.ok(!requests.includes('/api/activity/sources'));
+  await sources.click();
+  await dialog.getByText(/waiting for directory/).waitFor();
+  await dialog.getByText('0 files followed').waitFor();
+  await dialog.getByText('Disabled').waitFor();
+  await dialog.getByText('tell-tail doctor').waitFor();
+  await page.keyboard.press('Escape');
+  await page.route('**/api/activity/sources', r => r.fulfill({status:503}));
+  await sources.click();
+  await dialog.getByText('Coverage unavailable').nth(1).waitFor();
+  assert.equal(await dialog.getByRole('link',{name:'Desktop log counts'}).getAttribute('href'),'/logs');
+  await dialog.getByRole('button',{name:'Add log file'}).click();
+  assert.equal(await dialog.locator('.readers').isVisible(),false);
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await dialog.getByText('Coverage and trace setup').click();
+  assert.equal(new URL(page.url()).search, '?view=sources');
 });
 
 test('saved activity investigation URLs still enter the chosen view', async t => {

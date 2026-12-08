@@ -13,7 +13,7 @@ test('desktop diagnostics share real input, branding and appearance without expo
  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  async function investigate(name) {
   await page.locator('.tt-monitor').click();
-  await page.locator('#explore').click();
+  await page.getByRole('button',{name:name==='Desktop log counts'?'Sources':'More',exact:true}).click();
   await page.getByRole('link',{name,exact:true}).click();
  }
  await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelector('.event-row'));
