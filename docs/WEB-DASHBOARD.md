@@ -1,4 +1,4 @@
-# Embedded metrics dashboard
+# Browser monitor and log diagnostics
 
 Implemented October 20, 2026. The dashboard uses the production
 [frame contract](WEB-FRAMES.md) and [loopback server](WEB-SERVER.md).
@@ -16,16 +16,16 @@ my-app 2>&1 | tell-tail --output web
 The printed `http://127.0.0.1:<port>/` URL works in a browser without Node, an
 internet connection, or a frontend server. `--web-port 8765` selects a fixed port;
 the default lets the OS choose. Normal stdin EOF retains final metrics until
-Ctrl+C. Browser closure never stops ingestion. Only a bounded set of recent
-error/fatal previews is retained; this is not a persistent log archive.
+Ctrl+C. Browser closure never stops ingestion. File and stdin sessions keep a bounded set of recent error and fatal previews in memory.
 The [Apple unified source](APPLE-UNIFIED.md) starts and owns native live capture;
 it does not need piped stdin or `jq`.
 
 ## Live monitor
 
-In a source build, choose **Logs → Open live monitor** or open `/monitor`
-on the printed loopback origin. File, stdin, AI and MCP web servers all
-serve this view. The existing launch pages and diagnostic links still work.
+In a source build, the printed address opens Watch directly for files,
+stdin, the log demo, system logs, AI and MCP. The same view is at `/monitor`.
+An explicitly opened trace replay keeps its recorded timeline. Visit
+[entry points and source boundaries](WORKSPACES.md) for saved links and scopes.
 
 One source fills the page. With two or more, the source list occupies 38%
 of the width above 760 px and stacks above the selected source at smaller
@@ -57,7 +57,15 @@ results and MCP bars count events. A completed tool call can show a failing
 process exit. A plus sign identifies matched recovery evidence. An `o` marks
 a different run. Select the mark to inspect the observations behind it.
 
+Select **Log diagnostics** for charts and parsing details. **Open live monitor**
+returns to the selected application file. On an AI or MCP collector, **More**
+offers the supported investigations, desktop counts and setup. An AI collector
+also offers saved history and export. The [Codex panel](PLUGIN-TRACING.md)
+has a narrower, chat-scoped feed.
+
 ## Log diagnostics
+
+The details below describe the chart viewer at `/logs` and its own controls.
 
 - Source, input state, elapsed time, and exact session entry/byte totals.
 - Last complete record and last error/fatal ages, measured at the displayed

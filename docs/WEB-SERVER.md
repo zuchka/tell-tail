@@ -2,8 +2,9 @@
 
 Implemented October 20, 2026. `--output web` serves the production
 [web frame contract](WEB-FRAMES.md) over loopback HTTP and SSE. The root page serves
-the [embedded dashboard](WEB-DASHBOARD.md); `--open` optionally launches it in the
-default browser.
+the [live monitor](WEB-DASHBOARD.md#live-monitor) in a source build. Use
+`--open` to launch it in the default browser. The log charts at `/logs`
+still read the v1 frame and SSE stream.
 
 ## Run
 
@@ -57,7 +58,7 @@ refuses redirects and verifies the epoch after a disconnect.
 
 ## Browser monitor snapshot
 
-The embedded [live monitor](WEB-DASHBOARD.md#live-monitor) at `/monitor`
+The embedded [live monitor](WEB-DASHBOARD.md#live-monitor) at `/` and `/monitor`
 reads `GET /api/monitor/browser` with the same explicit local header and
 scope restrictions. The server builds the view from existing publications.
 The browser format adds an exact decimal sequence and nullable interval

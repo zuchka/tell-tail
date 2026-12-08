@@ -1,20 +1,15 @@
 # Tell-Tail
 
-Local observability for logs, tools, and applications.
+Tell-Tail is a local monitor you can leave beside your code. Follow a log
+file or a pipe, see when output changes and inspect the error behind a spike.
+Add a worker, system logs or tool results when you need more context.
 
 Created and maintained by [Matt Abrams](https://github.com/zuchka).
 
-Tell-Tail's **Logs** workspace monitors throughput, severity, rolling statistics,
-and recent errors from a file or stdin. The terminal dashboard, plain text,
-NDJSON, Prometheus, and local HTTP/SSE metrics API remain core capabilities.
-
-The **AI Activity** workspace adds supported desktop events, plugin
-results, connections, and MCP diagnostics. Both workspaces share Tell-Tail's
-navigation and appearance; ChatGPT and Codex are integrations within the product.
-The installed dashboard can also follow your own application files through
-**Logs → Manage sources**, with the original parsing, charts and error previews.
-See [workspaces](docs/WORKSPACES.md) and [application sources](docs/LOG-SOURCES.md)
-for entry points, saved settings and source boundaries.
+This checkout opens the same [live monitor](docs/WORKSPACES.md) in a terminal
+or a browser. The published 0.6.0 builds still have separate Logs and AI
+Activity pages. To try the new layout, build this checkout with
+`cargo build --locked` and use `./target/debug/tell-tail` in the examples.
 
 Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
 [unreleased preview](https://tell-tail.dev/docs/next/) ·
@@ -23,11 +18,11 @@ Hosted documentation: [released guides](https://tell-tail.dev/docs/) ·
 ## Install and try it
 
 On Apple Silicon Macs running macOS 14+ or on x86_64 or ARM64 Linux,
-install Tell-Tail and open the AI Activity demo in your browser. The demo shows synthetic tool calls.
+install Tell-Tail and try the built-in log stream. It runs offline and labels the data as synthetic.
 
 ```sh
 curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail ai --demo --open
+~/.local/bin/tell-tail --demo
 ```
 
 Use `tell-tail ai --open` for your own AI activity or `tell-tail desktop --open`
@@ -57,8 +52,8 @@ open in the browser until Ctrl+C:
 printf 'INFO ready\nWARN upstream slow\nERROR upstream timeout\n' | tell-tail --output web --open
 ```
 
-**In a browser (source build)**, choose **Logs → Open live monitor**.
-One file fills the page. **Manage sources** adds another file for the
+**In a browser (source build)**, Watch opens with one file filling the page.
+**Manage sources** adds another file for the
 session. Select a source to follow it live, or select an error mark to
 inspect that interval. Back keeps the view frozen until you choose
 **Go live**. [Using the browser monitor](docs/WEB-DASHBOARD.md#live-monitor)
@@ -100,7 +95,7 @@ troubleshooting, and validation procedures.
 
 ### AI Activity
 
-Open one timeline for desktop connections, tool results and MCP diagnostics.
+Watch tool results and MCP servers beside your logs. Choose **More → Activity timeline** for desktop connections and individual events.
 On macOS, Tell-Tail automatically watches supported Codex Desktop events and
 Claude Desktop MCP logs. Codex tool results appear when tracing is enabled.
 
@@ -110,7 +105,7 @@ tell-tail ai --source claude-desktop --open
 tell-tail ai --demo --open
 ```
 
-Open **Tools & MCP → Reliability** to drill from a
+Open **More → Reliability and export** to drill from a
 tool or server count to the exact calls or events behind it. Follow a percentile
 to its ranked sample or an MCP recovery to the ready event that qualified it.
 [Metrics and drill-downs](docs/DESKTOP-ACTIVITY.md#investigate-reliability)
@@ -130,7 +125,7 @@ to its ranked sample or an MCP recovery to the ready event that qualified it.
 
 ```sh
 tell-tail desktop         # Terminal monitor
-tell-tail desktop --open  # Logs dashboard in the browser
+tell-tail desktop --open  # Browser monitor
 ```
 
 Tell-Tail selects Apple Unified Logs on macOS and the systemd system journal

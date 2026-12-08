@@ -11,7 +11,7 @@ webhook is contacted unless you explicitly configure one.
 ## Install and start
 
 Install or upgrade using the [installation guide](../README.md#install-and-try-it),
-then launch either dashboard:
+then choose the terminal or browser monitor.
 
 ```sh
 # Terminal dashboard; stop with q or Ctrl+C
@@ -21,7 +21,7 @@ tell-tail --demo --window 5
 tell-tail --demo --window 5 --output web --open
 ```
 
-Run one dashboard command at a time. The source label is
+The source label is
 `demo (synthetic · 40s cycle)`. The phases describe generated examples, not an
 assessment of your machine or any actual service. The demo runs offline.
 
@@ -37,7 +37,41 @@ checkout. If a flag is rejected, check `command -v tell-tail` and
 `tell-tail --version`: an older binary may precede the new installation on `PATH`.
 Published 0.2.0 lacks the demo and parser profiles.
 
+## Try the same investigation with your files
+
+In a source build, create two empty files in a temporary directory. Run
+the first command block in a terminal and leave the monitor open.
+
+```sh
+dir=$(mktemp -d)
+touch "$dir/api.log" "$dir/worker.log"
+echo "$dir"
+tell-tail "$dir/api.log" --output web --open
+```
+
+In a second terminal, set `dir` to the printed directory, then run these lines.
+
+```sh
+printf 'INFO ready\nERROR upstream timeout\n' >> "$dir/api.log"
+```
+
+Select the timeout in Watch. Append another line while Inspect is open.
+**Back** returns to the frozen view. **Go live** shows the new activity.
+Choose **Manage sources → Add log file** and enter the absolute path to
+`worker.log`. Append one line to that file and keep writing to `api.log`.
+The worker's last receipt grows older while its follower remains connected.
+
+For a mixed example, run `tell-tail ai --demo --open` and add the same two
+files to that session. The agent observations are synthetic. Your files are
+real. Inspect the tool and server evidence separately. A host can complete
+a call whose process exits with code 1. Only a later ready event from the
+same server execution confirms recovery. The [mixed-source guide](MONITORING.md#reading-different-sources-together)
+explains those distinctions and the terminal commands.
+
 ## What happens during each cycle
+
+In browser Watch, open **Log diagnostics** for the charts and parsing
+breakdowns described below.
 
 The default mixed-format cycle repeats every 40 seconds while the process runs:
 

@@ -33,7 +33,8 @@ tell-tail capture.ndjson --once
 ```
 
 The primary input is one file or stdin. Source builds can follow
-[additional files in the terminal](#several-sources-at-48--14).
+[additional files in the terminal](#several-sources-at-48--14) or add them
+from **Manage sources** in [browser Watch](WEB-DASHBOARD.md#live-monitor).
 `--apple-unified` is a separate macOS source. See [Apple unified logs](APPLE-UNIFIED.md). File following starts at the
 end unless `--from start` is supplied. Reading existing content may produce a
 large initial throughput spike because history uses the time of processing.
@@ -386,10 +387,10 @@ similar at the record level. Inspect the input state and underlying process.
 
 | Action | Terminal | Browser |
 | --- | --- | --- |
-| Freeze/resume displayed metrics | Space | Freeze/Resume display button; Tab to it and press Space or Enter |
-| Review recent errors | For one input, ↑/↓, PgUp/PgDn and Home/End move the live selection. Enter pins the view. | Freeze, then scroll the preview list |
-| Show only fatal previews | `f` | Fatal only button |
-| Show/hide terminal help | `?`; Escape closes help | Parsing and diagnostic disclosures provide help |
+| Freeze/resume displayed metrics | Space | Freeze or Go live, or press Space |
+| Review recent errors | For one input, ↑/↓, PgUp/PgDn and Home/End move the live selection. Enter pins the view. | Select a preview or a strip mark to Inspect. Esc returns frozen. |
+| Show only fatal previews | `f` | Log diagnostics → Fatal only |
+| Show/hide terminal help | `?`; Escape closes help | Source details and Log diagnostics explain coverage |
 | Stop monitoring | `q` or Ctrl+C | Ctrl+C in the launching terminal; closing a tab leaves monitoring running |
 
 Freeze does not pause ingestion, counts, or configured alert evaluation. Resuming
