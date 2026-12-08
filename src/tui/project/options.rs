@@ -481,6 +481,25 @@ impl Options {
             }
             return Err(e);
         }
+        // The existing writer checks for a newly enabled archive once per
+        // second. Avoid dropping the first call made on entry to Watch.
+        #[cfg(feature = "web")]
+        if retention.is_some()
+            && self.on(History)
+            && service::project_port().is_some()
+            && let Ok(dir) = history::directory()
+        {
+            use std::time::{Duration, Instant};
+            let until = Instant::now() + Duration::from_secs(2);
+            while !history::diagnostics::writer_active(&dir).unwrap_or(false) {
+                if Instant::now() >= until {
+                    return Err(io::Error::other(
+                        "History on · writer unavailable · Enter to watch",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
         #[cfg(not(feature = "web"))]
         {
             let _ = show_tools;

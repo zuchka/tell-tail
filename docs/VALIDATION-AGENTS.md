@@ -204,3 +204,9 @@ Checked the walkthrough against the synthetic picker capture and the packaged PT
 ## 8.1c · Keep denied and cancelled calls distinct in Watch and the terminal dock
 
 `cargo test --locked --lib -- tui::monitor::multi monitor::activity` passed 19 tests. A projection check now follows a Claude Code denial and cancellation to the focused row and dock, preserving the reported decision with zero executed failures. The real denial probe above motivated the check. Next, finish the installed recovery scenarios and repeat the final build checks.
+
+## 8.3 · Wait for the archive writer before accepting the first live Pi calls
+
+The expanded `python scripts/check_agent_install.py` initially found two live calls but zero archived calls immediately after enabling history. The collector checks the preference once a second. The picker now waits up to two seconds for its writer lease. The rerun passed with Pi 1.5.2 installed alone after removal, exactly two summaries across reopen, inspection canaries absent and history disabled again. A second Git worktree opened at the same time, and moving it produced a fresh unselected list. The tests ran from an extracted package on macOS 27 arm64.
+
+A disposable, networkless ARM64 guest booted Linux 6.10.14-linuxkit with a read-only disk and temporary home. Rust 1.89 plus Zig 0.13 cross-compiled the default executable and library tests for `aarch64-unknown-linux-musl`. Running the library test binary with `project:: monitor::scope tool_trace::store history::fact` passed 25 tests with the opt-in real OpenCode test ignored. A 48 × 14 guest PTY exercised log and Pi selection, historical versus new failure and saved resume. Linux OpenCode reconciliation is fixture tested. Live OpenCode and x86_64 Linux still need client runs. No Linux login service assumed.

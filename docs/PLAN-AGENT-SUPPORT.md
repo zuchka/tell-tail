@@ -420,7 +420,7 @@ smoke result or label exactly what is still fixture-only.
   Include hostile payloads and unique private canaries. Test every reader,
   including Find, linked calls, history and offline replay. Avoid expanding
   capture for existing users without explicit review.
-- [ ] **8.3 — Prove the installed experience.** Test a clean install and
+- [x] **8.3 — Prove the installed experience.** Test a clean install and
   upgrade from existing Codex-only setup, two simultaneous projects, a moved
   worktree, shared collector restart, agent removal and reinstallation,
   rollback and uninstall. Verify bundled observers work outside the checkout

@@ -46,6 +46,16 @@ fn read_only(dir: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// The writer publishes its lease only after loading the current archive keys.
+#[cfg(any(feature = "web", test))]
+pub(crate) fn writer_active(dir: &Path) -> Result<bool> {
+    Ok(read_only(dir)?.query_row(
+        "SELECT enabled AND active IS NOT NULL FROM state WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 pub fn inspect(dir: &Path) -> Result<Health> {
     let conn = read_only(dir)?;
     Ok(conn.query_row(
@@ -110,6 +120,7 @@ mod tests {
         assert!(!dir.exists());
         off.set_enabled(&dir, true).unwrap();
         assert!(Retention::read(&dir).unwrap().enabled);
+        assert!(!writer_active(&dir).unwrap());
         super::super::Db::open(&dir, false)
             .unwrap()
             .enable(3, 25)

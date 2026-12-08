@@ -10,6 +10,11 @@ The default limits are seven days and 100 MiB. The picker preserves your custom 
 
 For a field preview, custom limits or scripted setup, see the [history commands](desktop-activity.md#saved-reliability-history).
 
+When you first enable history with a managed collector, the picker waits
+up to two seconds for the archive writer to start. If the writer stays
+unavailable, the setting remains on. You can keep watching with **Enter**.
+Calls received before the writer starts may be missing.
+
 ## Revisit a count
 
 In the browser monitor on an agent collector, open **Last 60s → Saved history**. You can do this even when the current source is missing. The monitor shows the capture setting, retention limits and saved snapshot. Opening it leaves capture unchanged.
