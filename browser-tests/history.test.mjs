@@ -187,6 +187,32 @@ test('a missing source can read history without enabling it, retry storage and e
   assert.equal(await time.evaluate(el=>el===document.activeElement),true);
 });
 
+test('restoring saved history checks retention without reloading the selected group',async t=>{
+  const {cli,start}=await fixture(t);
+  cli('history','enable');
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  const {page,time,panel,historyRequests}=await monitorPage(t,await start());
+  await time.selectOption('saved');
+  await panel.getByText(/Showing committed evidence/).waitFor();
+  await panel.locator('[data-metric=calls]').click();
+  await panel.locator('.members tbody').waitFor();
+  const before=await panel.locator('.members').innerText();
+  const reads=()=>historyRequests.filter(u=>u.pathname.includes('reliability')).map(u=>u.href);
+  const initial=reads();
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const refreshed=page.waitForResponse('**/api/activity/history');
+  await page.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await refreshed;
+  assert.equal(await panel.locator('.members').innerText(),before);
+  assert.deepEqual(reads(),initial);
+});
+
 test('switching time scopes discards late history responses and preserves the live receipt',async t=>{
   const {dir,cli}=await fixture(t);
   cli('history','enable');
