@@ -51,6 +51,7 @@ impl Evidence {
                 for (item, n) in self.items.iter_mut().zip(&row.notes) {
                     let status = host(n);
                     item.context = format!("Host {}", status.to_ascii_lowercase());
+                    item.detail = format!("Host {status} · call #{}", n.id);
                     item.result = if let Some(code) = exit(n) {
                         format!("Exit {code}")
                     } else if n.failed {
@@ -102,11 +103,14 @@ impl Evidence {
                     );
                     item.result = kind.into();
                     item.context = format!("Event #{}", n.id);
-                    if recovery(n).is_some() {
+                    item.detail = format!("Run {} · event #{}", run(n), n.id);
+                    if let Some((delay, _)) = recovery(n) {
+                        item.detail = format!("Recovered after {delay}s · same execution");
                         item.result = "Recovered".into();
                         item.context = "Same execution".into();
                         item.tone = theme::RECOVERY;
                     } else if field(n, "Other run · ").is_some() {
+                        item.detail = "Other run · no recovery evidence".into();
                         item.result = "Other run".into();
                         item.context = "Different execution".into();
                         item.tone = theme::INFO;

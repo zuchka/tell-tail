@@ -47,6 +47,20 @@ impl<'a> Http<'a> {
         format!("{} {}", self.request.method, self.request.path)
     }
 
+    pub(super) fn context(&self) -> String {
+        let mut context = Vec::new();
+        if let Some(id) = self.fields.request_id {
+            context.push(id.to_owned());
+        }
+        if let Some(reason) = self.fields.error {
+            context.push(reason.to_owned());
+        }
+        if self.fields.duration_ms.is_some() {
+            context.push(self.duration());
+        }
+        context.join("  ")
+    }
+
     pub(super) fn duration(&self) -> String {
         self.fields.duration_ms.map_or_else(
             || "—".into(),
@@ -224,17 +238,7 @@ pub(super) fn describe(entry: &RecentError) -> (String, String, String) {
     if entry.level != crate::parse::Level::Fatal
         && let Some(http) = Http::from_entry(entry)
     {
-        let mut context = Vec::new();
-        if let Some(id) = http.fields.request_id {
-            context.push(id.to_owned());
-        }
-        if let Some(reason) = http.fields.error {
-            context.push(reason.to_owned());
-        }
-        if http.fields.duration_ms.is_some() {
-            context.push(http.duration());
-        }
-        return (http.route(), http.status(), context.join("  "));
+        return (http.route(), http.status(), http.context());
     }
     let level = entry.level.name().to_ascii_uppercase();
     (

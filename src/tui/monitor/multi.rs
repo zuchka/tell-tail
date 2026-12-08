@@ -15,6 +15,7 @@ use ratatui::{
 
 mod dock;
 mod expanded;
+mod inspect;
 mod outcomes;
 mod standard;
 #[cfg(test)]
@@ -101,10 +102,10 @@ impl Viewer {
                 let Some(row) = self.displayed(live).rows.get(self.index) else {
                     return;
                 };
-                let notes = self.notes(row);
-                let last = notes.len().saturating_sub(1);
+                let (count, body) = self.detail_lines(row);
+                let last = count.saturating_sub(1);
                 let page = usize::from(self.area.height.saturating_sub(5)).max(1);
-                let max = self.detail_lines(row).len().saturating_sub(page);
+                let max = body.len().saturating_sub(page);
                 self.offset = self.offset.min(max);
                 let i = self.detail.unwrap();
                 match key {
@@ -159,9 +160,8 @@ impl Viewer {
         }
     }
 
-    fn detail_lines(&self, row: &Row) -> Vec<Line<'static>> {
-        let mut lines = vec![];
-        let mut add = |s: &str, c| wrap(&mut lines, s, self.area.width.max(48), c);
+    fn diagnostics(&self, row: &Row, lines: &mut Vec<Line<'static>>) {
+        let mut add = |s: &str, c| wrap(lines, s, self.area.width.max(48), c);
         if let Some(note) = self.notes(row).get(self.detail.unwrap_or_default()) {
             if let Some(ms) = note.received_ms {
                 add(
@@ -198,7 +198,6 @@ impl Viewer {
             ),
             theme::MUTED,
         );
-        lines
     }
 
     fn header(&self, live: &Frame, width: usize) -> Line<'static> {
@@ -477,41 +476,7 @@ impl Viewer {
         } else if let Some(i) = self.detail
             && let Some(row) = f.rows.get(self.index)
         {
-            let page = height - 5;
-            let count = self.notes(row).len();
-            let pos = if count > 0 {
-                format!("{}/{}  ", i + 1, count)
-            } else {
-                String::new()
-            };
-            lines.push(pair(
-                width,
-                Line::from(vec![
-                    bold("  Inspect  "),
-                    dim(clip(&row.label, width - 22, false)),
-                ]),
-                Line::from(dim(pos)),
-            ));
-            lines.push(rule(width));
-            let body = self.detail_lines(row);
-            let len = body.len();
-            let offset = self.offset.min(len.saturating_sub(page));
-            lines.extend(body.into_iter().skip(offset).take(page));
-            lines.resize(height - 2, Line::default());
-            lines.push(rule(width));
-            lines.push(pair(
-                width,
-                Line::styled(
-                    format!(
-                        "Esc Back  ← →  ↑↓ {}–{}/{}",
-                        offset + 1,
-                        (offset + page).min(len),
-                        len
-                    ),
-                    theme::BRAND,
-                ),
-                Line::styled("Space Live", theme::BRAND),
-            ));
+            self.inspect(row, i, &mut lines);
         } else if let [row] = f.rows.as_slice() {
             self.expanded(row, f.at_ms, &mut lines);
             frame.buffer_mut().set_style(
@@ -539,7 +504,16 @@ impl Viewer {
             );
         }
         if let Some(status) = live.connection {
-            lines[0] = Line::styled(format!("tell-tail   {status}"), theme::WARNING);
+            let frozen = if self.pin.is_some() {
+                "  Ⅱ FROZEN"
+            } else {
+                ""
+            };
+            lines[0] = pair(
+                width,
+                Line::styled(format!("tell-tail   {status}"), theme::WARNING),
+                Line::from(dim(frozen)),
+            );
         }
         frame.render_widget(Paragraph::new(lines), area);
         no_color(frame);

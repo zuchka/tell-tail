@@ -6,6 +6,8 @@ use ratatui::style::Stylize;
 
 pub(super) struct Observation {
     pub time: String,
+    pub mark: Option<usize>,
+    pub detail: String,
     pub what: String,
     pub result: String,
     pub context: String,
@@ -58,6 +60,8 @@ fn intervals(row: &Row, at: i64) -> Vec<Observation> {
         .rev()
         .filter(|(_, m)| m.seconds > 0 && m.records > 0)
         .map(|(i, m)| Observation {
+            mark: Some(i),
+            detail: format!("{} in the {}s interval", records(m.records), m.seconds),
             time: clock((at / 1000 - 2 * (29 - i) as i64) as f64),
             what: "Input received".into(),
             result: format!(
@@ -79,6 +83,15 @@ impl Viewer {
             .map(|n| {
                 let mut item = Observation {
                     time: receipt(n.received_ms, at),
+                    mark: n.received_ms.and_then(|ms| {
+                        let offset = ms.checked_sub(at / 1000 * 1000 - 60_000)?;
+                        let j = usize::try_from(offset).ok()? / 2000;
+                        row.marks
+                            .get(j)
+                            .filter(|m| m.seconds > 0 || m.records > 0)
+                            .map(|_| j)
+                    }),
+                    detail: n.details.first().cloned().unwrap_or_default(),
                     what: n.title.clone(),
                     result: if n.fatal {
                         "FATAL"
@@ -101,6 +114,7 @@ impl Viewer {
                     item.what = http.route();
                     item.result = http.status();
                     item.context = http.id().into();
+                    item.detail = http.context();
                 }
                 item
             })

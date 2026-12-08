@@ -307,3 +307,45 @@ fn dock_separates_host_completion_from_exit_and_requires_a_matching_run() {
     assert!(rows[17].contains("Other run"));
     assert!(!rows.join("").contains("Recovered"));
 }
+
+#[test]
+fn pinned_inspection_follows_the_same_mark_and_observation_through_resize() {
+    let mut f = checkout();
+    let mut v = Viewer::default();
+    for (i, mark, expected, older) in [
+        (0, 29, "req-614", "req-608"),
+        (
+            1,
+            6,
+            "6 records in the 2s interval",
+            "12 records in the 2s interval",
+        ),
+        (2, 28, "Host Completed", "run_tests"),
+        (3, 24, "Recovered after 18s", "Other run"),
+    ] {
+        v.select(i, &f);
+        v.key(KeyCode::Enter, &f);
+        let rows = sized(&mut v, &f, 80, 24);
+        assert_eq!(rows[5], format!("{}^", " ".repeat(4 + mark)));
+        assert!(rows.join("").contains(expected), "{rows:?}");
+        v.key(KeyCode::Left, &f);
+        let older_rows = sized(&mut v, &f, 80, 24);
+        assert!(older_rows.join("").contains(older));
+        let small = sized(&mut v, &f, 48, 14);
+        assert!(small[1].contains("2/"));
+        assert_eq!(sized(&mut v, &f, 80, 24), older_rows);
+        v.key(KeyCode::End, &f);
+        assert!(sized(&mut v, &f, 80, 24).join("").contains("Publication"));
+        v.key(KeyCode::Home, &f);
+        v.key(KeyCode::Right, &f);
+        assert_eq!(sized(&mut v, &f, 80, 24), rows);
+        v.key(KeyCode::Esc, &f);
+        assert!(sized(&mut v, &f, 80, 24)[3 + i * 2].starts_with("›"));
+        v.key(KeyCode::Char(' '), &f);
+    }
+    v.key(KeyCode::Enter, &f);
+    f.connection = Some("Disconnected");
+    let rows = sized(&mut v, &f, 80, 24);
+    assert!(rows[0].contains("Disconnected") && rows[0].contains("FROZEN"));
+    assert!(rows[10].contains("Recovered after 18s"));
+}
