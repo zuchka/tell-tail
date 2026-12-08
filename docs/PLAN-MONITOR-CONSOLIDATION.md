@@ -1,6 +1,6 @@
 # One monitor with fewer implementations
 
-Phases 13–15 implemented locally · Phases 16–17 proposed · December 7, 2026
+Phases 13–16 implemented locally · Phase 17 proposed · December 8, 2026
 
 This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
@@ -158,25 +158,107 @@ builds before drawing conclusions about performance.
 
 ## Phase 16 · Prove each remaining workflow
 
-Use the [entry-point contract](WORKSPACES.md#existing-links) to build a table
-of executable cases for each server type. Record the starting URL, user action,
-expected selection, allowed requests, expected evidence and return position.
-Run each case against the existing reader first. Then run it against its proposed
-replacement with the same synthetic input. A link back to the old reader still
-counts as a dependency.
+**Decision** — Keep every [existing link](WORKSPACES.md#existing-links).
+The file and pipe instructions are ready for a bookmark trial. Every evidence
+reader still has at least one job that would be lost if we removed it today.
 
-| Existing entry | Proposed home and evidence still required | Decision |
+The [paired browser cases](../browser-tests/reader-paths.test.mjs) open the
+existing reader first, then use the same collector and input in Watch. The
+[history cases](../browser-tests/history.test.mjs) do the same for two saved
+datasets. Run these from the repository root after [browser setup](TESTING-DASHBOARDS.md#automated-checks).
+
+```sh
+cargo build --locked
+node --test browser-tests/reader-paths.test.mjs browser-tests/history.test.mjs
+```
+
+### What each path proves
+
+| Server and starting action | Same task in the monitor | Evidence and return position |
 | --- | --- | --- |
-| File or pipe `/activity` | **Sources → How to add agent activity** must show the separate launch and demo instructions, keep ingestion running and return to the original file. Verify no port scan, agent startup or capture. | First small trial. Only the file-server instructions can go. |
-| `/logs` and `/logs?source=ID` | **Inspect → Measurements and parsing** needs the exact chart tables, session and rolling totals, comparison windows, fatal filter, retained paused totals and ingestion diagnostics. Prove independently advancing charts, removed-file handling and desktop counts without raw previews. | Keep live diagnostics while Inspect depends on the chart tab. |
-| `/activity/reliability` | **Inspect → Reliability and export** and the **time selector** need unanchored cross-group comparison, project/client/origin filters, both clocks, group and member paging, ranks, witnesses and complete pinned exports. Open the exported file after stopping the collector. | Try one pinned group first. Keep the comparison reader for every unsupported query. |
-| `/mcp` and MCP-only `/activity` | **Find activity**, **Inspect** and **Sources** need the standalone MCP timeline, client/server and time filters, grouped failures, duplicates and offsets, safe copy, freshness, missed input and explicit Latest evidence. Prove recovery within the same run on an MCP-only server. | Keep until this works with no AI activity store. |
-| AI `/activity`, root `?view=…` and trace replay | **Find activity** must cover source-time navigation, live follow and pause, advanced filters, grouped Problems, coverage, gated input and turn details, replay and older collectors without a searchable revision. Start with no selected row. | Last candidate. A frozen receipt search cannot replace a live source-time timeline on its own. |
-| Offline incident server at `/` and the restricted chat panel | Reopen the bundle with the collector stopped. Verify the panel receives only the selected chat through its bridge and requires an explicit scope change. | Keep both. Their access boundaries are part of the product. |
+| File or stdin · open `/activity` and follow Monitor | At `/monitor` inspect the first error. Expand **Sources → How to add agent activity** while another line arrives. | Both show `tell-tail ai --open`, the separate demo and the existing collector option. Esc returns focus to Sources with the first error frozen. Go live shows the second. No startup, tracing, port scan or new tab. |
+| Pipe · open `/logs`. Registered file · open `/logs?source=ID`. Read the tables and filter to fatal. | Follow Monitor with the same source query. Inspect **FATAL stopped → Measurements and parsing**. | Three records, zero unknowns and the same parse failure count. The chart shows one warning, two errors and one fatal on its own. Back focuses the frozen fatal preview. The unrelated launch error stays out. |
+| AI demo · open `/activity/reliability?by=execution&clock=receipt&range=all`. Follow p95, then Investigate and preview the export. | From `/` inspect the failed `status` call. Choose **Reliability and export → All retained → This execution**. | Same collector and revision, identical ranked rows, rank 3 of 3 at 265 ms, byte-identical four-record downloads. Back focuses the frozen failure. |
+| AI history · open `/activity/reliability?dataset=saved&range=all&by=tool&clock=source` and repeat with `dataset=unmatched`. Inspect the group. | From a frozen receipt choose each dataset in the time selector. Preview, check the members, inspect a record and save. | Identical download URLs and bytes for each dataset, including generation, revision and retention floor. Four saved calls stay separate from one undated import. Esc restores the original minute and frozen receipt. |
+| MCP only · open `/mcp?view=timeline`, then `/activity`. Inspect the failure at byte 0. | Follow Monitor and inspect **Recovered after 2s** without an AI store. | Same failure and Ready IDs. A tied Ready and another run cannot prove recovery. Back focuses the frozen recovery even after the failure leaves the three previews. |
+| AI demo · open `/?view=tools`. AI trace replay · open `/`. Inspect the failed call. | Start with no selection at `/monitor?source=999` or an empty `/monitor` for replay. Choose **Find activity → Tools** and select **All retained** for replay. | Same ID, title, synthetic origin and UTC source time. At 360 px, Esc focuses the result, then returns to Find on the original frozen missing or empty view. |
+| [Offline incident](../browser-tests/incident.test.mjs) · stop the collector, open the downloaded file at its own `/` | Follow p95 to the record in the bundle. | The same rank and 265 ms witness resolve with file-local IDs. Return through the incident overview. Keep this independent reader. |
+| [Chat panel](../browser-tests/panel/activity.test.mjs) · open each chat through the host bridge | Inspect, press Esc and resume. Explicitly toggle **All desktop activity** and switch back. | Esc preserves the frozen chat. Changing scope clears the selection. A late desktop result cannot repopulate chat scope. Keep the restricted panel. |
 
-The live `/` and `/monitor` already open Watch. Preserve both aliases. Keep CLI,
-JSON, Prometheus, webhook, snapshot and incident formats stable. Leave parsers,
-intake stores and API routes in place when deleting a page.
+### Permitted reads
+
+For the paired journeys, allow the named documents, local assets and same-origin
+GETs below. Watch polls `/api/monitor/browser`. The right column lists additional
+reads inside the monitor. Opening instructions or evidence must never leak an
+input, start another event stream or change configuration. The registered-file
+fixture adds its file before observation starts.
+
+| Task | Existing reader | Inside Watch or Inspect |
+| --- | --- | --- |
+| Agent instructions | Static `/activity` | `/api/log-sources` for Sources. Expanding the instructions needs no request. |
+| Log totals | `/api/events` and snapshot recovery at `/api/snapshot`, or both under `/api/log-sources/ID/` | None |
+| Live reliability | `/api/activity/events` and `/api/activity/reliability` with its `/evidence`, `/preview` and `/download` endpoints | The pinned reliability endpoints. Preview precedes download. |
+| Saved and unmatched | Reliability endpoints and `/api/activity/history` for retention status | Same, plus `/api/activity/item/ID` for the selected member. Keep the dataset and pin. |
+| MCP recovery | `/api/mcp/` events, history, snapshot and event by ID, plus `/api/traces/` events and calls | None |
+| AI and replay calls | `/api/log-sources` and `/api/activity/` events, snapshot, sources, bins, items and item by ID | Pinned `/api/activity/items` and `/api/activity/item/ID` only. No input or turn lookup. |
+| Incident and panel | Bundle-local reliability, evidence and item reads for incidents. Host resource or tool calls scoped to the current chat for the panel. | Neither crosses into the live monitor. |
+
+### Why the other readers stay
+
+- **Logs** still owns [exact tables and fatal filtering](../browser-tests/dashboard.test.mjs),
+  rolling totals and adjacent windows. Inspect links out for [independently advancing charts](../browser-tests/monitor.test.mjs).
+  Preserve [paused totals](../browser-tests/monitor-sources.test.mjs),
+  [removed registrations](../browser-tests/log-sources.test.mjs) and
+  [desktop counts without raw previews](../browser-tests/workspaces.test.mjs).
+- **Reliability** still owns [unanchored comparisons](../browser-tests/reliability.test.mjs)
+  and workspace, client and origin filters. Prove both clocks, group and member
+  paging, rank, witness and export for each supported query before switching it.
+  The time selector still links out for source and workspace filters.
+- **MCP diagnostics** still owns [search, filters, grouped failures, safe copy,
+  offsets and Latest evidence](../browser-tests/mcp.test.mjs). Preserve mirror
+  counts, freshness, limits, missed input and [MCP-only replay](../browser-tests/tool-trace.test.mjs).
+  The comparison exposed false recovery in the [issue summary](../src/mcp/store.rs).
+  It now uses the first strictly later Ready in the same run, even when events
+  arrive out of order. An undated failure leaves recovery unproven.
+- **AI activity** still owns [live follow and pause, source-time navigation,
+  advanced filters](../browser-tests/activity.test.mjs), grouped Problems,
+  coverage, [private detail on request](../browser-tests/tool-trace.test.mjs)
+  and [collectors without a searchable revision](../browser-tests/entry.test.mjs).
+  Find searches a frozen receipt window. Replay receipt time can differ from
+  source time, so the test expands the range explicitly.
+
+### Local verification
+
+All 143 headless checks, both native tab tests and the separate chat isolation
+test passed. Library tests and Clippy passed in the default, no-default and
+snapshot-notifications builds. The targeted web, CLI and history tests passed.
+The opt-in macOS launchd test stayed skipped. All nine Watch captures match
+after updating the [Sources screenshot](guides/screens/file-controls.png).
+The six-developer study remains open.
+
+In six runs per build, `mcp --once` read 400 synthetic failures, each followed
+by Ready at one and two seconds in the same run. Both builds retained 1,200
+events and 400 groups. For all 40 groups visible in each summary, Phase 15
+reported two seconds. Phase 16 correctly reported one second.
+
+The file comparison used three runs per debug build on the same Mac. Two
+Chromium tabs followed one file. After the first error appeared in both tabs,
+10,001 more errors evicted it. These short runs report medians and do not
+establish a speed difference.
+
+| Measurement | Phase 15 | Phase 16 |
+| --- | ---: | ---: |
+| Collector handles to the file | 1 | 1 |
+| Reads per tab in three idle seconds | 7 | 7 |
+| Collector CPU while idle | 1.66% | 1.65% |
+| First error visible in both tabs | 284 ms | 286 ms |
+| Last error visible after the burst | 790 ms | 798 ms |
+| Collector RSS after eviction | 13,296 KiB | 13,312 KiB |
+| Shutdown | 257 ms | 253 ms |
+
+Keep the live `/` and `/monitor` aliases, CLI, JSON, Prometheus, webhooks,
+snapshots and incident formats stable. Removing a page must leave parsers,
+intake stores and API routes intact.
 
 ## Phase 17 · Remove one obsolete page at a time
 
