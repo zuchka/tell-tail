@@ -38,6 +38,12 @@ function metricLink(row,key,link) {
   a.dataset.metric=key;
   return a;
 }
+function percentileLink(row,key,link) {
+  const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
+  const a=link(text,p.href); a.dataset.metric=key;
+  a.setAttribute('aria-label',name(key)+', '+text);
+  return a;
+}
 function rate(td,row,key,link) {
   const {numerator, denominator}=row.rates[key];
   td.append(metricLink(row,numerator,link),' / ',metricLink(row,denominator,link));
@@ -81,14 +87,89 @@ export function summary(target,data,by,link) {
     if (!mcp) {
       for (const key of ['execution','tool_result','timing']) rate(tr.insertCell(),row,key,link);
       for (const key of ['p50','p95']) {
-        const p=row.percentiles[key], text=p.witness ? p.witness.ms+' ms' : 'Unavailable';
-        const a=link(text,p.href); a.dataset.metric=key;
-        a.setAttribute('aria-label',name(key)+', '+text);
-        tr.insertCell().append(a);
+        tr.insertCell().append(percentileLink(row,key,link));
       }
     }
   }
 }
+// A frozen page contains group totals, not a time series. Keep the page's
+// own drill links and never infer a minute of activity from those totals.
+export function historicalSummary(target, data, by, link, label) {
+  if (!data.rows.length) return summary(target, data, by, link);
+  const heading = el('h2');
+  heading.append(label + ' · ', link(data.total, data.summary_href), Number(data.total) === 1 ? ' group' : ' groups');
+  const layout = el('div', 'archive');
+  const rail = el('aside', 'archive-rail');
+  rail.setAttribute('aria-label', 'Saved groups');
+  const focus = el('section', 'archive-focus');
+  focus.setAttribute('aria-label', 'Selected group');
+  target.append(heading, layout);
+  if (data.rows.length > 1) layout.append(rail);
+  layout.append(focus);
+
+  function select(index) {
+    const row = data.rows[index];
+    for (const [i, button] of [...rail.children].entries()) {
+      button.setAttribute('aria-pressed', String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    }
+    const title = el('div', 'archive-title');
+    title.append(el('h3','',groupName(row.dimensions)), link('Inspect',row.investigation_href));
+    const context = el('p','context',dimensions(row.dimensions));
+    const totals = el('div', 'archive-totals');
+    for (const key of ['calls','reported_failure','observations','failures','recovered']) {
+      const cell = row.metrics[key];
+      if (!cell) continue;
+      const tone = !cell.value || key === 'observations' || key === 'calls' ? '' : key === 'recovered' ? 'recovered' : 'failed';
+      const item = el('div', tone);
+      item.append(name(key) + ' ', el('strong','',cell.value));
+      totals.append(item);
+    }
+    focus.replaceChildren(title, context, totals);
+    const body = table(focus, ['Measurement', 'Evidence']);
+    function add(label) {
+      const tr = body.insertRow(), th = el('th','',label);
+      th.scope = 'row';
+      tr.append(th);
+      return tr.insertCell();
+    }
+    for (const key of Object.keys(labels).filter(k => row.metrics[k])) {
+      add(name(key)).append(metricLink(row,key,link));
+    }
+    if (row.metrics.calls) {
+      for (const [key,label] of [['execution','Execution failed / known'],['tool_result','Tool errors / known'],['timing','Timed / eligible']]) {
+        rate(add(label),row,key,link);
+      }
+      for (const key of ['p50','p95']) {
+        add(name(key)).append(percentileLink(row,key,link));
+      }
+    }
+  }
+  function choose(index) {
+    history.replaceState({...history.state, groupIndex:index}, '');
+    select(index);
+  }
+  if (data.rows.length > 1) {
+    data.rows.forEach((row, index) => {
+      const button = el('button');
+      const count = row.metrics.calls ?? row.metrics.observations;
+      button.append(el('strong','',groupName(row.dimensions)), el('span','',dimensions(row.dimensions)),
+        el('span','',(row.metrics.calls ? 'Calls · ' : 'Observations · ') + count.value));
+      button.onclick = () => choose(index);
+      button.onkeydown = e => {
+        const next = {ArrowUp:index-1, ArrowDown:index+1, Home:0, End:data.rows.length-1}[e.key];
+        if (!rail.children[next]) return;
+        e.preventDefault();
+        choose(next);
+        rail.children[next].focus();
+      };
+      rail.append(button);
+    });
+  }
+  const saved = history.state?.groupIndex;
+  select(Number.isInteger(saved) && data.rows[saved] ? saved : 0);
+}
+
 export function evidence(target,data,link) {
   const s=data.selection, heading=el('h2');
   const first=new URL(data.href,location.origin); first.searchParams.delete('cursor');

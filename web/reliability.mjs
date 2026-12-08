@@ -1,5 +1,5 @@
 import {el} from './activity-format.mjs';
-import {summary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
+import {summary,historicalSummary,evidence,record,stamp,coverageText} from './reliability-render.mjs';
 
 const $=id=>document.getElementById(id);
 const base='/api/activity/reliability', path='/activity/reliability';
@@ -60,6 +60,7 @@ function controls(q) {
   const custom=q.has('until') && Number(q.get('until'))-Number(q.get('since'))!==3_600_000;
   if (custom && !form.elements.range.querySelector('[value=custom]')) form.elements.range.add(new Option('Selected interval','custom'));
   form.elements.range.value=custom?'custom':q.get('range')==='all'?'all':'hour';
+  $('refresh').textContent=q.has('dataset')?'Latest saved snapshot':'Refresh to current evidence';
   $('refresh').href=path+'?'+currentQuery(q);
   $('summary-link').href=path+'?'+summaryQuery(q);
 }
@@ -116,7 +117,7 @@ document.addEventListener('click',e=>{
   if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     // The same drill may be linked from a count, a percentage and an expanded list.
     const same=[...document.links].filter(n=>n.href===a.href);
-    history.replaceState({focus:a.href,occurrence:same.indexOf(a)},'');
+    history.replaceState({...history.state,focus:a.href,occurrence:same.indexOf(a)},'');
   }
 });
 function restoreFocus() {
@@ -217,7 +218,10 @@ async function load() {
       projectOptions(data);
       pinned=new URL(data.href,location.origin).searchParams;
       history.replaceState(history.state,'',path+'?'+pinned);controls(pinned);
-      if(drill) evidence(results,data,link); else summary(results,data,pinned.get('by'),link);
+      if(drill) evidence(results,data,link);
+      else if(pinned.has('dataset')) historicalSummary(results,data,pinned.get('by'),link,
+        pinned.get('dataset')==='unmatched'?'Unmatched imports':'Saved history');
+      else summary(results,data,pinned.get('by'),link);
       if(data.selection?.preview_href)offerSave(results,data.selection);
       if(data.next_href){const nav=el('nav');nav.append(link('Next page',data.next_href));results.append(nav);}
       $('coverage').textContent=coverageText(data.coverage);
