@@ -2,6 +2,8 @@ use super::log::{LogView, MARKS, Mark};
 use crate::{parse::Level, snapshots::PublishedSnapshot, stats::State};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "web")]
+pub const MAX_BYTES: usize = 512 * 1024;
 pub const VERSION: u8 = 1;
 pub const MAX_ROWS: usize = 64;
 pub const MAX_NOTES: usize = 20;

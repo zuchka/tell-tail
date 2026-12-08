@@ -5,6 +5,7 @@ mod browser;
 pub mod incident;
 mod log_sources;
 pub mod mcp;
+mod monitor;
 mod socket;
 mod trace;
 

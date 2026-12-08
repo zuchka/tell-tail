@@ -30,6 +30,7 @@ use tokio::{
 
 #[derive(Clone)]
 struct App {
+    monitor: Arc<std::sync::Mutex<super::monitor::Monitor>>,
     shared: Shared,
     activity: Option<crate::activity::runtime::Shared>,
     traces: crate::tool_trace::live::Shared,
@@ -59,6 +60,7 @@ pub fn run(args: &Args, signals: &crate::runtime::Signals) -> io::Result<i32> {
         listener,
         host,
         args.open,
+        args.demo,
         &mut running,
         signals,
         sources,
@@ -73,6 +75,7 @@ async fn serve(
     listener: TcpListener,
     host: String,
     open: bool,
+    demo: bool,
     running: &mut Running,
     signals: &crate::runtime::Signals,
     sources: Arc<std::sync::Mutex<crate::log_sources::Manager>>,
@@ -99,6 +102,10 @@ async fn serve(
         streams: Arc::new(Semaphore::new(STREAMS)),
         host: host.clone(),
     };
+    let monitor = Arc::new(std::sync::Mutex::new(super::monitor::Monitor::new(
+        crate::monitor::collector::Collector::new(running, demo),
+        sources.clone(),
+    )));
     let source_app = super::log_sources::App {
         manager: sources,
         host: host.clone(),
@@ -106,6 +113,7 @@ async fn serve(
     };
     let app = router(
         App {
+            monitor,
             shared: running.shared.clone(),
             activity: running.activity.clone(),
             traces: running.traces.clone(),
@@ -442,6 +450,12 @@ fn router(app: App, log_app: super::App) -> Router {
                     [(header::CONTENT_TYPE, "text/javascript")],
                     include_str!("../../web/traces.mjs"),
                 )
+            }),
+        )
+        .route(
+            "/api/monitor/snapshot",
+            get(|State(app): State<App>, request: Request| async move {
+                super::monitor::read(app.monitor, request).await
             }),
         )
         .route("/api/mcp/snapshot", get(snapshot))

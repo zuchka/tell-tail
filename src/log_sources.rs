@@ -138,6 +138,13 @@ impl Source {
         source
     }
 }
+pub(crate) struct MonitorInput {
+    pub id: u64,
+    pub label: String,
+    pub paused: bool,
+    pub publication: Option<PublishedSnapshot>,
+}
+
 pub struct Manager {
     path: Option<PathBuf>,
     _lock: Option<File>,
@@ -352,6 +359,22 @@ impl Manager {
                 )
             })
     }
+    pub(crate) fn monitor_inputs(&self) -> Vec<MonitorInput> {
+        self.sources
+            .iter()
+            .map(|s| MonitorInput {
+                id: s.saved.id,
+                label: s.saved.config.name.escape_debug().to_string(),
+                paused: !s.saved.enabled,
+                publication: if s.saved.enabled {
+                    s.running.as_ref().map(|r| r.snapshot_reader().latest())
+                } else {
+                    None
+                },
+            })
+            .collect()
+    }
+
     pub fn list(&self) -> serde_json::Value {
         let sources:Vec<_>=self.sources.iter().map(|s|{
             let snapshot=s.running.as_ref().map(Running::snapshot);

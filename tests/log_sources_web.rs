@@ -303,3 +303,79 @@ fn browser_delete_accepts_an_empty_body_without_content_length() {
     socket.read_to_string(&mut response).unwrap();
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
 }
+
+#[test]
+fn terminal_projection_reuses_managed_sessions_and_rejects_implicit_or_scoped_access() {
+    const ROUTE: &str = "/api/monitor/snapshot";
+    const HEADER: &str = "X-Tell-Tail-Monitor: 1\r\n";
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("worker.log");
+    fs::write(&file, "ERROR original\n").unwrap();
+    let m = Monitor::start(root.path());
+    for header in [
+        String::new(),
+        format!("{HEADER}X-Tell-Tail-Thread: private\r\n"),
+        format!("{HEADER}Origin: http://elsewhere.invalid\r\n"),
+    ] {
+        assert!(
+            m.status_line("GET", ROUTE, "", &header)
+                .unwrap()
+                .contains("403")
+        );
+    }
+    assert!(
+        m.status_line("GET", &format!("{ROUTE}?scope=all"), "", HEADER)
+            .unwrap()
+            .contains("403")
+    );
+    assert!(
+        m.status_line("POST", ROUTE, "", HEADER)
+            .unwrap()
+            .contains("405")
+    );
+    let (code, v) = m.call(
+        "POST",
+        "/api/log-sources",
+        serde_json::json!({"name":"worker","path":file,"from":"start"}),
+    );
+    assert_eq!(code, 201);
+    let id = v["id"].as_u64().unwrap();
+    m.until(id, "1");
+    let read = || {
+        let mut response = String::new();
+        m.request("GET", ROUTE, "", HEADER)
+            .unwrap()
+            .read_to_string(&mut response)
+            .unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert!(response.len() < 513 * 1024);
+        let f: serde_json::Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(f["version"], 1);
+        assert_eq!(f["rows"].as_array().unwrap().len(), 1);
+        f["rows"][0].clone()
+    };
+    let row = read();
+    let session =
+        m.call("GET", "/api/log-sources", serde_json::Value::Null).1["sources"][0]["session_id"]
+            .clone();
+    assert_eq!(row["revision"], session);
+    assert_eq!(row["notes"][0]["title"], "ERROR original");
+    assert_eq!(read()["revision"], row["revision"]);
+    for action in ["pause", "resume"] {
+        let response = m.call(
+            "POST",
+            &format!("/api/log-sources/{id}"),
+            serde_json::json!({"action":action}),
+        );
+        assert_eq!(response.0, 200);
+        std::thread::sleep(Duration::from_millis(200));
+        let new = read();
+        assert_eq!(new["key"], row["key"]);
+        if action == "pause" {
+            assert_eq!(new["status"], "Paused");
+        } else {
+            assert_ne!(new["revision"], row["revision"]);
+        }
+    }
+}
