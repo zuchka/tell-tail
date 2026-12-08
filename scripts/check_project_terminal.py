@@ -28,15 +28,16 @@ def project(home):
         t.expect("LIVE", "api.log", key=b"\r", absent=["worker.log"])
         t.quit()
     with Pane(home, "project") as t:
-        t.expect("LIVE", "api.log", absent=["Project sources", "worker.log"])
-        t.quit()
-    with Pane(home, "project", "--choose") as t:
-        t.expect("[x] logs/api.log", "[ ] logs/worker.log")
+        t.expect("LIVE", "api.log", "s Settings", absent=["Project sources", "worker.log"])
+        t.expect("[x] logs/api.log", "[ ] logs/worker.log", key=b"s")
+        append(api, "ERROR while-choosing")
+        t.expect("LIVE", "while-choosing", key=b"\x1b")
+        t.expect("[x] logs/api.log", "[ ] logs/worker.log", key=b"s")
         t.expect("2 selected", key=b"\x1b[B ")
         t.expect("LIVE", "worker.log", "api.log", key=b"\r")
         t.resize(80, 24)
         append(api, "ERROR project-error")
-        t.expect("Last receipt", "project-error", "worker.log")
+        t.expect("Last receipt", "project-error", "worker.log", "s Settings")
         t.expect("FROZEN", "Recent evidence", key=b"\r")
         t.expect("LIVE", key=b" ")
         t.quit()
@@ -97,6 +98,8 @@ def desktop(home):
         t.quit()
     with Pane(home, "project") as t:
         t.expect("LIVE", "Codex MCP", absent=["Claude", "Project sources"])
+        t.expect("Project sources", "[x] Codex Desktop MCP", key=b"s")
+        t.expect("LIVE", "app.log", key=b" \r", absent=["Codex MCP"])
         t.quit()
 
 
@@ -113,8 +116,9 @@ def history(home):
         t.quit()
     db = home / "history/history.sqlite3"
     assert db.is_file()
-    with Pane(home, "project", "--choose") as t:
-        t.expect("[x] Remember activity for 7 days", "[x] api.log")
+    with Pane(home, "project") as t:
+        t.expect("LIVE", "s Settings")
+        t.expect("[x] Remember activity for 7 days", "[x] api.log", key=b"s")
         t.resize(80, 24)
         t.expect("Stop saving", "stay on disk", key=b"\x1b[A \r")
         t.expect("LIVE", "api.log", key=b"y")
@@ -159,6 +163,8 @@ def managed(home):
             event(home, 21, "other", "ready")
             append(log, "ERROR mixed-example")
             t.expect("1 failed", "mixed-example", absent=["unselected", "docs MCP"])
+            t.expect("Project sources", "[x] Codex tools", "[x] Inspect commands", key=b"s")
+            t.expect("LIVE", "1 failed", "mixed-example", key=b"\x1b")
             t.expect("FROZEN", "Host", key=b"\x1b[B\r")
             t.quit()
         assert child.poll() is None

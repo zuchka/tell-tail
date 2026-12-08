@@ -44,8 +44,9 @@ impl Write for SharedWriter {
         self.0.borrow_mut().flush()
     }
 }
+type Screen = Terminal<CrosstermBackend<SharedWriter>>;
 struct Restore {
-    terminal: Option<Terminal<CrosstermBackend<SharedWriter>>>,
+    terminal: Option<Screen>,
     writer: Rc<RefCell<StdoutWriter>>,
 }
 fn restore_screen() {
@@ -137,13 +138,14 @@ pub(crate) fn run_sources(
 ) -> io::Result<i32> {
     let mut session = session::Session::new(None, paths)?;
     session.read_only(read_only);
-    watch_sources(signals, session, source)
+    watch_sources(signals, session, source, None)
 }
 
 fn watch_sources(
     signals: &crate::runtime::Signals,
     mut session: session::Session,
     mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+    mut editor: Option<&mut project::Editor<'_>>,
 ) -> io::Result<i32> {
     let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
     let terminal = restore.terminal.as_mut().expect("active terminal");
@@ -151,6 +153,16 @@ fn watch_sources(
         let view = session.sources(source()?);
         let area = terminal.draw(|frame| session.draw(frame, &view))?.area;
         if let Some(key) = session.poll(&signals.requested)? {
+            if let Some(editor) = &mut editor
+                && key == crossterm::event::KeyCode::Char('s')
+                && monitor::fits(area)
+                && session.can_choose()
+            {
+                if editor.open(signals, terminal)? {
+                    return Ok(0);
+                }
+                continue;
+            }
             session.handle(key, view, area);
         }
     }

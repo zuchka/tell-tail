@@ -1,4 +1,4 @@
-//! A first-run source picker. Once confirmed, Watch and Inspect own the terminal.
+//! Choose on first run or reopen the picker from live project Watch.
 mod desktop;
 mod options;
 use super::{
@@ -247,9 +247,12 @@ impl Picker {
         height.saturating_sub(6 + COUNT + usize::from(COUNT > 0))
     }
 
-    fn choose(&mut self, root: &Path, signals: &Signals) -> io::Result<Option<bool>> {
-        let mut guard = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
-        let terminal = guard.terminal.as_mut().unwrap();
+    fn choose(
+        &mut self,
+        root: &Path,
+        signals: &Signals,
+        terminal: &mut super::Screen,
+    ) -> io::Result<Option<bool>> {
         while signals.requested.load(Ordering::Relaxed) == 0 {
             let size = terminal.draw(|f| self.draw(f, root))?.area;
             if !event::poll(Duration::from_millis(200))? {
@@ -267,8 +270,15 @@ impl Picker {
                     .store(signal_hook::consts::SIGINT as usize, Ordering::Relaxed);
                 return Ok(None);
             }
+            if key.code == KeyCode::Char('q') && self.prompt.is_none() {
+                let _ =
+                    signals
+                        .requested
+                        .compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed);
+                return Ok(None);
+            }
             if !super::monitor::fits(size) {
-                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
+                if key.code == KeyCode::Esc {
                     return Ok(None);
                 }
                 continue;
@@ -276,7 +286,6 @@ impl Picker {
             self.message.clear();
             if self.confirming {
                 match key.code {
-                    KeyCode::Char('q') => return Ok(None),
                     KeyCode::Esc | KeyCode::Char('n') => self.confirming = false,
                     KeyCode::Char('y') => {
                         self.confirming = false;
@@ -340,7 +349,7 @@ impl Picker {
                         self.message = e.to_string();
                     }
                 }
-                KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
+                KeyCode::Esc => return Ok(None),
                 KeyCode::Enter | KeyCode::Char('w') => {
                     let save = key.code == KeyCode::Enter;
                     let pending = self.options.pending(self.show_tools());
@@ -363,6 +372,28 @@ impl Picker {
     }
 }
 
+/// Keep the current readers alive while editing, including on cancellation.
+/// Only a confirmed selection hands off to a new set of readers.
+pub(super) struct Editor<'a> {
+    root: &'a Path,
+    sources: &'a [Source],
+    next: Option<(Vec<Source>, bool)>,
+}
+
+impl Editor<'_> {
+    pub(super) fn open(
+        &mut self,
+        signals: &Signals,
+        terminal: &mut super::Screen,
+    ) -> io::Result<bool> {
+        let mut picker = Picker::new(self.root, Some(self.sources.to_vec()))?;
+        if let Some(save) = picker.choose(self.root, signals, terminal)? {
+            self.next = Some((picker.selected, save));
+        }
+        Ok(self.next.is_some())
+    }
+}
+
 pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     if !super::available() {
         return Err(io::Error::other(
@@ -370,45 +401,69 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
         ));
     }
     let root = root.canonicalize()?;
-    let signals = Signals::install()?;
     let settings = Settings::for_root(&root)?;
     let saved = settings.load()?;
-    let (sources, save) = if !choose
+    let (mut sources, mut save) = if !choose
         && let Some(sources) = &saved
         && files(&root, sources).is_ok()
+        && (!sources.contains(&Source::CodexTools) || Options::read().can_resume())
     {
         (sources.clone(), false)
     } else {
+        let signals = Signals::install()?;
         let mut picker = Picker::new(&root, saved)?;
-        let Some(save) = picker.choose(&root, &signals)? else {
+        let mut guard = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
+        let Some(save) = picker.choose(&root, &signals, guard.terminal.as_mut().unwrap())? else {
             let sig = signals.requested.load(Ordering::Relaxed);
-            return Ok(if sig == 0 { 0 } else { 128 + sig as i32 });
+            return Ok(if sig <= 1 { 0 } else { 128 + sig as i32 });
         };
         (picker.selected, save)
     };
-    let paths = files(&root, &sources)?;
+    loop {
+        let mut editor = Editor {
+            root: &root,
+            sources: &sources,
+            next: None,
+        };
+        let code = watch(&mut editor, save.then_some(&settings))?;
+        let Some(next) = editor.next else {
+            return Ok(code);
+        };
+        (sources, save) = next;
+    }
+}
+
+fn watch(editor: &mut Editor<'_>, save: Option<&Settings>) -> io::Result<i32> {
+    let signals = Signals::install()?;
+    let sources = editor.sources;
+    let paths = files(editor.root, sources)?;
     let session = Session::project(&paths)?;
     let tools = sources.contains(&Source::CodexTools);
     if tools && let Some(receiver) = desktop::receiver() {
-        return desktop::managed(receiver, &sources, &signals, |read| {
-            if save {
-                settings.save(&sources)?;
+        return desktop::managed(receiver, sources, &signals, |read| {
+            if let Some(settings) = save {
+                settings.save(sources)?;
             }
-            super::watch_sources(&signals, session, read)
+            super::watch_sources(&signals, session, read, Some(editor))
         });
     }
-    let mut desktop = desktop::Desktop::start(&sources, &signals)?;
-    if save {
-        settings.save(&sources)?;
+    let mut desktop = desktop::Desktop::start(sources, &signals)?;
+    if let Some(settings) = save {
+        settings.save(sources)?;
     }
-    super::watch_sources(&signals, session, || {
-        let mut f = match &mut desktop {
-            Some(desktop) => desktop.frame(crate::mcp::time::now_ms())?,
-            None => Frame::new("project".into(), crate::mcp::time::now_ms()),
-        };
-        if tools {
-            f.push(desktop::offline(f.at_ms));
-        }
-        Ok(f)
-    })
+    super::watch_sources(
+        &signals,
+        session,
+        || {
+            let mut f = match &mut desktop {
+                Some(desktop) => desktop.frame(crate::mcp::time::now_ms())?,
+                None => Frame::new("project".into(), crate::mcp::time::now_ms()),
+            };
+            if tools {
+                f.push(desktop::offline(f.at_ms));
+            }
+            Ok(f)
+        },
+        Some(editor),
+    )
 }

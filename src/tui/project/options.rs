@@ -43,6 +43,10 @@ impl Options {
         settings
     }
 
+    pub(super) fn can_resume(&self) -> bool {
+        self.tools() && !self.legacy
+    }
+
     pub(super) fn tools(&self) -> bool {
         self.chosen[0]
     }
