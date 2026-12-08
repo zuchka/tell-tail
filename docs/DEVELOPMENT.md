@@ -41,6 +41,9 @@ describe Watch and Inspect. The [implementation record](PLAN-MONITOR-IMPLEMENTAT
 covers the terminal, browser, chat panel, offline evidence and local verification.
 The [consolidation plan](PLAN-MONITOR-CONSOLIDATION.md) covers shared navigation,
 file followers, browser rendering and the evidence required to retire a reader.
+The [coding agent plan](PLAN-AGENT-SUPPORT.md) proposes how the project
+picker can discover agents, configure local capture and remember choices
+while keeping project activity separate.
 Use the [documentation migration plan](PLAN-ONE-MONITOR.md#one-path-through-the-docs)
 when preparing a new release.
 
