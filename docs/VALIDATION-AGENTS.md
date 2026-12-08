@@ -55,3 +55,7 @@ Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eig
 ## 3.2 · Authenticate per-agent bridge events on the bounded loopback receiver
 
 `cargo test --locked --lib tool_trace::receiver` passed three tests on real local sockets and a saturated queue. Wrong credentials, a different agent route, malformed or oversized events, private text, spaces in paths and the original Codex fixture were checked. Next, share service ownership and verify rollback.
+
+## 3.3a · Track private observer receipts and roll back failed activation
+
+`cargo test --locked --lib service::clients` passed. The disposable-file test checked failed verification, retry, credential reuse, inspection, concurrent edits and exact uninstall. Next, integrate service ownership.

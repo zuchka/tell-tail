@@ -15,6 +15,7 @@ use std::{
 };
 
 pub mod change;
+pub mod clients;
 pub(crate) mod health;
 mod lifecycle;
 #[cfg(feature = "desktop-panel")]

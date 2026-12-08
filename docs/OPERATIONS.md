@@ -182,3 +182,14 @@ works. At 80 × 24, a single file or pipe expands into a chart and error
 table. With [several sources](MONITORING.md#several-sources-at-80--24), the
 dock follows the highlighted row. See the
 [controls and display guide](MONITORING.md#reviewing-and-controlling-the-display).
+
+### Recover a reviewed observer change
+
+In the development picker, an owned observer has a private receipt with the
+original file, exact installed bytes and format version. Treat receipts like
+the original settings. They can contain existing secrets. The credential is
+in a separate private grant. If another program edited the file, Tell-Tail
+leaves it in place and reports a conflict. Reopen **s** after resolving a
+conflicting policy or client edit. Clearing a project row only hides it.
+Disabling an unchanged observer restores the original file or removes a
+file created by Tell-Tail.
