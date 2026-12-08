@@ -1,4 +1,4 @@
-//! Run the same inputs through both owners before sharing their policies.
+//! Exercise shared file rules through both owners.
 use super::files::Files;
 use crate::{
     cli::Args,
@@ -27,6 +27,12 @@ fn both_owners_reject_aliases_and_follow_a_missing_file_when_it_appears() {
     let mut browser = Manager::session(Some(primary.clone())).unwrap();
     terminal.add(peer.clone()).unwrap();
     let id = browser.add(config(&peer)).unwrap();
+    // The log does not exist yet, but both paths already name the same slot.
+    let link = dir.path().join("linked");
+    symlink(dir.path(), &link).unwrap();
+    let waiting = link.join("worker.log");
+    assert!(terminal.add(waiting.clone()).is_err());
+    assert!(browser.add(config(&waiting)).is_err());
     fs::write(&peer, "ERROR appeared\n").unwrap();
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {

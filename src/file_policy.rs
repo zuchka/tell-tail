@@ -18,13 +18,24 @@ pub(crate) fn valid_path(path: &Path) -> bool {
 }
 
 pub(crate) fn duplicate(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if let (Ok(x), Ok(y)) = (fs::metadata(a), fs::metadata(b)) {
+        return platform::same_file(&x, &y);
+    }
+    // A waiting log has no inode yet. Resolve its directory so that two
+    // paths through a symlink cannot start followers for the same future file.
     let resolve = |p: &Path| {
-        fs::canonicalize(p)
-            .or_else(|_| std::path::absolute(p))
-            .unwrap_or_else(|_| p.to_owned())
+        let path = std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+            && let Ok(dir) = fs::canonicalize(parent)
+        {
+            return dir.join(name);
+        }
+        path
     };
     resolve(a) == resolve(b)
-        || matches!((fs::metadata(a),fs::metadata(b)),(Ok(x),Ok(y)) if platform::same_file(&x,&y))
 }
 
 #[cfg(test)]
