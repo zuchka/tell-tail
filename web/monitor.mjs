@@ -239,7 +239,16 @@ function detail(row) {
     facts.push('Some error previews for this interval are unavailable.');
   }
   text($('facts'), facts.join('\n'));
-  text($('context').querySelector('div'), row.context.join('\n'));
+  // These counts belong to the same publication as the selected preview.
+  // The independent metrics reader can already be on a later revision.
+  const file = row.key !== 'desktop' && !!row.measure.Log;
+  text($('context').querySelector('summary'), file ? 'Measurements and parsing' : 'Source details');
+  text($('observed'), file ? 'Frozen at ' + clock(row.observed_ms) : '');
+  text($('measurements'), row.context.join('\n') || 'No retained measurements. Check this input in Sources.');
+  const charts = $('charts');
+  charts.hidden = !file;
+  if (file) charts.href = /^managed:[0-9]+$/.test(row.key) ? '/logs?source=' + row.key.slice(8) : '/logs';
+  else charts.removeAttribute('href');
   if (!note) $('context').open = true;
   const cursor = mark ?? note?.mark;
   if (cursor != null) $('strip').children[cursor].classList.add('chosen');
@@ -314,12 +323,9 @@ function paint() {
   text($('age'), row.last_ms === null ? 'No receipt yet' : 'Last ' + last(shown, row));
   text($('summary'), description);
   const link = $('diagnostics');
-  const managed = /^managed:[0-9]+$/.test(row.key);
-  link.hidden = false;
-  link.href = managed ? '/logs?source=' + row.key.slice(8) : row.measure.Calls
-    ? activity ? '/activity?view=tools' : '/mcp?view=traces'
-    : row.measure.Server ? '/mcp?view=timeline' : '/logs';
-  text(link, row.measure.Calls ? 'Tool details' : row.measure.Server ? 'MCP diagnostics' : 'Log diagnostics');
+  link.hidden = !(row.measure.Calls || row.measure.Server);
+  link.href = row.measure.Calls ? activity ? '/activity?view=tools' : '/mcp?view=traces' : '/mcp?view=timeline';
+  text(link, row.measure.Calls ? 'Tool details' : 'MCP diagnostics');
   strip($('strip'), row);
   detail(row);
   evidence(row);

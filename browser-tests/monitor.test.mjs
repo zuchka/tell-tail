@@ -49,6 +49,48 @@ test('Watch follows one real file through quiet seconds, freeze, and hostile pre
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
 });
 
+test('parsing stays with the selected file error while live charts advance in another tab', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tt-inspect-'));
+  t.after(() => rm(dir, { recursive:true, force:true }));
+  const file = join(dir, 'api.log');
+  await writeFile(file, '');
+  const { page, url } = await setup(t, [file, '--format', 'json']);
+  await page.setViewportSize({width:360,height:720});
+  await page.goto(url);
+  await wait(page, '#status', 'Following');
+  await appendFile(file, '{"level":"error","msg":"first"}\nbroken\nbad json\n{"level":"error","msg":"second"}\n');
+  await wait(page, '#finding', '2 errors');
+  const first = page.locator('#notes button').nth(1);
+  await first.click();
+  const receipt = await page.locator('#when').innerText();
+  assert.match(receipt, /#1$/);
+  const toggle = page.getByText('Measurements and parsing', {exact:true});
+  await toggle.click();
+  const snapshot = await page.locator('#measurements').innerText();
+  assert.match(snapshot, /50\.00% recognized/);
+  assert.match(snapshot, /Session · 4 records · 2 unknown/);
+  assert.match(snapshot, /2 parse failures/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const popup = page.waitForEvent('popup');
+  await page.locator('#charts').click();
+  const charts = await popup;
+  assert.equal(await charts.evaluate(() => window.opener), null);
+  await appendFile(file, '{"level":"error","msg":"later"}\n');
+  await wait(charts, '#total-records', '5');
+  await charts.close();
+  await page.bringToFront();
+  assert.equal(await page.locator('#measurements').innerText(), snapshot);
+  await toggle.click();
+  assert.equal(await page.locator('#when').innerText(), receipt);
+  assert.match(await page.locator('#preview').innerText(), /first/);
+  await page.locator('#back').click();
+  assert.ok(await first.evaluate(el => el === document.activeElement));
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
+  assert.doesNotMatch(await page.locator('#notes').innerText(), /later/);
+  await page.locator('#freeze').click();
+  await wait(page, '#notes', 'later');
+});
+
 test('final stdin keeps its last preview and labels incomplete seconds', async t => {
   const { page, server, url } = await setup(t);
   server.child.stdin.end('FATAL exit\n');

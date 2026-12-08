@@ -95,7 +95,9 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #detail { overflow-wrap: anywhere; font-size: 13px }
 #preview { white-space: pre-wrap; font: 13px/1.6 var(--mono); background: var(--subtle); padding: 12px 14px; border-radius: 5px; margin: 8px 0 }
 #facts, #context div { white-space: pre-wrap; color: var(--tt-muted) }
-#context summary { cursor: pointer; color: var(--tt-accent); margin-top: 6px }
+#context summary { cursor: pointer; color: var(--tt-accent); padding-block: 8px; font-weight: 550 }
+#measurements { line-height: 1.65 }
+#charts { display: inline-block; margin-top: 8px }
 .strip button.mark { min-height: 0; touch-action: manipulation }
 .mark.chosen { outline: 2px solid var(--tt-accent); outline-offset: 1px }
 body.inspecting .identity { flex-wrap: wrap }

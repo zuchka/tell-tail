@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,appendFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {chromium,monitor,monitorDesktop} from './helpers.mjs';
+import {chromium,monitor,monitorDesktop,openCharts} from './helpers.mjs';
 
 test('desktop diagnostics share real input, branding and appearance without exposing raw bodies',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'tell-tail-workspaces-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -50,11 +50,12 @@ test('stdin opens Watch and keeps collecting while diagnostics are open',async t
  await page.goto(server.url);
  await page.locator('#notes').getByText('ERROR Cache unavailable').waitFor();
  assert.equal(await page.locator('#rail').isVisible(),false);
- await page.getByRole('link',{name:'Log diagnostics'}).click();
- await page.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
- assert.equal(await page.locator('.tt-workspaces').count(),0);
- assert.match(await page.locator('#recent-errors').textContent(),/Cache unavailable/);
- await page.locator('.tt-monitor').click();
+ const charts=await openCharts(page);
+ await charts.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
+ assert.equal(await charts.locator('.tt-workspaces').count(),0);
+ assert.match(await charts.locator('#recent-errors').textContent(),/Cache unavailable/);
+ await charts.close();
+ assert.match(await page.locator('#preview').textContent(),/Cache unavailable/);
  await page.locator('#manage-monitor').click();
  await page.getByRole('link',{name:'How to add agent activity'}).click();
  assert.match(await page.locator('main').textContent(),/This session is monitoring a log stream/);

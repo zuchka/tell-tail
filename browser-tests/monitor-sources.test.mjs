@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, monitor, monitorDesktop } from './helpers.mjs';
+import { chromium, monitor, monitorDesktop, openCharts } from './helpers.mjs';
 import { parseMonitor } from '../web/monitor-frame.mjs';
 
 async function session(t) {
@@ -161,14 +161,18 @@ test('session log diagnostics and Watch round-trip the selected file, including 
   await page.goto(server.url);
   await page.locator('.source').nth(1).click();
   const id = (await page.locator('.source[aria-pressed=true]').getAttribute('data-key')).split(':')[1];
-  await page.locator('#diagnostics').click();
-  await page.locator('#recent-errors').getByText(/selected file/).waitFor();
-  assert.equal(page.url(), server.url + 'logs?source=' + id);
-  await page.locator('.monitor-link').click();
-  await page.locator('#name').getByText('worker.log').waitFor();
-  await page.locator('.source').first().click();
-  assert.equal(await page.locator('#diagnostics').getAttribute('href'), '/logs');
-  assert.equal(page.url(), server.url + 'monitor');
+  const charts = await openCharts(page);
+  await charts.locator('#recent-errors').getByText(/selected file/).waitFor();
+  assert.equal(charts.url(), server.url + 'logs?source=' + id);
+  await charts.locator('.monitor-link').click();
+  await charts.locator('#name').getByText('worker.log').waitFor();
+  await charts.locator('.source').first().click();
+  await charts.locator('#inspect').click();
+  assert.equal(await charts.locator('#charts').getAttribute('href'), '/logs');
+  assert.equal(charts.url(), server.url + 'monitor');
+  await charts.close();
+  assert.match(await page.locator('#preview').textContent(), /selected file/);
+  assert.equal(await page.locator('#state').textContent(), 'Frozen');
   await page.goto(server.url + 'monitor?source=999999');
   await page.locator('#missing').waitFor();
   assert.equal(await page.locator('#focus').isVisible(), false);

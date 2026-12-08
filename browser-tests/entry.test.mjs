@@ -31,7 +31,8 @@ test('a passive collector exposes counts while waiting for tool activity, withou
   assert.deepEqual(data.rows.map(r=>r.key), ['desktop']);
   assert.match(data.rows[0].context.join(' '), /Session · 2 records/);
   assert.doesNotMatch(JSON.stringify(data), /PRIVATE/);
-  await page.locator('#diagnostics').click();
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  await page.getByRole('link',{name:'Desktop log counts'}).click();
   await page.locator('#total-records').getByText('2',{exact:true}).waitFor();
 });
 

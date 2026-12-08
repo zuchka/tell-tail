@@ -38,7 +38,12 @@
         <pre id="preview"></pre>
         <div id="facts"></div>
         <a id="record-link" hidden>Full record at this snapshot</a>
-        <details id="context"><summary>Source details</summary><div></div></details>
+        <details id="context">
+          <summary>Source details</summary>
+          <strong id="observed"></strong>
+          <div id="measurements"></div>
+          <a id="charts" target="_blank" rel="noopener" hidden>Live charts and exact totals (new tab)</a>
+        </details>
       </div>
       <div id="watch">
         <div class="measure">
@@ -65,7 +70,7 @@
   </footer>
   <nav aria-label="Monitor options">
     <button id="manage-monitor" aria-haspopup="dialog">Sources</button>
-    <a id="diagnostics" href="/logs">Log diagnostics</a>
+    <a id="diagnostics" hidden></a>
     <button id="explore" aria-expanded="false" aria-controls="investigations" hidden>More</button>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
