@@ -20,13 +20,19 @@ In this [four-source example](sources.md), the host completed `run_tests` and re
 
 ## Search beyond the frozen previews
 
-**Source details → All tool calls** opens the live reader in another tab. To search across all types of activity, choose **Activity timeline** from Watch. Choose **Pause display**, search for `demo-deploy` and open **demo-deploy · status**. Search covers every retained page.
+Choose **Find activity** below Watch or press `/`. The minute freezes while collection continues. Choose **demo-deploy · status** in the results on the left, or type `demo-deploy` to narrow the list. The strip counts matching events across every page by the time Tell-Tail received them.
 
-![Activity filtered to one failed deployment check](screens/search.png "One result matches demo-deploy. Reset clears the search and filters.")
+![A failed status check beside the results for the frozen minute](screens/failed-call.png "The host reported a failure after 194 ms. The tool supplied no separate error verdict.")
 
-![Event evidence showing a failed status check and a 194 ms duration](screens/failed-call.png "The host reported a failure. The tool supplied no separate error verdict.")
+If the call is older, choose **All retained** to search this collector’s memory, including records read at startup. The Watch clock stays put. Use the [time selector](history.md) for saved history.
 
-Select **Show calls in this execution** to follow the whole run. For grouped failures, choose **Problems** in the timeline or **Failures only → Grouped problems** in Inspect.
+On a desktop collector, try **Connections**. In this separate example, a retry and an open arrived within five seconds of a close. Select a nearby event to compare the records, then choose **Previous** to retrace that step.
+
+![A connection close with a nearby retry and open in a 360 pixel panel](screens/search.png "The close was app-wide. It cannot tell you whether a particular chat failed.")
+
+In a narrow panel, **Results** returns to the selected row. **Back** restores the frozen Watch or Inspect view. **Go live** catches up.
+
+For grouped failures or advanced filters, choose **Full timeline (live, new tab)** and open **Problems**. The live timeline has its own filters and clock. **Source details → All tool calls** still opens the live call list directly.
 
 ## Watch your own desktop
 

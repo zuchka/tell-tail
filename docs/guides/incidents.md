@@ -12,7 +12,7 @@ In the [failed status example](reliability.md#start-with-one-failed-call), choos
 
 ## Start from the full reader
 
-For a replay, follow the [search example](reliability.md#compare-calls-from-a-replay). On a live agent collector, **Activity timeline → Tools & MCP → Reliability** works even when the source is missing from Watch.
+For a replay, follow the [search example](reliability.md#compare-calls-from-a-replay). On a live agent collector, choose **Find activity → Full timeline (live, new tab) → Tools & MCP → Reliability**. This works even when the source is missing from Watch.
 
 1. Filter by workspace, time or server. Choose **Tool execution** to follow one run across servers, or **MCP server execution** for a single server run.
 2. Select **Investigate** on the row you want. **Highlights** links to the first failure, slowest call, observed gap and confirmed recovery when available.
