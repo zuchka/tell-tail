@@ -146,6 +146,29 @@ pub fn run_files(
     }
 }
 
+pub(crate) fn run_sources(
+    signals: &crate::runtime::Signals,
+    paths: &[std::path::PathBuf],
+    mut source: impl FnMut() -> io::Result<crate::monitor::frame::Frame>,
+) -> io::Result<i32> {
+    let mut session = session::Session::new(None, paths)?;
+    let mut restore = open_terminal(StdoutWriter::new(signals.requested.clone())?)?;
+    let terminal = restore.terminal.as_mut().expect("active terminal");
+    while signals.requested.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        let mut live = source()?;
+        session.prepend_files(&mut live);
+        terminal.draw(|frame| {
+            session.draw(frame, &live);
+            session.overlay(frame);
+        })?;
+        if let Some(key) = session.poll(&signals.requested)? {
+            session.handle(key, Some(&live), true);
+        }
+    }
+    let sig = signals.requested.load(std::sync::atomic::Ordering::Relaxed);
+    Ok(if sig > 1 { 128 + sig as i32 } else { 0 })
+}
+
 pub fn draw(frame: &mut Frame, s: &Snapshot, frozen: bool, help: bool) {
     draw_review(frame, s, frozen, help, &Review::default());
 }

@@ -31,7 +31,7 @@ class Pane:
 
         self.proc = subprocess.Popen([BINARY, *args], cwd=cwd, stdin=subprocess.PIPE,
                                      stdout=self.slave, stderr=self.slave, preexec_fn=setup,
-                                     env={**os.environ, "TERM": "xterm-256color",
+                                     env={**os.environ, "HOME": str(cwd), "TERM": "xterm-256color",
                                           "NO_COLOR": "" if color else "1"})
 
     def resize(self, width, height):
@@ -142,6 +142,24 @@ def files(root):
     print("File and stdin: 1 → 2 → 4 → 5 → 1, focus, Inspect, resize, pause, rename, EOF and quit passed")
 
 
+def agents(root):
+    for mode in ("ai", "mcp"):
+        with Pane(root, mode, "--demo", "--output=tui", "--add-source=api.log",
+                  "--add-source=worker.log") as t:
+            t.expect("DEMO", "api.log", "worker.log", "demo-calend")
+            if mode == "ai":
+                t.expect("4 calls", "1 failed")
+                t.expect("› Codex", key=b"\x1b[B\x1b[B")
+                t.expect("Host ", "FROZEN", key=b"\r")
+                t.expect("› Codex", "LIVE", key=b" ")
+            else:
+                t.expect("› demo-calend", key=b"\x1b[B\x1b[B")
+                t.expect("FROZEN", "Client ", key=b"\r")
+            t.quit()
+    print("AI and MCP: synthetic collectors with two real files passed")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         files(Path(tmp))
+        agents(Path(tmp))
