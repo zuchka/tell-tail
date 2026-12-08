@@ -211,6 +211,26 @@ function inspect(mark = null, index = selected) {
   $('focus').scrollIntoView({ block: 'nearest' });
 }
 
+let review;
+function closeReview() {
+  review?.abort();
+  $('reliability').open = false;
+  $('review').replaceChildren();
+}
+$('reliability').ontoggle = async () => {
+  if (!$('reliability').open) return closeReview();
+  if (!inspection || $('reliability').hidden) return;
+  const {notes, index, mark} = inspection;
+  const {signal} = review = new AbortController();
+  text($('review'), 'Reading frozen counts…');
+  try {
+    const {reviewSelection} = await import('./monitor-reliability.mjs');
+    if (!signal.aborted) reviewSelection($('review'), shown, currentRow(), notes[index], mark, signal);
+  } catch {
+    if (!signal.aborted) text($('review'), 'Reliability unavailable. Reopen to retry.');
+  }
+};
+
 function detail(row) {
   const open = !!inspection;
   document.body.classList.toggle('inspecting', open);
@@ -229,6 +249,8 @@ function detail(row) {
   text($('position'), notes.length ? `${index+1}/${notes.length}` : '0/0');
   const record = $('record-link');
   record.hidden = !(activity && note && (row.measure.Calls || row.measure.Server));
+  $('reliability').hidden = record.hidden;
+  closeReview();
   if (!record.hidden) {
     const pin = new URLSearchParams({id:note.id, epoch:row.revision, as_of:row.generation, clock:'receipt'});
     record.href = '/activity/reliability?' + pin;
@@ -261,6 +283,8 @@ function detail(row) {
 }
 
 function leave(resume) {
+  closeReview();
+  $('reliability').hidden = true;
   const restore = inspection?.restore;
   inspection = null;
   frozen = !resume;

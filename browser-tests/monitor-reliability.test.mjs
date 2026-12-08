@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { monitorDesktop } from './helpers.mjs';
+import { chromium, monitorDesktop } from './helpers.mjs';
 import { read } from './reliability-evidence.mjs';
 
 const base = '/api/activity/reliability';
@@ -44,4 +44,52 @@ test('a frozen record resolves exactly one qualified group before summary pagina
     assert.equal((await fetch(new URL(path,url))).status,400,path);
   }
   assert.equal((await fetch(new URL(href.replace(first.epoch,'old'),url))).status,410);
+});
+
+async function inspectDemo(t) {
+  const server = await monitorDesktop(['--demo']);
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:360,height:780}});
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror',e => errors.push(e.message));
+  t.after(() => assert.deepEqual(errors,[]));
+  await page.goto(server.url);
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  return page;
+}
+
+test('Inspect looks up counts only on demand and holds the same pin across grouping and range changes', async t => {
+  const page = await inspectDemo(t);
+  const requests = [];
+  page.on('request',r => { if (r.url().includes(base)) requests.push(new URL(r.url()).searchParams); });
+  const pin = new URL(await page.locator('#record-link').getAttribute('href'),page.url()).searchParams;
+  const panel = page.locator('#reliability');
+  const count = key => panel.locator('[data-metric='+key+']');
+  assert.equal(requests.length,0);
+  await panel.locator('summary').first().click();
+  await count('reported_failure').waitFor();
+  assert.equal(await count('reported_failure').innerText(),'1');
+  assert.equal(await count('calls').innerText(),'1');
+  assert.equal(await count('p95').innerText(),'194 ms');
+  assert.match(await panel.innerText(),/demo-deploy · status/);
+  assert.equal(requests[0].get('anchor'),pin.get('id'));
+  assert.equal(Number(requests[0].get('until'))-Number(requests[0].get('since')),60000);
+  await page.getByLabel('Reliability group').selectOption('execution');
+  await count('calls').getByText('4',{exact:true}).waitFor();
+  await page.getByLabel('Reliability range').selectOption('all');
+  await count('calls').waitFor();
+  assert.ok(requests.at(-1).has('range','all'));
+  for (const q of requests) {
+    for (const name of ['epoch','as_of']) assert.equal(q.get(name),pin.get(name));
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator('#prev').click();
+  assert.equal(await panel.evaluate(d=>d.open),false);
+  assert.equal(await count('calls').count(),0);
+  await page.locator('#back').click();
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
 });

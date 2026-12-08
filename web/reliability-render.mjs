@@ -13,6 +13,7 @@ const labels = {
   incident_records:'Records in incident',investigation:'Investigation',p50:'Median duration', p95:'95th percentile duration',
 };
 const name = k => labels[k] || k;
+export {name as metricName};
 const statusLabel = {recovered:'Ready observed',no_ready:'No matching ready observed',indeterminate:'Recovery indeterminate'};
 export const stamp = ms => ms == null ? 'Unavailable' : new Date(ms).toISOString();
 function groupName(d) {return d.scope ?? (d.unscoped_record?'Unscoped record '+d.unscoped_record:d.tool ?? d.server ?? 'Unknown server');}
