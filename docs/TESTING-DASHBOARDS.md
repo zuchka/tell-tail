@@ -233,6 +233,20 @@ require a waiver, or become required CI statuses. Retain and review their result
 and report actionable failures separately. This documentation does not add a
 new long-duration gate.
 
+## Find activity
+
+Run `node --test browser-tests/monitor-find.test.mjs browser-tests/entry.test.mjs`
+after rebuilding the default binary. The tests follow temporary logs, freeze
+a minute, open an app-wide connection event and receive new input. They cross
+API cursors, widen an empty search, reject stale replies and restore Inspect
+after resizing. A simulated five-minute clock advance exercises the older
+result without changing collector data.
+
+Use `cargo test --locked --lib activity::store` to check interval boundaries,
+missing source time, late results, diagnostic counts and the two exact
+record IDs behind a recovery cue. Keep the existing source-time timeline
+and first-receipt reliability tests alongside these checks.
+
 ## Reliability evidence at capacity
 
 The reliability browser suite starts disposable desktop collectors with a replay

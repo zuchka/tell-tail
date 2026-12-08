@@ -142,6 +142,36 @@ records and download disappear.
 investigation. **Go live** returns to current intake. To start or stop
 saving, see [Saved reliability history](DESKTOP-ACTIVITY.md#saved-reliability-history).
 
+### Find activity
+
+On an AI collector, choose **Find activity** below Watch or press `/`.
+The minute freezes while collection continues. Search across this collector
+even if the selected file has disappeared or Watch has no tool previews.
+
+1. Choose **Connections** and search for `transport closed`. The search
+   covers the entire selection, including results beyond the first page.
+   **Diagnostics** includes the hidden matching records in the count.
+2. Select a result. In a wide browser, ↑/↓ in the results moves the
+   selection beside the evidence. At 760 px or less, **Results** returns
+   from the event to the same row. **Older** and **Newer** page through
+   matches in ingestion order.
+3. Compare **Received** with **Source time**. The 30 marks cover the same
+   completed minute as Watch, using result receipt for a finished call when
+   available. The strip counts matching records across every page. A blank
+   interval lacks full coverage. A dash means zero observed matches.
+4. Follow a nearby match to compare up to two other events in that category
+   within five seconds of the receipt. **Previous** retraces the step.
+   An app-wide close cannot establish whether a particular chat failed.
+5. Choose **All retained** to search earlier records in this collector’s
+   memory. The original clock stays fixed. The minute strip disappears
+   and older receipts are labeled. For committed data, return to the
+   [time selector](#change-the-time-window).
+
+**Back** restores the same frozen Watch or Inspect position. Esc follows
+the displayed return action. Choose **Go live** to catch up. If the
+collector restarts or drops the selected revision, Find clears the results
+and explains why. A search never enables capture or reads file bodies.
+
 ### Open the full readers
 
 In **Measurements and parsing**, **Live charts and exact totals** opens
@@ -150,9 +180,11 @@ The charts can advance independently. Close the tab to see the same frozen
 error. **Open live monitor** in the chart tab opens Watch on that file.
 
 On a collector, open **Sources** for desktop log counts and trace setup.
-On an AI collector, choose **Activity timeline** at the foot of the
-monitor. Even without a selected source, the timeline
-has **Problems**. **Tools & MCP** reaches both **Reliability** and
+On an AI collector, choose **Find activity → Full timeline (live, new tab)**.
+It starts a separate live view at `/activity` with its own filters. If the
+collector cannot pin searches, Watch keeps the **Activity timeline** link.
+Even without a selected source, the timeline has **Problems**.
+**Tools & MCP** reaches both **Reliability** and
 **MCP diagnostics**. On an MCP-only
 collector, **MCP diagnostics** opens the timeline directly from Watch.
 The [Codex panel](PLUGIN-TRACING.md)

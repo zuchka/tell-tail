@@ -66,8 +66,15 @@ require it. Demo and trace replay read no client logs and cannot enable an intak
 
 ## Find and inspect activity
 
-For a search that spans the collector, open **Activity timeline**.
-This reader includes desktop and connection events beyond Watch’s previews.
+From Watch, choose [**Find activity**](WEB-DASHBOARD.md#find-activity) or
+press `/`. Search tools, MCP, connections and desktop events together or
+choose a category. **This minute** uses the receipt clock. **All retained**
+widens the same frozen search to collector memory, including observations
+read at startup. Saved history and unmatched imports stay separate.
+
+For source-time navigation, grouped problems or advanced filters, choose
+**Full timeline (live, new tab)**. It opens `/activity` with its own live
+selection. Your original search stays frozen.
 
 - **Activity** starts with compact rows and a four-lane time navigator. Recorded
   source time positions observations on the chart; the feed uses stable ingestion
@@ -118,7 +125,7 @@ In Watch, open a tool result or server observation. Choose
 to follow counts in the frozen minute. Use **Full investigation at this
 snapshot** to open the same group in a separate tab.
 
-For collector-wide comparisons, choose **Activity timeline →
+For collector-wide comparisons, choose **Find activity → Full timeline →
 Tools & MCP → Reliability**. In this full reader, choose
 **Qualified tool** or **Tool transport server** for call outcomes. **Passive MCP
 server** shows observations from the server logs. The default window is the last
