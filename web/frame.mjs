@@ -25,7 +25,7 @@ function requireField(valid, field, expected) {
 function object(value, path) {
   requireField(value !== null && typeof value === 'object' && !Array.isArray(value), path, 'an object');
 }
-function counter(value, path) {
+export function counter(value, path) {
   requireField(typeof value === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(value), path, 'a decimal u64 string');
   requireField(BigInt(value) <= maxCounter, path, 'at most u64::MAX');
 }

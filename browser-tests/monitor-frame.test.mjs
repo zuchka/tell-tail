@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { advances, parseMonitor } from '../web/monitor-frame.mjs';
+
+const json = readFileSync(new URL('../tests/fixtures/monitor/browser.json', import.meta.url), 'utf8');
+
+test('the terminal fixture has the same clock, intervals and evidence in the browser', () => {
+  const frame = parseMonitor(json);
+  const [api, worker, tools, server] = frame.rows;
+  assert.equal(frame.at_ms, 38563000);
+  assert.deepEqual(api.notes.map(n => n.mark), [29, 28, 27]);
+  assert.equal(api.measure.Log.records, '7240');
+  assert.equal(worker.status, 'Quiet');
+  assert.equal(tools.measure.Calls.failed, '1');
+  assert.deepEqual(server.cues.flatMap((c,i) => c === 'None' ? [] : [[i,c]]), [[21,'OtherRun'],[24,'Recovery']]);
+});
+
+test('reject inconsistent, oversized or ambiguous snapshots before painting', () => {
+  for (const change of [
+    f => f.rows[0].marks.pop(), f => f.rows[0].notes[0].mark = 0,
+    f => f.rows[1].measure.Log.errors = '1', f => f.rows[0].generation = 4,
+    f => f.rows[2].key = f.rows[0].key, f => f.sequence = '18446744073709551616',
+    f => f.rows[0].notes[0].title = '界'.repeat(180000), f => f.rows[2].measure = {},
+    f => f.rows[0].notes[0].details = ['ok', 1], f => f.rows[0].cues[0] = 'Success',
+  ]) {
+    const f = JSON.parse(json);
+    change(f);
+    assert.throws(() => parseMonitor(JSON.stringify(f)), /invalid metrics frame/);
+  }
+  assert.throws(() => parseMonitor('{'), /valid JSON/);
+});
+
+test('skip duplicates and regressions, accept gaps, restarted readers and new sessions', () => {
+  const a = parseMonitor(json);
+  const b = parseMonitor(json);
+  assert.equal(advances(a, b), false);
+  b.sequence = '6';
+  assert.equal(advances(a, b), false);
+  b.sequence = '18446744073709551615';
+  assert.equal(advances(a, b), true);
+  b.rows[0].generation = '0';
+  assert.equal(advances(a, b), false);
+  b.rows[0].revision = 'restarted';
+  assert.equal(advances(a, b), true);
+  b.sequence = '0';
+  b.epoch = 'new';
+  assert.equal(advances(a, b), true);
+});
