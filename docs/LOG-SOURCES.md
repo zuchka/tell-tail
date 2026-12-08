@@ -1,8 +1,8 @@
 # Application log sources in Tell-Tail
 
-Starting with Tell-Tail 0.5.0, the desktop/plugin dashboard can follow
-user-selected application files alongside AI Activity, without another dashboard,
-process, or plugin installation. Existing file/stdin CLI commands remain unchanged.
+[Add a worker](WORKSPACES.md#add-a-worker) to a file, pipe or running
+collector. The terminal keeps additional files for this run. The browser
+shows whether the collector will save the selected paths across restarts.
 
 ## Add and inspect a file
 

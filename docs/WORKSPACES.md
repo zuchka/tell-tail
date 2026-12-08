@@ -1,19 +1,50 @@
-# One monitor for local sources
+# Add a source
 
-This guide describes the source build. Published 0.6.0 builds have a
-Logs / AI Activity switch. In this checkout, open Tell-Tail beside your
-code and choose the source you want to watch. Each launch owns its inputs.
+These examples use the [source build](COMMANDS.md#install-and-try-it). Each
+launch owns its inputs. Published 0.6.0 builds have a Logs / AI Activity switch.
+
+## Add a worker
+
+Start with `tell-tail app.log`. While live, press `a` and enter the path
+to `worker.log`. You can also start both together.
+
+```sh
+tell-tail app.log --add-source worker.log
+```
+
+In the browser, run `tell-tail app.log --open` and choose **Manage sources →
+Add log file**. Enter the worker’s absolute path and save. Each file now has
+its own row. Write a complete line to the worker and check that its count
+changes. Select the worker to see its recent activity. Other inputs keep
+their place.
+
+In a standalone run, added files last for this session. Press `q` in the
+terminal monitor or Ctrl+C in the launching shell for a browser run.
+Closing a tab leaves the process running. A managed collector can save file
+settings. [File controls, limits and privacy](LOG-SOURCES.md)
+
+## Choose the first input
 
 | Start here | What you see | Where to look next |
 | --- | --- | --- |
 | `tell-tail app.log` or `my-app 2>&1 \| tell-tail` | One file or pipe fills the terminal | Enter inspects the selected error. Press `a` in live Watch to add a file. |
-| `tell-tail app.log --output web --open` | The same minute in the browser | Select a mark or preview. **Log diagnostics** opens parsing and charts. |
+| `tell-tail app.log --open` | The same minute in the browser | Select a mark or preview. **Log diagnostics** opens parsing and charts. |
 | `tell-tail --demo --output web --open` | A labeled synthetic log stream | Inspect an error and watch the quiet interval. |
 | `tell-tail desktop --open` | macOS unified logs or the Linux system journal | **Log diagnostics** shows the metrics for this stream. |
 | `tell-tail ai --open` or a managed collector | Available tool and MCP evidence, or desktop counts while waiting | **More** leads to coverage, trace setup, activity, problems, saved history and export. |
 | `tell-tail mcp --open` | MCP servers and any supported, enabled tool results | **More** leads to server diagnostics, desktop counts and trace setup. |
 | Codex side panel | Retained calls for the adjacent chat | **Inspect** stays in that scope. **All desktop activity** explicitly widens it. |
 | `tell-tail incident open FILE` | A read-only snapshot of a single exported investigation | Follow a measurement to its evidence. The original collector can stay off. |
+
+## Combine files with agent activity
+
+Start an agent collector first. A standalone file run cannot absorb a separate
+collector. For a practice session, run `tell-tail ai --demo --open` and add
+the two files above. The tool and server events are synthetic. Files you
+select are real. For the terminal equivalent, use
+`tell-tail ai --demo --output tui --add-source app.log --add-source worker.log`.
+To view an existing compatible collector without starting another reader,
+[attach to its dashboard port](MONITORING.md#attach-to-a-running-collector).
 
 ## Watch and Inspect
 
