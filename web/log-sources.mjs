@@ -149,8 +149,37 @@ function back() {
   if (monitorButton) renderInputs();
   render();
 }
-function edit(source=null){editing=source?.id??null;form.reset();for(const [name,value] of Object.entries(source?.config||{})){if(form.elements.namedItem(name))form.elements.namedItem(name).value=value??'';}
- home.hidden=true;form.hidden=false;dialog.querySelector('h2').textContent=source?'Edit application log':'Add application log';showStatus('');form.querySelector('[data-edit-note]').hidden=!source;form.elements.namedItem('name').focus();}
+function edit(source = null) {
+  editing = source?.id ?? null;
+  form.reset();
+  form.querySelector('details').open = false;
+  for (const [name, value] of Object.entries(source?.config || {})) {
+    const field = form.elements.namedItem(name);
+    if (field) field.value = value ?? '';
+  }
+  home.hidden = true;
+  form.hidden = false;
+  dialog.querySelector('h2').textContent = source ? 'Edit log file' : 'Add log file';
+  showStatus('');
+  form.querySelector('[data-edit-note]').hidden = !source;
+  form.elements.namedItem(source ? 'name' : 'path').focus();
+}
+async function saveFile() {
+  const value = Object.fromEntries(new FormData(form));
+  value.path = value.path.trim();
+  value.name = value.name.trim() || value.path.split('/').at(-1);
+  for (const key of ['profile','envelope','level_field','level_path']) {
+    if (!value[key]) value[key] = null;
+  }
+  for (const key of ['window','max_record_bytes']) value[key] = Number(value[key]);
+  const id = editing;
+  const result = await request(id ? '/' + id : '', id ? 'PUT' : 'POST', value);
+  data = await request();
+  back();
+  showStatus(id ? 'File updated. A new metrics session has started.'
+    : data.persistent ? 'File settings saved on this computer.' : 'File added to this session.');
+  if (location.pathname === '/logs') location.assign(logUrl(result.id));
+}
 async function perform(fn){if(busy)return;busy=true;dialog.setAttribute('aria-busy','true');for(const b of dialog.querySelectorAll('button'))b.disabled=true;try{await fn();}catch(e){showStatus(e.message,true);}finally{busy=false;dialog.removeAttribute('aria-busy');for(const b of dialog.querySelectorAll('button'))b.disabled=false;}}
 async function mutate(source,action){await perform(async()=>{await request(`/${source.id}`,'POST',{action});data=await request();render();showStatus(action==='pause'?'Monitoring paused. The log file is unchanged.':'Monitoring resumed in a new metrics session.');if(String(source.id)===sourceId)location.reload();});}
 function confirmRemoval(source){home.hidden=true;const confirmation=el('div','log-source-confirm');confirmation.append(el('h3','',`Remove ${source.config.name}?`),el('p','','Tell-Tail will stop reading this file in every tab. The file stays on disk.'));const actions=el('div','log-source-actions');actions.append(button('Cancel',()=>{confirmation.remove();back();}),button('Remove source',()=>perform(async()=>{await request(`/${source.id}`,'DELETE');confirmation.remove();data=await request();back();if(String(source.id)===sourceId){location.assign('/logs');}}),'danger'));confirmation.append(actions);home.after(confirmation);actions.firstChild.focus();}
@@ -158,8 +187,9 @@ function setup(){
  dialog=el('dialog','log-source-dialog');dialog.setAttribute('aria-labelledby','log-source-dialog-title');
  // Constant markup only; filenames and server messages always use textContent.
  dialog.innerHTML=`<header><div><p class="eyebrow">SOURCES</p><h2 id="log-source-dialog-title">Application logs</h2></div><button type="button" data-close aria-label="Close source management">✕</button></header><p class="log-source-persistence"></p><p class="log-source-status" role="status" aria-live="polite"></p><div class="log-source-home"><div class="log-source-tools"><button type="button" data-add class="primary">Add log file</button></div><div class="log-source-inputs"></div><div class="log-source-list"></div></div><form hidden>
- <div class="log-source-fields"><label>Name<input name="name" required maxlength="120" placeholder="API server" autocomplete="off"></label><label class="full">Local file path<input name="path" required maxlength="4096" placeholder="/Users/you/project/logs/app.log" autocomplete="off" spellcheck="false"><small>An absolute path on this computer. In Finder, hold Option and choose Copy as Pathname. Files stay local.</small></label>
- <label>Read from<select name="from"><option value="end">New entries only</option><option value="start">Beginning of file</option></select></label><label>Format<select name="format"><option value="auto">Auto detect</option><option value="text">Text</option><option value="json">JSON</option><option value="logfmt">Logfmt</option><option value="syslog">Syslog</option><option value="apple-unified">Saved Apple unified NDJSON</option></select></label></div>
+ <div class="log-source-fields"><label class="full">Local file path<input name="path" required maxlength="4096" placeholder="/Users/you/project/logs/app.log" autocomplete="off" spellcheck="false"><small>An absolute path on this computer. In Finder, hold Option and choose Copy as Pathname. Files stay local.</small></label>
+ <label>Name<input name="name" maxlength="120" placeholder="Defaults to the filename" autocomplete="off"></label>
+ <label>Read from<select name="from"><option value="end">New entries only</option><option value="start">Beginning of file</option></select></label><label class="full">Format<select name="format"><option value="auto">Auto detect</option><option value="text">Text</option><option value="json">JSON</option><option value="logfmt">Logfmt</option><option value="syslog">Syslog</option><option value="apple-unified">Saved Apple unified NDJSON</option></select></label></div>
  <details><summary>Parsing and limits</summary><div class="log-source-fields"><label>Severity profile<select name="profile"><option value="">Automatic named levels</option><option value="pino">Pino numeric levels</option><option value="python">Python numeric levels</option><option value="otel">OpenTelemetry severity numbers</option><option value="serilog">Serilog compact JSON</option></select></label><label>Container envelope<select name="envelope"><option value="">None</option><option value="docker">Docker JSON file</option><option value="cri">CRI</option></select></label><label>Severity field<input name="level_field" maxlength="1024" placeholder="level" autocomplete="off"></label><label>Nested severity path<input name="level_path" maxlength="1024" placeholder="/log/level" autocomplete="off"><small>Use either a field or a JSON Pointer path.</small></label><label>Rolling window (seconds)<input name="window" type="number" min="1" max="3600" value="60" required></label><label>Maximum record bytes<input name="max_record_bytes" type="number" min="1" max="16777216" value="1048576" required></label></div></details>
  <p class="log-source-disclosure">Recent error and fatal previews from files you add are visible in Logs and retained in memory. They are separate from the metadata-only AI Activity feed. Missing files are watched until they appear.</p><p class="log-source-disclosure">The read position applies whenever monitoring starts, including after a resume or collector restart.</p><p data-edit-note hidden>Saving changes starts a new metrics session.</p><div class="log-source-actions"><button type="button" data-cancel>Cancel</button><button class="primary" type="submit">Save source</button></div></form>`;
  document.body.append(dialog);list=dialog.querySelector('.log-source-list');form=dialog.querySelector('form');status=dialog.querySelector('.log-source-status');persistence=dialog.querySelector('.log-source-persistence');
@@ -175,7 +205,10 @@ function setup(){
   home.append(note);
  }
  dialog.querySelector('[data-close]').onclick=close;dialog.querySelector('[data-add]').onclick=()=>edit();dialog.querySelector('[data-cancel]').onclick=back;dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>{dialog.querySelector('.log-source-confirm')?.remove();returnFocus?.focus();});
- form.addEventListener('submit',e=>{e.preventDefault();perform(async()=>{const value=Object.fromEntries(new FormData(form));value.name=value.name.trim();value.path=value.path.trim();for(const key of ['profile','envelope','level_field','level_path'])if(!value[key])value[key]=null;for(const key of ['window','max_record_bytes'])value[key]=Number(value[key]);const id=editing;const result=await request(id?`/${id}`:'',id?'PUT':'POST',value);data=await request();back();showStatus(monitorButton&&!data.persistent?'File added to this session. Collection continues when you close this tab.':'Source saved. Collection continues when you close the dashboard.');if(location.pathname==='/logs'){location.assign(logUrl(result.id));}});});
+ form.addEventListener('submit', e => {
+   e.preventDefault();
+   perform(saveFile);
+ });
  const mount=document.getElementById('log-source-toolbar');if(mount){toolbar=mount;mount.hidden=false;const label=el('label','','Log source');select=el('select');select.id='log-source-select';label.htmlFor=select.id;select.add(new Option('Desktop logs · aggregate',''));select.onchange=()=>location.assign(logUrl(select.value));const row=el('div','log-source-picker');row.append(label,select,button('Manage sources',open));mount.append(row,el('p','', ''));mount.lastChild.id='log-selection-note';}
  const sourceMount=document.getElementById('user-sources');if(sourceMount){const header=el('div','source-section-header');header.append(el('h3','','Application logs'),button('Manage sources',open));overview=el('div','log-source-overview');const note=el('p');note.id='user-sources-note';sourceMount.append(header,note,overview);}
  if(monitorButton){

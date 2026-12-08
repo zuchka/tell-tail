@@ -83,6 +83,34 @@ test('Sources follows stdin through EOF while Inspect keeps its frozen position'
   assert.equal(await page.locator('#preview').textContent(), 'ERROR frozen preview');
 });
 
+test('a path alone adds a waiting file and an optional name can distinguish it later', async t => {
+  const { server, dir } = await session(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:360,height:760}});
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  await page.getByRole('button',{name:'Sources',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Add log file'}).click();
+  const path = dialog.getByLabel('Local file path');
+  assert.ok(await path.evaluate(el => el === document.activeElement));
+  await path.fill(join(dir,'queue worker.log'));
+  await path.press('Enter');
+  const file = dialog.locator('.log-source-list article');
+  await file.getByText('queue worker.log',{exact:true}).waitFor();
+  await file.getByText('Waiting for file').waitFor();
+  await file.getByRole('button',{name:'Edit'}).click();
+  assert.equal(await dialog.getByLabel('Read from').inputValue(),'end');
+  assert.equal(await dialog.getByLabel('Format').inputValue(),'auto');
+  await dialog.getByLabel('Name',{exact:true}).fill('Worker');
+  await dialog.getByRole('button',{name:'Save source'}).click();
+  await file.getByText('Worker',{exact:true}).waitFor();
+  await dialog.getByText(/new metrics session has started/).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#rail').getByText('Worker',{exact:true}).waitFor();
+});
+
 test('two real tabs share a session file, while pause, freeze and removal stay independent', async t => {
   const { server, dir } = await session(t);
   const file = join(dir, 'worker.log');
