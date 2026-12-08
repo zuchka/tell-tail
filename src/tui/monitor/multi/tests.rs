@@ -134,3 +134,47 @@ fn last_collector_file_expands_and_older_selection_cannot_silently_change() {
     v.key(KeyCode::Home, &f);
     assert!(render(&v, &f)[9].starts_with("› 10:42:42"));
 }
+
+#[test]
+fn focus_spans_both_rows_and_the_evidence_dock_stays_anchored() {
+    let f = four();
+    let mut v = Viewer::default();
+    v.sync(&f);
+    let mut terminal = Terminal::new(TestBackend::new(48, 14)).unwrap();
+    let plain = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    for y in [2, 4, 6, 8] {
+        terminal.draw(|frame| v.draw(frame, &f)).unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(0, y)].symbol(), "›");
+        if plain {
+            assert!(
+                buffer
+                    .content
+                    .iter()
+                    .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+            );
+        } else {
+            for x in 0..48 {
+                for line in 2..10 {
+                    let bg = if line == y || line == y + 1 {
+                        theme::SUBTLE
+                    } else {
+                        theme::CANVAS
+                    };
+                    assert_eq!(buffer[(x, line)].bg, bg);
+                }
+                assert_eq!(buffer[(x, 11)].bg, theme::SURFACE);
+                assert_eq!(buffer[(x, 12)].bg, theme::SURFACE);
+            }
+            assert_eq!(buffer[(0, y)].fg, theme::BRAND);
+            assert_eq!(buffer[(2, 3)].fg, theme::INFO);
+            assert_eq!(buffer[(29, 3)].fg, theme::INCIDENT);
+            assert_eq!(buffer[(26, 9)].fg, Color::Rgb(162, 228, 163));
+            if y == 2 {
+                assert_eq!(buffer[(12, 11)].fg, theme::TEXT);
+                assert_eq!(buffer[(27, 11)].fg, theme::INCIDENT);
+            }
+        }
+        v.key(KeyCode::Down, &f);
+    }
+}
