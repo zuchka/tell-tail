@@ -30,6 +30,24 @@ class ReleaseGateTests(unittest.TestCase):
             with self.subTest(version=version, commit=commit), self.assertRaises(ValueError):
                 validate(self.record, version, commit)
 
+    def test_skipped_dashboard_is_limited_to_the_approved_070_commit(self):
+        sha = '025084159f2cd17ee7b75c8e2b41120669e6a3ed'
+        record = self.record
+        record.update(version='0.7.0', source_commit=sha)
+        gate = record['gates']['dashboard_hour']
+        gate.update(passed=False, status='skipped_by_maintainer')
+        validate(record, '0.7.0', sha)
+        for version, commit in [('0.7.1', sha), ('0.7.0', SHA)]:
+            with self.assertRaises(ValueError):
+                validate(dict(record, version=version, source_commit=commit), version, commit)
+        for name, change in [('dashboard_hour', {'status': 'failed'}),
+                             ('dashboard_hour', {'evidence': []}),
+                             ('default_memory', gate), ('fuzzing', gate)]:
+            other = copy.deepcopy(record)
+            other['gates'][name].update(change)
+            with self.assertRaises(ValueError):
+                validate(other, '0.7.0', sha)
+
     def test_day_soaks_never_block_or_require_a_waiver(self):
         validate(self.record, '0.2.0', SHA)
         for status in ({'passed': False, 'evidence': []}, {'status': 'running'},

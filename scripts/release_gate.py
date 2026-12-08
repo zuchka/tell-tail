@@ -10,6 +10,11 @@ GATES = frozenset(('correctness', 'fuzzing', 'dashboard_hour',
 VERSION = r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'
 
 
+# The maintainer skipped only the one-hour dashboard runs for this source.
+# Keep the result unpassed and require the same evidence checks as other gates.
+SKIPPED_DASHBOARD = ('0.7.0', '025084159f2cd17ee7b75c8e2b41120669e6a3ed')
+
+
 def validate(record, version, commit):
     if not re.fullmatch(VERSION, version):
         raise ValueError('a stable x.y.z version is required')
@@ -26,7 +31,9 @@ def validate(record, version, commit):
     for name in GATES:
         gate = gates[name]
         evidence = gate.get('evidence')
-        if (gate.get('passed') is not True or not isinstance(evidence, list)
+        skipped = (name == 'dashboard_hour' and (version, commit) == SKIPPED_DASHBOARD
+                   and gate.get('passed') is False and gate.get('status') == 'skipped_by_maintainer')
+        if ((gate.get('passed') is not True and not skipped) or not isinstance(evidence, list)
                 or not evidence or not all(isinstance(item, str) and item.strip() for item in evidence)):
             raise ValueError(f'release gate has not passed with evidence: {name}')
 
@@ -43,6 +50,8 @@ def main():
             validate(record, args.version, args.commit)
     except (ValueError, OSError, TypeError, AttributeError) as error:
         parser.exit(1, f'Release blocked: {error}\n')
+    if not record['gates']['dashboard_hour']['passed']:
+        print('One-hour dashboard tests skipped by the maintainer for this candidate.')
     print(f'Validation covers {args.version} at {args.commit}')
 
 
