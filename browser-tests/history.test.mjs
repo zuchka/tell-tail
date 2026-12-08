@@ -145,6 +145,68 @@ test('saved group pages and time filters hold the same commit until Refresh',asy
   await page.locator('#missing').waitFor();
 });
 
+test('a missing source can read history without enabling it, retry storage and expire on purge',async t=>{
+  const {cli,start,dir}=await fixture(t);
+  const {page,time,panel}=await monitorPage(t,await start(),'monitor?source=999');
+  await page.locator('#missing').waitFor();
+  await time.selectOption('unmatched');
+  await panel.getByText(/history preview/).waitFor();
+  await assert.rejects(readdir(dir),{code:'ENOENT'});
+  cli('history','enable');
+  await panel.getByRole('button',{name:'Refresh'}).click();
+  await panel.getByText(/No retained observations/).waitFor();
+  await panel.getByText(/Capture enabled/).waitFor();
+  await page.route('**/api/activity/reliability?*',r=>r.fulfill({status:503}),{times:1});
+  await time.selectOption('saved');
+  await panel.getByText(/History unavailable/).waitFor();
+  assert.equal(await panel.locator('a').count(),0);
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  await panel.getByRole('button',{name:'Refresh'}).click();
+  await panel.getByText('Preview incident export').click();
+  await panel.getByText('Save selected incident').waitFor();
+  cli('history','purge');
+  await panel.getByText(/snapshot expired/).waitFor();
+  assert.equal(await panel.locator('a,.save-incident,.archive').count(),0);
+  await time.selectOption('minute');
+  await page.locator('#missing').waitFor();
+  assert.equal(await time.evaluate(el=>el===document.activeElement),true);
+});
+
+test('switching time scopes discards late history responses and preserves the live receipt',async t=>{
+  const {dir,cli}=await fixture(t);
+  cli('history','enable');
+  cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
+  const server=await monitorDesktop(['--demo'],{...process.env,TELL_TAIL_HISTORY_DIR:dir});
+  t.after(()=>server.close());
+  const {page,time,panel}=await monitorPage(t,server);
+  await page.locator('#notes button').filter({hasText:'status'}).click();
+  const receipt=await page.locator('#when').innerText();
+  await page.locator('#reliability > summary').click();
+  await page.locator('#review [data-metric=calls]').click();
+  await page.locator('#members tbody').waitFor();
+  const records=await page.locator('#members').innerText();
+  const held=Promise.withResolvers(),release=Promise.withResolvers();
+  await page.route('**/api/activity/reliability?*',async route=>{
+    const response=await route.fetch();
+    held.resolve();
+    await release.promise;
+    await route.fulfill({response});
+  },{times:1});
+  await time.selectOption('saved');
+  await held.promise;
+  await time.selectOption('unmatched');
+  await panel.getByRole('button',{name:'Uncorrelated observations, 1'}).waitFor();
+  release.resolve();
+  await panel.getByText('Preview incident export').click();
+  await panel.getByText('Save selected incident').waitFor();
+  assert.match(await panel.innerText(),/Export covers 1 record /);
+  assert.equal(await panel.locator('[data-metric=calls]:visible').count(),0);
+  await panel.getByRole('button',{name:/Back/}).press('Space');
+  assert.equal(await page.locator('#when').innerText(),receipt);
+  assert.equal(await page.locator('#members').innerText(),records);
+  assert.equal(await page.locator('#state').innerText(),'Frozen');
+});
+
 test('saved and unmatched groups preview exactly their own retained incident',async t=>{
   const {cli,start}=await fixture(t);
   cli('history','enable');
