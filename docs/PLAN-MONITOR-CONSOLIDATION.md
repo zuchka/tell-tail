@@ -1,15 +1,16 @@
 # One monitor with fewer implementations
 
-Proposed phases 13–17, following [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
+Phase 13 implemented locally · Phases 14–17 proposed · December 7, 2026
+
+This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
 48 × 14. Keep Watch live while moving focus. Inspect freezes what the user saw.
 Back restores the frozen position. Space or Go live explicitly resumes.
 
-**First change** — Add a regression test for a developer who selects an error,
-adds a worker, inspects it during a burst, returns to live and removes the worker.
-The launch file should still have one follower and the original error should
-still be identifiable if retained. This crosses both terminal navigation paths
-without requiring a new screen or storage format.
+**First change** — A [real terminal test](../scripts/check_multi_terminal.py)
+selects an older error, adds a worker, inspects it during a burst, returns to
+live and removes the worker. It checks the original record number and final
+input count with both a file and stdin.
 
 **First deletion candidate** — The separate agent instructions on a file-only
 server. Keep every evidence reader available until the corresponding tasks
@@ -17,29 +18,17 @@ below work from a cold bookmark as well as from Watch.
 
 ## Phase 13 · Prove and share terminal navigation
 
-Today [run_files](../src/tui.rs) switches between
-[Navigation](../src/tui/navigation.rs), backed by a published file snapshot,
-and [Viewer](../src/tui/monitor/multi.rs), backed by a monitor frame.
-[Session](../src/tui/session.rs) switches back when its last extra file goes
-away. Both paths decide what Enter, help, Back and Space do.
+[Session](../src/tui/session.rs) now chooses one view for the draw and the
+following key. A file or pipe uses its published snapshot directly. With extra
+sources, [Viewer](../src/tui/monitor/multi.rs) uses the bounded frame. The
+[shared controls](../src/tui/navigation.rs) handle help, Inspect, Back, Space,
+scrolling and stepping between records. Watch still distinguishes moving
+between previews from moving between sources.
 
-Make each numbered change a separate commit with its tests.
-
-1. Replay the same actions against both paths. Assert visible depth, live or
-   frozen state, focused source, evidence identity, scroll position and displayed
-   revision after every step. Start at 48 × 14, then resize to 80 × 24 and back.
-   Exercise one file, stdin, two files, four mixed sources and a read-only
-   [attachment](../src/tui/attach.rs). Compare outcomes appropriate to the input.
-2. Extract the shared decisions for opening and dismissing help, entering
-   Inspect, backing out and toggling freeze. Let each caller supply the actual
-   displayed snapshot when a transition pins it. Keep prompts and quit handling
-   in the session. Keep file preview movement and source-row movement distinct.
-3. Put the handoff between one and many inputs in one place. Retain file
-   selection by session and record, and source selection by stable key. Check
-   the collector revision before reusing an event ID. If a record expires,
-   say so. A surviving row at the same index cannot stand in for it.
-4. Remove the duplicate key branches after both paths pass the same cases.
-   Preserve the direct single-file render path, bounded frame and fixed dock.
+Removing the last added file clears its edit target and fatal filter. A
+temporary peer on an [attachment](../src/tui/attach.rs) leaves the older
+selection available when the same source expands again. The source key,
+reader revision and record ID must still match.
 
 | Exercise | Required outcome |
 | --- | --- |
@@ -49,11 +38,13 @@ Make each numbered change a separate commit with its tests.
 | Add, rename, pause, resume and remove the final peer while live | One file fills the pane again. No duplicate intake, stale peer detail or jump to another file. |
 | Restart an attached collector with reused IDs, then disconnect | No cross-run attribution, local follower or edit capability. Quit restores the terminal. |
 
-**Exit check** — Run [terminal cell tests](../src/tui/monitor/tests.rs) in color
-and with `NO_COLOR=1`, then [file and stdin](../scripts/check_terminal.py),
-[mixed inputs](../scripts/check_multi_terminal.py) and
-[attachments](../scripts/check_attached_terminal.py) in real PTYs. Keep the
-approved snapshots unchanged during this refactor. Investigate any drift.
+**Local verification** — All 44 terminal tests passed in color and with
+`NO_COLOR=1`. The [cell comparisons](../src/tui/monitor/tests.rs) used the
+unchanged approved snapshots. Real PTYs exercised [file and stdin](../scripts/check_terminal.py),
+[mixed inputs](../scripts/check_multi_terminal.py), [attachments](../scripts/check_attached_terminal.py)
+and [stalled output](../scripts/check_terminal_stall.py). A separate loopback
+replay changed the collector identity while keeping the same record IDs. It
+exposed a clipped frozen indicator. The corrected reattach warning fits 48 × 14.
 
 ## Phase 14 · Share file rules and worker ownership
 

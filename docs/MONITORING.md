@@ -127,6 +127,11 @@ When only one remains, its strip and previews expand in place. A frozen view
 preserves its evidence if the source is paused, removed or restarted. Returning
 live keeps the same source when possible, otherwise the nearest remaining one.
 
+In live Watch, select an older error on an attached file. If another source
+appears, the list shows the latest evidence. Keep focus on the file and the
+earlier selection returns when the file fills the pane again. If the reader
+restarted or the error expired, press Home to select the latest evidence.
+
 <a id="several-sources-at-80--24"></a>
 
 ## Several sources in an 80 × 24 pane
