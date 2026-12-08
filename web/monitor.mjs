@@ -9,21 +9,11 @@ const activity = document.body.dataset.kind === 'activity';
 const mcp = document.body.dataset.kind === 'mcp';
 $('time-window').hidden = !activity;
 $('minute-label').hidden = activity;
-$('explore').hidden = !activity;
+$('timeline').hidden = !activity;
 $('diagnostics').hidden = !mcp;
 if (activity || mcp) $('tool-search').href = activity ? '/activity?view=tools' : '/mcp?view=traces';
 for (const link of document.querySelectorAll('[data-ai]')) link.hidden = !activity;
 for (const link of document.querySelectorAll('[data-mcp]')) link.hidden = !mcp;
-function toggleMore() {
-  const panel = $('investigations');
-  panel.hidden = !panel.hidden;
-  $('explore').setAttribute('aria-expanded', String(!panel.hidden));
-  if (!panel.hidden) {
-    panel.scrollIntoView({block:'nearest'});
-    panel.querySelector('a').focus({preventScroll:true});
-  } else $('explore').focus();
-}
-$('explore').onclick = toggleMore;
 function text(el, value) {
   if (el.textContent !== value) el.textContent = value;
 }
@@ -437,7 +427,6 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (event.key === 'Escape' && !$('investigations').hidden) return toggleMore();
   if (!shown) return;
   if (event.key === 'Escape' && inspection) return leave(false);
   if (event.target.closest('input, select, textarea')) return;

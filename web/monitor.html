@@ -129,7 +129,7 @@
   <nav aria-label="Monitor options">
     <button id="manage-monitor" aria-haspopup="dialog">Sources</button>
     <a id="diagnostics" href="/mcp?view=timeline" hidden>MCP diagnostics</a>
-    <button id="explore" aria-expanded="false" aria-controls="investigations" hidden>More</button>
+    <a id="timeline" href="/activity" hidden>Activity timeline</a>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>
   <template id="collector-sources">
@@ -153,10 +153,5 @@
       <p class="log-source-disclosure">Run <code>tell-tail doctor</code> to check local collection.</p>
     </section>
   </template>
-  <section id="investigations" aria-label="Investigations and evidence" hidden>
-    <a href="/activity">Activity timeline</a>
-    <a href="/activity/reliability?dataset=saved&amp;range=all">Saved history</a>
-    <a href="/activity/reliability?dataset=unmatched&amp;range=all">Unmatched imports</a>
-  </section>
 </body>
 </html>

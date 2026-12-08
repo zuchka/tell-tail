@@ -112,8 +112,7 @@ test('collector evidence links retain the selected revision and expose only supp
   await full.close();
   assert.equal(await page.locator('#state').textContent(), 'Frozen');
   assert.ok((await page.locator('#when').textContent()).endsWith('#' + id));
-  await page.locator('#explore').click();
-  assert.doesNotMatch(await page.locator('#investigations').innerText(), /trace setup|Desktop log counts|doctor/i);
+  assert.doesNotMatch(await page.locator('nav').innerText(), /trace setup|Desktop log counts|doctor/i);
   await page.getByRole('button',{name:'Sources',exact:true}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText(/Demo · synthetic logs/).waitFor();
@@ -130,6 +129,8 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.goto(server.url);
   await page.locator('#name').getByText(/MCP/).waitFor();
   assert.equal(await page.getByRole('button',{name:'More'}).count(),0);
+  assert.equal(await page.getByRole('combobox',{name:'Time window'}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'Activity timeline'}).count(),0);
   assert.equal(await page.getByRole('link',{name:'MCP diagnostics'}).count(),1);
   await page.locator('#notes button').filter({hasText:'Failed'}).first().click();
   await page.locator('#facts').getByText(/reauthentication required/).waitFor();
@@ -156,30 +157,20 @@ test('MCP starts at server evidence and keeps the focused timeline reachable', a
   await page.locator('#traces-tab[aria-selected=true]').waitFor();
 });
 
-test('More keeps only the timeline and saved evidence, even without a selected source', async t => {
+test('the time selector and timeline replace More even without a selected source', async t => {
   const {server,page} = await launch(t,monitorDesktop,['--demo']);
-  const more = page.getByRole('button',{name:'More',exact:true});
   for (const path of ['', 'monitor?source=999']) {
     await page.goto(server.url + path);
     if (path) await page.locator('#missing').waitFor();
     else await page.locator('#inspect').click();
-    const receipt = await page.locator('#when').textContent();
-    await more.focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await more.getAttribute('aria-expanded'),'true');
-    const routes = await page.locator('nav a:visible, #investigations a:visible').evaluateAll(links =>
-      links.map(a => a.getAttribute('href')));
-    assert.deepEqual(routes, ['/activity',
-      '/activity/reliability?dataset=saved&range=all','/activity/reliability?dataset=unmatched&range=all']);
-    assert.equal(await page.evaluate(() => document.activeElement.textContent),'Activity timeline');
+    assert.equal(await page.getByRole('button',{name:'More',exact:true}).count(),0);
+    const time = page.getByLabel('Time window',{exact:true});
+    assert.equal(await time.inputValue(),'minute');
+    assert.deepEqual(await time.locator('option').allTextContents(),['Last 60s','Saved history','Unmatched imports']);
+    const links = page.locator('nav a:visible');
+    assert.deepEqual(await links.allTextContents(),['Activity timeline']);
+    assert.equal(await links.getAttribute('href'),'/activity');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.keyboard.press('Escape');
-    assert.ok(await more.evaluate(b => b === document.activeElement));
-    assert.equal(await more.getAttribute('aria-expanded'),'false');
-    if (!path) {
-      assert.ok(await page.locator('#detail').isVisible());
-      assert.equal(await page.locator('#when').textContent(),receipt);
-    }
   }
 });
 
@@ -189,7 +180,6 @@ test('the timeline reaches tools, problems, reliability and MCP diagnostics with
   const {server,page} = await launch(t,monitorDesktop,['--source','codex-desktop','--log-dir',dir]);
   await page.goto(server.url + 'monitor?source=999');
   await page.locator('#missing').waitFor();
-  await page.locator('#explore').click();
   await page.getByRole('link',{name:'Activity timeline'}).click();
   for (const view of ['problems', 'tools']) {
     await page.locator('[data-view='+view+']').click();

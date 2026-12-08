@@ -33,7 +33,7 @@ button:disabled { cursor: default; opacity: .6 }
 #scope:not(:empty)::before { content: "/"; margin-right: 14px }
 .window, #finding, .clock, #kind { margin-left: auto }
 #time-window { field-sizing: content; font: inherit; min-width: 0; color: var(--tt-text); background: var(--tt-surface); border: 1px solid var(--tt-border); border-radius: 6px; padding: 7px }
-.past :is(#layout, #notice, #missing, #scope, #omitted, footer, #manage-monitor, #explore, #investigations) { display: none }
+.past :is(#layout, #notice, #missing, #scope, #omitted, footer, #manage-monitor, #timeline) { display: none }
 #history-panel { padding: 18px 20px; font-size: 13px; overflow-wrap: anywhere }
 #history-refresh { margin-left: auto }
 #history-status { color: var(--tt-muted); margin: 4px 0 12px }
@@ -228,15 +228,8 @@ nav { flex-wrap: wrap }
   nav a, nav button { font-size: 12px; min-width: 44px; padding-inline: 4px }
   #manage-monitor { margin: 0 }
 }
-#explore { color: var(--tt-accent); cursor: pointer }
-#explore[aria-expanded=true] { background: var(--tt-selected) }
-#investigations { border-top: 1px solid var(--tt-border); display: flex; justify-content: end; padding: 8px 20px; gap: 20px }
-#investigations a, #record-link { display: block; width: fit-content; padding: 6px 0 }
+#record-link { display: block; width: fit-content; padding: 6px 0 }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
-@media (max-width: 480px) {
-  #investigations { flex-direction: column; padding: 6px 12px; gap: 0 }
-  #investigations a { padding-block: 10px }
-}

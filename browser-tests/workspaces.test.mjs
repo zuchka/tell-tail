@@ -13,7 +13,7 @@ test('desktop diagnostics share real input, branding and appearance without expo
  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  async function investigate(name) {
   await page.locator('.tt-monitor').click();
-  await page.getByRole('button',{name:name==='Desktop log counts'?'Sources':'More',exact:true}).click();
+  if(name==='Desktop log counts')await page.getByRole('button',{name:'Sources',exact:true}).click();
   await page.getByRole('link',{name,exact:true}).click();
  }
  await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelector('.event-row'));
@@ -50,6 +50,8 @@ test('stdin opens Watch and keeps collecting while diagnostics are open',async t
  await page.goto(server.url);
  await page.locator('#notes').getByText('ERROR Cache unavailable').waitFor();
  assert.equal(await page.locator('#rail').isVisible(),false);
+ assert.equal(await page.getByRole('combobox',{name:'Time window'}).count(),0);
+ assert.equal(await page.getByRole('link',{name:'Activity timeline'}).count(),0);
  const charts=await openCharts(page);
  await charts.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
  assert.equal(await charts.locator('.tt-workspaces').count(),0);
