@@ -94,3 +94,59 @@ for (const [input, width] of [['file',1280], ['stdin',360]]) {
     assert.equal(page.context().pages().length, 1);
   });
 }
+
+for (const added of [false, true]) {
+  test((added ? 'registered file' : 'pipe') + ' · Inspect shares log totals but exact charts still need the log reader', async t => {
+    const {page, server, dir} = await launch(t, () => monitor(), added ? 360 : 1280);
+    const lines = 'WARN slow\nERROR retry\nFATAL stopped\n';
+    let query = '', api = '/api';
+    if (added) {
+      server.child.stdin.write('ERROR unrelated launch input\n');
+      const path = join(dir,'worker.log');
+      await writeFile(path,lines);
+      const response = await fetch(server.url+'api/log-sources', {
+        method:'POST', headers:{Origin:new URL(server.url).origin, 'Content-Type':'application/json',
+          'X-Tell-Tail-Action':'manage-sources'}, body:JSON.stringify({name:'worker',path,from:'start'}),
+      });
+      assert.equal(response.status,201);
+      const {id} = await response.json();
+      query = '?source=' + id;
+      api += '/log-sources/' + id;
+    } else server.child.stdin.write(lines);
+
+    const reads = observe(page,server);
+    await page.goto(server.url + 'logs' + query);
+    await page.locator('#total-records').getByText('3',{exact:true}).waitFor();
+    await page.locator('.chart-data summary').click();
+    await page.locator('.severity-data summary').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('#chart-values td:last-child')]
+      .reduce((total,cell) => total + Number(cell.textContent),0) === 3);
+    const counts = await page.locator('#severity-values tr').evaluateAll(rows => rows.reduce(
+      ([warn,errors],r) => [warn + Number(r.cells[1].textContent),errors + Number(r.cells[2].textContent)], [0,0]));
+    assert.deepEqual(counts,[1,2]);
+    await page.locator('.diagnostics summary').click();
+    assert.equal(await page.locator('#window-records').innerText(),'3');
+    const failures = await page.locator('#parse-failures').innerText();
+    await page.locator('#fatal-only').click();
+    assert.equal(await page.locator('#recent-errors li').count(),1);
+    assert.match(await page.locator('#recent-errors').innerText(),/FATAL stopped/);
+    // The chart reader can also recover a stalled stream from its own snapshot.
+    assert.deepEqual([...new Set(reads.filter(path => path !== api+'/snapshot'))], ['/logs',api+'/events']);
+
+    reads.length = 0;
+    await page.locator('.monitor-link').click();
+    const fatal = page.locator('#notes button').filter({hasText:'FATAL stopped'});
+    await fatal.click();
+    assert.equal(page.url(),server.url + 'monitor' + query);
+    await page.locator('#context summary').click();
+    const measurements = await page.locator('#measurements').innerText();
+    assert.match(measurements,/Session · 3 records · 0 unknown/);
+    assert.ok(measurements.includes(failures + ' parse failures'));
+    assert.equal(await page.locator('#preview').innerText(),'FATAL stopped');
+    assert.equal(await page.locator('#charts').getAttribute('href'),'/logs' + query);
+    assert.deepEqual([...new Set(reads)], ['/monitor','/api/monitor/browser']);
+    await page.locator('#back').click();
+    assert.ok(await fatal.evaluate(b => b === document.activeElement));
+    assert.equal(await page.locator('#state').innerText(),'Frozen');
+  });
+}
