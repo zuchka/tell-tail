@@ -96,6 +96,7 @@ def check_web_install(binary, directory, mcp=False):
                    ('/monitor.mjs', 'text/javascript', b'watchMonitor'),
                    ('/monitor-frame.mjs', 'text/javascript', b'parseMonitor'),
                    ('/monitor-inspect.mjs', 'text/javascript', b'renderFacts'),
+                   ('/tool-facts.mjs', 'text/javascript', b'toolFields'),
                    ('/time-strip.mjs', 'text/javascript', b'drawStrip'),
                    ('/dashboard.css', 'text/css', b'.metrics-grid'),
                    ('/favicon.svg', 'image/svg+xml', b'<svg'),
@@ -157,7 +158,8 @@ def main():
             for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs',
                           'logo.svg', 'favicon.svg', 'mcp.html', 'mcp.css', 'mcp.mjs',
                           'monitor.html', 'monitor.css', 'monitor.mjs', 'monitor-frame.mjs',
-                          'monitor-inspect.mjs', 'time-strip.mjs', 'monitor-find.mjs',
+                          'monitor-inspect.mjs', 'tool-facts.mjs', 'time-strip.mjs',
+                          'monitor-find.mjs', 'frozen-read.mjs',
                           'monitor-reliability.mjs', 'monitor-history.mjs']:
                 assert package_name + '/web/' + asset in names
             # Copy only the validated regular files/directories. This also supports
