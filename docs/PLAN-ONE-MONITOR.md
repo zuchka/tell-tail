@@ -2,17 +2,21 @@
 
 Product direction selected December 7, 2026 · Baseline 0.6.0
 
-**Decision — Plan A, the live monitor you leave beside your code.** The approved design combines time strips with a bottom dock in the terminal and split focus in the browser. The [design contract](DESIGN.md) governs future work. This is the target for the migration from 0.6.0. Plans B and C record the alternatives we considered.
+**Decision — Plan A, the live monitor you leave beside your code.** The approved design combines time strips with a bottom dock in the terminal and split focus in the browser. The [design contract](DESIGN.md) governs future work. Plans B and C record the alternatives we considered.
 
 > Tell-Tail turns logs and tool activity into a live readout in your terminal or browser. See what’s busy, what’s gone quiet and what failed.
 
 The first user is a developer running something locally. They have a terminal pane to spare and want to know when to look closer. A single file, a pipe and an agent are each sufficient reasons to use Tell-Tail. The product earns its space on a good day by showing that work is moving. On a bad day the same screen leads to the evidence.
 
-## Why the current design breaks down
+The [Phase 5 source build](PLAN-MONITOR-IMPLEMENTATION.md#phase-5-verification-december-7-2026) opens Watch directly. The published 0.6.0 interface still has two workspaces. The [documentation plan](#one-path-through-the-docs) below covers the transition.
+
+<a id="why-the-current-design-breaks-down"></a>
+
+## Why the 0.6.0 design breaks down
 
 The [original plan](PLAN.md) made a useful bargain. Process output as it passes, keep small measurements and let the user get on with work. That still fits an agent. A tool can report a result, a server can fail to start and a log can go quiet. All three deserve a place beside the work.
 
-Today a user must understand how Tell-Tail collected the data before they know where to look. A [file launch and an AI launch](WORKSPACES.md) offer different destinations. From an AI session, Logs can show desktop totals or an app file. From a file session, AI Activity can send you to instructions for starting another process. The [terminal](../src/tui.rs) gets a log snapshot while the [agent commands](../src/mcp/cli.rs) offer text, JSON or web. A shared header cannot fix different answers to “what am I watching?”
+In 0.6.0 a user has to understand how Tell-Tail collected the data before they know where to look. A file launch and an AI launch offer different destinations. From an AI session, Logs can show desktop totals or an app file. From a file session, AI Activity can send you to instructions for starting another process. A shared header cannot fix different answers to “what am I watching?”
 
 ## Three directions considered
 
@@ -99,6 +103,47 @@ Show the exception beside its source. A quiet source can be completely normal. A
 Open a single API log. Watch the rate change and inspect an error. Add the agent running tests. The test command reports exit 1 near the API errors. Select each in turn. The times make them worth investigating together, but do not prove a cause. A later MCP ready event only resolves the matching server execution. Return to the same live view.
 
 Use the first ten seconds of that story on the homepage, in the README, in terminal help and in the browser demo. The first useful moment must work with no model account, tracing setup or stored history. Use synthetic data and label it. Only show a capture path when the user chooses that source.
+
+## One path through the docs
+
+**Proposed next work after Phase 5.** The [public homepage](https://tell-tail.dev/) and [quickstart](https://tell-tail.dev/docs/) start with a failed AI tool call. Application logs come third. The new monitor starts with whatever is already running. Give every newcomer the same first success before asking which integrations they use.
+
+### The first screen
+
+> **See what’s busy, what’s gone quiet and what failed.**
+>
+> Leave Tell-Tail beside your code. Follow a log file, inspect an error and get back to work.
+>
+> `tell-tail app.log`
+>
+> Replace `app.log` with your file. Tell-Tail waits for new lines. Use `--from start` to include existing ones. No log handy? Run `tell-tail --demo`.
+
+Put one installation link and one real 48 × 14 capture beside that example. Follow with a pipe and the browser command, `tell-tail app.log --output web --open`. Explain that stdin is consumed to produce measurements. Do not promise that original bytes come back on stdout.
+
+In the **new monitor** walkthrough, show a live count first. The current synthetic log demo produces timeouts around 16 seconds, goes quiet around 24 seconds and resumes around 30 seconds. Select a timeout, Inspect it, let another record arrive, go Back and then Go live. Show the keys next to the matching browser action. End with one link to add a worker. A reader who only watches a file is finished.
+
+### Proposed navigation
+
+| Reader’s question | Destination | Material to reuse |
+| --- | --- | --- |
+| How do I start? | **Start here** | Install, one file, demo fallback, pipe, stop. Keep the quickstart under 200 words. |
+| What am I looking at? | **Read the monitor** | One annotated minute. Explain rate, age, errors, unobserved time, Watch and Inspect. Show 48 × 14 first, then 80 × 24 and the browser together. |
+| How do I watch more? | **Add a source** | Add a worker first. Follow with system logs, tools, MCP and the scoped panel. Each recipe states what is read, what is saved, how to stop and how to verify receipt. |
+| What went wrong? | **Investigate** | Start from a quiet worker, a timeout, a nonzero exit or a server failure. Follow evidence to its limits. Put saved history and offline export at the end of an investigation. |
+| What are the exact options? | **Reference** | Commands, parsers, alerts, API contracts, output, retention and operating limits. Keep privacy and troubleshooting directly accessible from every page. |
+
+Make **terminal** and **browser** examples within each task. Use the same source names, times and outcomes throughout. Label synthetic data. Avoid implying that a standalone file session can attach an agent in place. Until it can, show a mixed collector session explicitly and add the files to it.
+
+### Delivery order
+
+1. **Reconcile the two documentation branches.** Compare this checkout with `main` at `60ccb8c`. Keep its file-first introduction, developer index and screenshot harness. Retain this branch’s 48 × 14 controls, live selection and new browser routes. Remove the stale claim in [the docs index](README.md) that the browser is unchanged. Maintain one set of instructions per supported version.
+2. **Separate the website channels before changing copy.** Ding’s `scripts/web/build_tell_tail_docs.py` currently pins reference files separately but copies the same `content/tell-tail` guides, navigation and screenshots into both builds. Keep that bundle for 0.6.0. Let the preview read guides, navigation and captures from the pinned Tell-Tail checkout. Test a stable build and a preview build side by side. A missing new guide should fail visibly.
+3. **Stop extracting prose from the README.** The site builder slices CLI and webhook material by exact headings and sentences. Move those sections to a dedicated versioned command reference, teach the builder to use it for new revisions and keep the old extraction only for old pins. Verify `/docs/usage/` and its fragment links before trimming the [README](../README.md) to roughly one screen plus installation and links. Keep the old anchors as signposts.
+4. **Consolidate the guides by task.** Turn [Workspaces](WORKSPACES.md) into the source and entry-point map. Combine the first-use material from [Demo](DEMO.md), [Monitoring](MONITORING.md) and [Browser](WEB-DASHBOARD.md) in the walkthrough. Keep formulas, parser tables and chart behavior in reference. Link to agent setup, history and MCP details at the step that needs them. Keep plans, audits and release records in the developer index. Preserve old URLs and meaningful fragments.
+5. **Replace the illustrated examples and test the journey.** Adapt `browser-tests/capture-docs.mjs` from `main`. It expects old dashboards at `/`. Capture Watch there and visit `/logs`, `/activity` or `/mcp` only for specific diagnostic steps. Use the existing one-file and four-source fixtures, real terminal cells and a 360 px panel. Update Ding’s guide tests to check the copied command, navigation, search, keyboard access, screenshots, replay download and old bookmarks.
+6. **Publish in order.** Align the website headline, CLI examples, README and quickstart. A log-first demo works on the released version today. Keep new controls and screenshots in preview until the matching binary ships. Follow the [release procedure](RELEASING.md#hosted-documentation) for source pins and verify rendered pages, including the revision in `build-info.json`. After migration, Tell-Tail owns versioned instructions and Ding owns presentation and delivery.
+
+Use the [six-developer check](#layout-test) for the proposed wording as well as the layout. Start without a tour. Record the first command people copy, where they get stuck and whether they can explain why a quiet worker differs from a disconnected reader. Fix the first wrong turn before adding another page.
 
 ## Migration principles
 
