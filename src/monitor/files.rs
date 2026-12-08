@@ -10,7 +10,6 @@ use clap::Parser;
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicUsize},
 };
 
 struct Peer {
@@ -32,10 +31,6 @@ pub fn label(path: &Path) -> String {
         .to_string_lossy()
         .escape_debug()
         .to_string()
-}
-
-fn start(args: &Args) -> io::Result<Running> {
-    Running::start(args, Arc::new(AtomicUsize::new(0)))
 }
 
 impl Files {
@@ -86,7 +81,7 @@ impl Files {
         args.output = Output::Tui;
         args.file = Some(path.clone());
         args.validate().map_err(io::Error::other)?;
-        let worker = start(&args)?;
+        let worker = Running::start_follower(&args)?;
         let key = format!("local:{}", self.next);
         self.next += 1;
         self.peers.push(Peer {
@@ -127,7 +122,7 @@ impl Files {
                 let path = args.path().expect("a session file always has a path");
                 self.ensure_available(path, Some(key))?;
                 args.from = Some(From::End);
-                self.peers[i].worker = Some(start(&args)?);
+                self.peers[i].worker = Some(Running::start_follower(&args)?);
             }
             'p' => self.peers[i].worker = None,
             _ => return Err(io::Error::other("Enter a name of 1–120 bytes")),
@@ -220,17 +215,27 @@ mod tests {
         }
         let old = wait(&files, &[1, 1]);
         let key = &old.rows[0].key;
+        let reader = |i: usize| files.peers[i].worker.as_ref().unwrap().snapshot_reader();
+        let api = reader(0);
+        let worker = reader(1);
         files.edit(key, 'r', "API").unwrap();
+        assert!(!api.is_closed());
         files.edit(key, 'p', "").unwrap();
+        assert!(api.is_closed());
+        assert!(!worker.is_closed());
         let paused = wait(&files, &[0, 1]);
         assert!(matches!(paused.rows[0].measure, Measure::Unavailable));
         files.edit(key, 'p', "").unwrap();
         let new = wait(&files, &[0, 1]);
         assert_eq!(new.rows[0].label, "API");
         assert_ne!(new.rows[0].revision, old.rows[0].revision);
+        let resumed = files.peers[0].worker.as_ref().unwrap().snapshot_reader();
         files.edit(key, 'd', "").unwrap();
+        assert!(resumed.is_closed());
+        assert!(!worker.is_closed());
         assert_eq!(wait(&files, &[1]).rows[0].label, "worker.log");
         files.edit(&old.rows[1].key, 'd', "").unwrap();
+        assert!(worker.is_closed());
         assert!(files.is_empty());
     }
 }

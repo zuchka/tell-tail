@@ -11,7 +11,6 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::PathBuf,
-    sync::{Arc, atomic::AtomicUsize},
 };
 
 pub use crate::file_policy::MAX_SOURCES;
@@ -128,7 +127,7 @@ impl Source {
                 .saved
                 .config
                 .args()
-                .and_then(|a| Running::start(&a, Arc::new(AtomicUsize::new(0))))
+                .and_then(|a| Running::start_follower(&a))
             {
                 Ok(r) => source.running = Some(r),
                 Err(e) => source.error = Some(e.to_string()),
@@ -343,8 +342,7 @@ impl Manager {
                 let s = &mut self.sources[index];
                 s.saved = saved[index].clone();
                 if let Some(r) = &mut s.running {
-                    r.stop();
-                    let _ = r.join();
+                    let _ = r.stop_and_join();
                 }
             }
             "resume" => {
@@ -493,6 +491,38 @@ mod tests {
         assert!(Manager::open(Some(path.clone())).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "broken");
     }
+    #[test]
+    fn browser_pause_retains_the_closed_publication_until_edit_or_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app.log");
+        fs::write(&file, "ERROR first\n").unwrap();
+        let mut m = Manager::session(None).unwrap();
+        let id = m.add(config(file.clone())).unwrap();
+        let reader = |m: &Manager| m.sources[0].running.as_ref().unwrap().snapshot_reader();
+        let first = reader(&m);
+        let original = first.latest().snapshot.session_id;
+        m.action(id, "pause").unwrap();
+        assert!(first.is_closed());
+        assert_eq!(m.publication(id).unwrap().snapshot.session_id, original);
+        assert!(m.monitor_inputs()[0].publication.is_none());
+        m.action(id, "resume").unwrap();
+        let resumed = reader(&m);
+        assert_ne!(resumed.latest().snapshot.session_id, original);
+        m.edit(id, config(file.clone())).unwrap();
+        assert!(resumed.is_closed());
+        let edited = reader(&m);
+        m.action(id, "pause").unwrap();
+        m.edit(id, config(file.clone())).unwrap();
+        assert!(edited.is_closed());
+        assert!(m.publication(id).is_err());
+        assert_eq!(m.list()["sources"][0]["state"], "paused");
+        m.action(id, "resume").unwrap();
+        let last = reader(&m);
+        drop(m);
+        assert!(last.is_closed());
+        assert_eq!(fs::read_to_string(file).unwrap(), "ERROR first\n");
+    }
+
     #[test]
     fn failed_save_does_not_add_or_remove_sources() {
         let dir = tempfile::tempdir().unwrap();

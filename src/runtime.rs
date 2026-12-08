@@ -51,6 +51,11 @@ pub struct Running {
     worker: Option<JoinHandle<io::Result<()>>>,
 }
 impl Running {
+    /// Each added file can stop independently of the launch input and its peers.
+    pub(crate) fn start_follower(args: &Args) -> io::Result<Self> {
+        Self::start(args, Arc::default())
+    }
+
     pub fn start(args: &Args, stop: Arc<AtomicUsize>) -> io::Result<Self> {
         let input = Input::open(args)?;
         let mut engine = Engine::new(args);
@@ -99,11 +104,15 @@ impl Running {
             None => Ok(()),
         }
     }
+
+    pub(crate) fn stop_and_join(&mut self) -> io::Result<()> {
+        self.stop();
+        self.join()
+    }
 }
 impl Drop for Running {
     fn drop(&mut self) {
-        self.stop();
-        let _ = self.join();
+        let _ = self.stop_and_join();
     }
 }
 fn publish(slot: &SnapshotSlot, snapshot: Snapshot, alerts: &mut Option<Alerts>) {
