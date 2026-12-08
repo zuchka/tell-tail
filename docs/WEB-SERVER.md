@@ -55,6 +55,26 @@ marks the affected rows and fails the read if it still exceeds the limit.
 The terminal polls the selected IPv4 loopback port, bypasses proxies,
 refuses redirects and verifies the epoch after a disconnect.
 
+## Browser monitor snapshot
+
+The embedded [live monitor](WEB-DASHBOARD.md#live-monitor) at `/monitor`
+reads `GET /api/monitor/browser` with the same explicit local header and
+scope restrictions. The server builds the view from existing publications.
+The browser format adds an exact decimal sequence and nullable interval
+indices to the shared projection. Counters, generations and observation
+IDs travel as decimal strings. A single row is limited to 64 KiB. A combined
+view uses the terminal projection limits above. Neither v1 API changes.
+
+Each visible tab requests one complete view at a time, normally 400 ms
+after its previous response. A hidden tab cancels its request. Failures
+retain the displayed view and back off up to eight seconds. Additional
+rows consume no SSE slots and create no extra followers.
+
+Standalone web sessions also expose the [protected file controls](LOG-SOURCES.md)
+under `/api/log-sources`. Only an explicit same-origin mutation can add a
+follower. The session registry stays in memory, accepts at most 16 additions
+and excludes the launch file and its aliases.
+
 ## Routes and events
 
 The following routes describe the log metrics dashboard.

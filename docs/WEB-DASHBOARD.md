@@ -21,7 +21,43 @@ error/fatal previews is retained; this is not a persistent log archive.
 The [Apple unified source](APPLE-UNIFIED.md) starts and owns native live capture;
 it does not need piped stdin or `jq`.
 
-## Display
+## Live monitor
+
+In a source build, choose **Logs → Open live monitor** or open `/monitor`
+on the printed loopback origin. File, stdin, AI and MCP web servers all
+serve this view. The existing launch pages and diagnostic links still work.
+
+One source fills the page. With two or more, the source list occupies 38%
+of the width above 760 px and stacks above the selected source at smaller
+widths. Select a row or use ↑/↓ to move focus while collection continues.
+For one file, ↑/↓ moves among the three visible previews.
+
+- **Watch** shows 30 two-second intervals, oldest first. Blank space means
+  missing coverage. A short dash means an observed interval with no input.
+  The headline uses the last completed second. The average uses covered
+  seconds only. A short pipe can end before a full second elapses. In that
+  case the session total and retained previews still appear.
+- **Inspect** pins the displayed snapshot. Choose an observation or select
+  a mark for its exact interval. Use Tab to reach the strip, ←/→ to move and
+  Enter to inspect. An exclamation point means at least one failure. If the
+  relevant preview has expired the monitor says so. Use **Prev** and **Next**
+  to review retained evidence. **Source details** includes the selected
+  input's coverage and diagnostics.
+- **Back** or Esc restores Watch at the same frozen position. **Go live** or
+  Space resumes. **Freeze** pauses display updates while collection and
+  alerts continue. Connection and source changes remain visible.
+- **Manage sources** accepts explicit absolute file paths. Standalone
+  additions last until this process exits. You can pause, resume, edit and
+  remove these followers. The launch command owns the original input.
+  A managed collector discloses when its registry saves changes across
+  restarts. [File options and privacy](LOG-SOURCES.md)
+
+In a mixed view, log bars show mean records/s, tool bars count received
+results and MCP bars count events. A completed tool call can show a failing
+process exit. A plus sign identifies matched recovery evidence. An `o` marks
+a different run. Select the mark to inspect the observations behind it.
+
+## Log diagnostics
 
 - Source, input state, elapsed time, and exact session entry/byte totals.
 - Last complete record and last error/fatal ages, measured at the displayed

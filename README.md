@@ -57,6 +57,12 @@ open in the browser until Ctrl+C:
 printf 'INFO ready\nWARN upstream slow\nERROR upstream timeout\n' | tell-tail --output web --open
 ```
 
+**In a browser (source build)**, choose **Logs → Open live monitor**.
+One file fills the page. **Manage sources** adds another file for the
+session. Select a source to follow it live, or select an error mark to
+inspect that interval. Back keeps the view frozen until you choose
+**Go live**. [Using the browser monitor](docs/WEB-DASHBOARD.md#live-monitor)
+
 **In a terminal (source build)**, one file or pipe fills the pane. At
 [48 × 14](docs/MONITORING.md#one-file-or-pipe-at-48--14) you see a minute of
 activity and up to three error previews. At
