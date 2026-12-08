@@ -31,23 +31,34 @@ Earlier records cover [0.5](validation/0.5.0-release/publication.json),
 The public site and documentation share [tell-tail.dev](https://tell-tail.dev/).
 [Released Tell-Tail guides](https://tell-tail.dev/docs/) and the
 [unreleased preview](https://tell-tail.dev/docs/next/) are separate channels.
-These repository Markdown files are the guide sources; the Ding website build
-fetches immutable source revisions rather than tracking a floating branch.
+The Ding website build fetches a pinned Tell-Tail revision per channel.
+Before advancing either pin past the README rewrite, use the builder that
+reads [the command reference](COMMANDS.md) at `/docs/usage/`. The legacy
+README extractor still serves the original 0.6.0 pin.
 
-When publishing documentation changes:
+The builder can take a complete task guide bundle from `docs/guides/` in
+the pinned checkout. Include `index.md`, the other task pages, a full
+`navigation.yml` and `screens/` together. Until that directory exists, the
+builder uses Ding’s frozen 0.6.0 task guides. A reference-only update
+does not change the hosted quickstart.
+
+### Publish documentation
 
 1. Make the Tell-Tail source commit available to the public docs build. In the
    Ding website repository, update `content/tell-tail.json`: `previewRef` for
    unreleased behavior, or `docsRef` for behavior in the released version. Both
    are full commit SHAs. Move the stable pin only after the corresponding package release is published.
-2. Register new hosted pages in `scripts/web/build_tell_tail_docs.py`. For MCP,
-   include `docs/MCP.md` in the stable `PAGES` map for 0.4.0 as
-   `('mcp.md', 'MCP diagnostics')`.
-   Advancing the source pin alone does not publish a new page. Repository-only
-   plans, audits and validation evidence can remain links to the pinned source.
+2. Register new reference pages in `scripts/web/build_tell_tail_docs.py`.
+   Keep existing URLs and section links. Plans, audits and validation
+   evidence can remain links to the pinned source. For screenshots, build
+   Tell-Tail, install the browser test dependencies and run
+   `node browser-tests/capture-docs.mjs work/docs` from the checkout root.
+   Review the synthetic examples before adding them to the guide bundle.
 3. Run the website repository's complete docs build, strict link checks and
    publication checks, following its `workers/README.md`. Confirm the preview
-   warning, navigation, rewritten links and `build-info.json` source revision.
+   warning, navigation, search, screenshots, rewritten links and
+   `build-info.json` source revision. Check `usage/#webhook-alerts` in both
+   channels and verify the first command against the intended binary.
 4. Publish the docs before advertising a new hosted page. Verify HTTP 200 and
    the expected content at the new route; the released MCP route is
    `https://tell-tail.dev/docs/mcp/`. Keep the source pin and page map
