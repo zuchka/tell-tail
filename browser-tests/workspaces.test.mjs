@@ -5,36 +5,41 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium,monitor,monitorDesktop} from './helpers.mjs';
 
-test('desktop workspaces share real input, branding and appearance without exposing raw bodies',async t=>{
+test('desktop diagnostics share real input, branding and appearance without exposing raw bodies',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'tell-tail-workspaces-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const file=join(dir,'desktop.log');await writeFile(file,'2026-11-19T12:00:00Z info [electron-message-handler] chatgpt_pubsub_transport_opened\nERROR PRIVATE_BODY\n');
  const server=await monitorDesktop(['--source','codex-desktop','--log-dir',dir]);t.after(()=>server.close());
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ async function investigate(name) {
+  await page.locator('.tt-monitor').click();
+  await page.locator('#explore').click();
+  await page.getByRole('link',{name,exact:true}).click();
+ }
  await page.goto(server.url+'activity');await page.waitForFunction(()=>document.querySelector('.event-row'));
- assert.equal(await page.locator('.tt-workspaces [aria-current]').textContent(),'AI Activity');
+ assert.equal(await page.locator('.tt-workspaces').count(),0);
  await page.locator('#theme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
- await page.getByRole('link',{name:'Logs',exact:true}).click();
+ await investigate('Desktop log counts');
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
- assert.equal(await page.locator('.tt-workspaces [aria-current]').textContent(),'Logs');
+ assert.equal(await page.locator('.tt-workspaces').count(),0);
  assert.equal(await page.locator('h1').textContent(),'Logs');
  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  assert.equal(await page.locator('#recent-title').isVisible(),false);
  assert.doesNotMatch(await page.locator('body').textContent(),/PRIVATE_BODY/);
  await page.locator('#theme').click();
- await page.getByRole('link',{name:'AI Activity',exact:true}).click();
+ await investigate('Activity timeline');
  await page.waitForFunction(()=>document.querySelector('.event-row'));
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
  await appendFile(file,'WARN another observation\n');
- await page.getByRole('link',{name:'Logs',exact:true}).click();
+ await investigate('Desktop log counts');
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='3');
  for(const width of [1440,1280,1024,768,390,320]){
   await page.setViewportSize({width,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`logs overflow at ${width}`);
-  assert.equal(await page.getByRole('link',{name:'AI Activity',exact:true}).isVisible(),true);
+  assert.equal(await page.locator('.tt-monitor').isVisible(),true);
  }
  await page.goto(server.url+'mcp');await page.waitForFunction(()=>Number(document.getElementById('source-count').textContent)>0);
- assert.equal(await page.getByRole('link',{name:'Logs',exact:true}).isVisible(),true);
+ assert.equal(await page.locator('.tt-monitor').isVisible(),true);
  assert.deepEqual(errors,[]);
 });
 
@@ -47,13 +52,15 @@ test('stdin opens Watch and keeps collecting while diagnostics are open',async t
  assert.equal(await page.locator('#rail').isVisible(),false);
  await page.getByRole('link',{name:'Log diagnostics'}).click();
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='2');
- assert.equal(await page.locator('.tt-workspaces [aria-current]').textContent(),'Logs');
+ assert.equal(await page.locator('.tt-workspaces').count(),0);
  assert.match(await page.locator('#recent-errors').textContent(),/Cache unavailable/);
- await page.getByRole('link',{name:'AI Activity',exact:true}).click();
+ await page.locator('.tt-monitor').click();
+ await page.locator('#manage-monitor').click();
+ await page.getByRole('link',{name:'How to add agent activity'}).click();
  assert.match(await page.locator('main').textContent(),/This session is monitoring a log stream/);
  assert.deepEqual(await page.locator('main pre code').allTextContents(),['tell-tail ai --open','tell-tail ai --demo --open']);
  server.child.stdin.write('WARN retry\n');
- await page.getByRole('link',{name:'Logs',exact:true}).click();
+ await page.getByRole('link',{name:'Log diagnostics',exact:true}).click();
  await page.waitForFunction(()=>document.getElementById('total-records').textContent==='3');
  assert.equal(await page.locator('#recent-title').isVisible(),true);
  await page.getByRole('link',{name:'Open live monitor'}).click();

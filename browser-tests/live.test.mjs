@@ -129,7 +129,7 @@ test('real SSE freezes only display, resumes by keyboard and retains final state
     await page.keyboard.press('Tab');
     visited.push(await page.evaluate(()=>document.activeElement.getAttribute('href')||document.activeElement.id));
   }
-  assert.ok(visited.includes('/logs')&&visited.includes('/activity'),'workspace links are keyboard reachable');
+  assert.ok(visited.includes('/')&&visited.includes('/monitor'),'monitor links are keyboard reachable');
   assert.equal(await page.locator('#freeze').evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.getElementById('freeze').getAttribute('aria-pressed') === 'true');
