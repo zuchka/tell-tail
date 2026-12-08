@@ -36,7 +36,7 @@ button:disabled { cursor: default; opacity: .6 }
 #state::before { content: "●"; margin-right: 6px; font-size: 10px }
 #freeze[aria-pressed=true], .primary { background: #7ee787; color: #17251c; border-color: transparent }
 #freeze[aria-pressed=true]:hover, .primary:hover:enabled { background: #a2e4a3 }
-#notice { padding: 8px 20px; color: var(--error); border-bottom: 1px solid var(--tt-border) }
+#notice, #missing { padding: 8px 20px; color: var(--error); border-bottom: 1px solid var(--tt-border) }
 main { background: var(--tt-surface) }
 #focus, #empty { min-width: 0; padding: 20px 24px 24px }
 .identity { min-height: 34px; margin-bottom: 12px }

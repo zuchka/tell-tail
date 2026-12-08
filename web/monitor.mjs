@@ -155,10 +155,16 @@ function readout(row, compact = false) {
   return ['—', '', row.status, row.status === 'Failed' ? 'bad' : '', 'No current measurements'];
 }
 
-let key;
-const currentRow = () => shown?.rows.find(r => r.key === key) ?? shown?.rows[0];
+const requested = new URL(location.href).searchParams.get('source');
+let key = requested === null ? undefined : 'managed:' + requested;
+let requestedKey = key;
+const currentRow = () => shown?.rows.find(r => r.key === key) ?? (requestedKey ? undefined : shown?.rows[0]);
 function select(id) {
   if (inspection || id === key) return;
+  if (requestedKey) {
+    requestedKey = undefined;
+    history.replaceState(null, '', location.pathname);
+  }
   key = id;
   selected = 0;
   paint();
@@ -175,7 +181,7 @@ function sourceButton(id) {
 }
 function rail() {
   const list = $('rail');
-  const rows = shown.rows.length > 1 ? shown.rows : [];
+  const rows = currentRow() && shown.rows.length > 1 ? shown.rows : [];
   list.hidden = !rows.length;
   $('layout').classList.toggle('split', !!rows.length);
   const controls = new Map([...list.children].map(el => [el.dataset.key, el]));
@@ -303,7 +309,8 @@ function paint() {
   if (!frozen) shown = latest;
   if (!shown) return;
   const row = currentRow();
-  key = row?.key;
+  key = row?.key ?? requestedKey;
+  $('missing').hidden = !requestedKey || !!row;
   rail();
   const launch = shown.rows.find(r => r.key === 'primary');
   const parent = launch?.context[0]?.split('/').at(-2);
@@ -311,7 +318,7 @@ function paint() {
   $('omitted').hidden = !shown.omitted;
   text($('omitted'), shown.omitted + ' additional sources omitted');
   text($('empty'), 'No sources yet. Add a log file or wait for activity.');
-  $('empty').hidden = !!row;
+  $('empty').hidden = !!row || !!requestedKey;
   $('focus').hidden = !row;
   $('freeze').disabled = !row;
   $('freeze').setAttribute('aria-pressed', String(frozen));
@@ -340,7 +347,7 @@ function paint() {
   text($('summary'), description);
   const link = $('diagnostics');
   const managed = /^managed:[0-9]+$/.test(row.key);
-  link.hidden = managed && document.body.dataset.collector !== 'managed';
+  link.hidden = false;
   link.href = managed ? '/logs?source=' + row.key.slice(8) : row.measure.Calls
     ? activity ? '/activity?view=tools' : '/mcp?view=traces'
     : row.measure.Server ? '/mcp?view=timeline' : '/logs';
@@ -363,7 +370,7 @@ function status(value) {
   text($('state'), frozen ? 'Frozen' : trouble ? 'Offline' : value);
 }
 function freeze() {
-  if (shown) leave(frozen);
+  if (currentRow()) leave(frozen);
 }
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {

@@ -14,10 +14,10 @@ async function session(t) {
   const server = await monitor([primary]);
   t.after(() => server.close());
   const headers = { Origin: new URL(server.url).origin, 'Content-Type': 'application/json', 'X-Tell-Tail-Action': 'manage-sources' };
-  function add(path, overrides = {}) {
+  function add(path, overrides = {}, from) {
     return fetch(server.url + 'api/log-sources', {
       method: 'POST', headers: { ...headers, ...overrides },
-      body: JSON.stringify({ name: path.split('/').at(-1), path }),
+      body: JSON.stringify({ name: path.split('/').at(-1), path, from }),
     });
   }
   return { server, dir, primary, add };
@@ -116,4 +116,31 @@ test('a real managed collector discloses persistence and projects its own activi
   await page.locator('#focus').waitFor();
   await page.locator('#manage-monitor').click();
   await page.locator('.log-source-persistence').getByText(/restored/).waitFor();
+});
+
+test('session log diagnostics and Watch round-trip the selected file, including missing links', async t => {
+  const { server, dir, add } = await session(t);
+  const peer = join(dir, 'worker.log');
+  await writeFile(peer, 'ERROR selected file\n');
+  assert.equal((await add(peer, {}, 'start')).status, 201);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  await page.locator('.source').nth(1).click();
+  const id = (await page.locator('.source[aria-pressed=true]').getAttribute('data-key')).split(':')[1];
+  await page.locator('#diagnostics').click();
+  await page.locator('#recent-errors').getByText(/selected file/).waitFor();
+  assert.equal(page.url(), server.url + 'logs?source=' + id);
+  await page.locator('.monitor-link').click();
+  await page.locator('#name').getByText('worker.log').waitFor();
+  await page.locator('.source').first().click();
+  assert.equal(await page.locator('#diagnostics').getAttribute('href'), '/logs');
+  assert.equal(page.url(), server.url + 'monitor');
+  await page.goto(server.url + 'monitor?source=999999');
+  await page.locator('#missing').waitFor();
+  assert.equal(await page.locator('#focus').isVisible(), false);
+  await page.locator('#missing a').click();
+  await page.locator('#name').getByText('api.log').waitFor();
 });
