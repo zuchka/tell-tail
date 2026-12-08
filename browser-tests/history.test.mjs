@@ -39,7 +39,7 @@ async function monitorPage(t,server,path='') {
 }
 
 test('the time selector isolates saved and unmatched records and restores a frozen investigation',async t=>{
-  const {cli,start}=await fixture(t);
+  const {tmp,cli,start}=await fixture(t);
   cli('history','enable','--days','3','--mib','12');
   cli('history','import','--file','tests/fixtures/tool-trace/reliability.ndjson','--apply');
   cli('history','disable');
@@ -75,6 +75,21 @@ test('the time selector isolates saved and unmatched records and restores a froz
     assert.equal(new URL(await panel.locator('a').first().getAttribute('href'),server.url).searchParams.get('dataset'),lane);
     assert.doesNotMatch(await panel.innerText(),/PRIVATE/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const downloaded=page.waitForEvent('download');
+    await panel.getByText('Save selected incident').click();
+    const path=join(tmp,lane+'.json');
+    await (await downloaded).saveAs(path);
+    const content=await readFile(path,'utf8');
+    assert.doesNotMatch(content,/PRIVATE/);
+    const bundle=JSON.parse(content);
+    assert.equal(bundle.selection.dataset,lane);
+    assert.equal(bundle.records.length,n);
+    const offline=await openIncident(path);
+    try {
+      const {rows}=await json(offline,'/api/activity/reliability');
+      const metric=lane==='saved'?'calls':'undated';
+      assert.equal(rows[0].metrics[metric].value,n);
+    } finally {await offline.close();}
   }
   await page.keyboard.press('Escape');
   assert.equal(await time.inputValue(),'minute');
