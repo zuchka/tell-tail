@@ -1,21 +1,19 @@
 # Phase 12 · Find activity without leaving Watch
 
-Proposal · December 7, 2026 · Builds on [Phase 11](PLAN-ONE-MONITOR.md#what-to-simplify-next)
+Implemented locally · December 7, 2026 · Builds on [Phase 11](PLAN-ONE-MONITOR.md#what-to-simplify-next)
 
 **Let me find the event I remember, see what happened around it and get back
 to the exact minute I was watching.**
 
-After Phase 11, **More** is gone. A developer still has to leave Watch to find
-a connection close, a desktop event or a call beyond the previews. That trip
-opens a live timeline, changes the time basis and loses the visible connection
-to the minute that prompted the question.
+Phase 11 removed **More**. Finding a connection close, a desktop event or a
+call beyond the previews still meant opening a separate live timeline.
 
-I recommend **Find activity** in the existing footer position. It opens
-Inspect across this collector, starting in the displayed minute. Use the
-[Results rail](design/find-activity.md#results-rail) on wide screens and the
-[list and detail sequence](design/find-activity.md#at-360-px) at narrow widths.
-The [other two layouts](design/find-activity.md#keep-sources) are alternatives
-to test. Ship one.
+**Find activity** now opens Inspect across the AI collector, starting in the
+displayed minute. We chose the [Results rail](design/find-activity.md#results-rail).
+See the running build [in a wide browser](guides/screens/failed-call.png)
+and [at 360 px](guides/screens/search.png). The original concept and walkthrough
+below use example events. The [browser guide](WEB-DASHBOARD.md#find-activity)
+describes the controls.
 
 ![Find activity with a connection close selected beside the matching events](design/find-activity-results.png)
 
@@ -182,11 +180,11 @@ Update the [browser guide](WEB-DASHBOARD.md), [desktop activity guide](DESKTOP-A
 [entry points](WORKSPACES.md), hosted guides and screenshots from a running
 build. Keep these concept images out of product documentation.
 
-## How we know this helped
+## Usability check still to run
 
 Use the existing [six-developer layout test](PLAN-ONE-MONITOR.md#layout-test).
 Give participants the connection-close and older-call tasks without a tour.
-Compare the current footer with Results rail, alternating which comes first.
+Compare the Phase 11 timeline link with Results rail, alternating which comes first.
 Record time to the right evidence, departures from Watch and whether each
 participant returns to the same frozen minute. Ask what the close proves and
 whether expanding the search opened saved history.
@@ -195,11 +193,14 @@ Aim for five of six to find the close within 30 seconds and return to
 their original position without help. Treat any mistaken claim of chat failure
 or silent change of scope as a design issue. No product telemetry is needed.
 
-Before changing the footer, run the [dashboard checks](TESTING-DASHBOARDS.md#automated-checks)
-and extend [entry-point](../browser-tests/entry.test.mjs), [monitor](../browser-tests/monitor.test.mjs),
-[history](../browser-tests/history.test.mjs) and [activity](../browser-tests/activity.test.mjs)
-coverage. Verify one file, stdin, MCP-only, restricted chat and offline incidents
-retain their current boundaries. Check both terminal sizes for regressions.
+## Regression checks
+
+Run the [dashboard checks](TESTING-DASHBOARDS.md#automated-checks), including
+[Find activity](../browser-tests/monitor-find.test.mjs),
+[entry points](../browser-tests/entry.test.mjs), [Watch](../browser-tests/monitor.test.mjs),
+[history](../browser-tests/history.test.mjs) and [activity](../browser-tests/activity.test.mjs).
+Verify one file, stdin, MCP-only, restricted chat and offline incidents retain
+their current boundaries. Check both terminal sizes for regressions.
 
 **Stop here.** This phase adds no terminal controls, new collector, permanent
 source row, global search service or third dashboard. Decide the future of

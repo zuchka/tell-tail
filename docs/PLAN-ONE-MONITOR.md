@@ -201,15 +201,19 @@ All 117 browser tests and the separate chat isolation test passed. Rust passed 3
 | --- | --- |
 | Trace setup, desktop counts, doctor | Available in Sources beside reader state and access issues |
 | Log charts and parsing details | Inspect a file → Measurements and parsing. Live charts open separately to preserve the frozen view. |
-| Tool calls and Problems | Inspect a result → Nearby events. Filter by execution, failures or source. Open the timeline to search the full collector. |
+| Tool calls and Problems | Inspect a result → Nearby events. Filter by execution, failures or source. Use Find activity to search across the collector and Full timeline for grouped problems. |
 | MCP diagnostics | Inspect a failed start → reason, matching Ready and other runs. Source details opens the live timeline. |
 | Reliability and export | Inspect a call or server → Reliability and export → select a count → review records → preview and save the incident |
 | Saved history and unmatched imports | Last 60s → Saved history or Unmatched imports. Refresh updates the saved snapshot. Go live returns to current intake. |
-| Activity timeline | Direct link at the foot of Watch for collector-wide search, connection and desktop events |
+| Activity search | Find activity in Watch → This minute or All retained. Full timeline opens the live reader in a new tab. |
 
-**Phase 12 · Proposed.** [Find activity](PLAN-ACTIVITY-SEARCH.md) would let a developer search the frozen minute across the collector, inspect a connection or desktop event and return to the same source. Compare the [three browser layouts](design/find-activity.md) and [360 px flow](design/find-activity.md#at-360-px). Keep the full live timeline available for advanced investigations and existing bookmarks.
+**Phase 12 · Verified locally, December 7, 2026.** Choose [Find activity](PLAN-ACTIVITY-SEARCH.md) or press `/` on an AI collector. The [wide Results rail](guides/screens/failed-call.png) puts matches beside the evidence. At [360 px](guides/screens/search.png), Results returns to the selected row. Back restores the frozen source or investigation. All retained searches the same collector revision, including startup observations. Saved history stays in the time selector.
 
-The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery, distinguish a saved count from an unmatched import and predict which records a file will contain. Before folding the timeline into Watch, account for collector-wide search, connections and desktop events, including when a source is missing. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
+The [browser checks](../browser-tests/monitor-find.test.mjs) paged through 116 records without gaps or duplicates and found the oldest record by searching the full selection. They also checked new intake, a restart that reused event IDs, nearby events and resizing after a page change. The full live timeline remains available for advanced filters and existing bookmarks. A collector that cannot pin the displayed revision keeps the original timeline link.
+
+All 127 browser tests and the separate chat isolation test passed. Rust passed 336 tests with one opt-in macOS lifecycle test ignored. Formatting, Clippy and both terminal sizes passed. The alert shutdown check timed out once during concurrent testing and passed on two isolated runs.
+
+The six-developer [layout test](#layout-test) is still open. Check whether people can explain a process exit, find the correct recovery, distinguish a saved count from an unmatched import and predict which records a file will contain. Include the [connection close and older call tasks](PLAN-ACTIVITY-SEARCH.md#usability-check-still-to-run) before deciding which other timeline tasks belong in Watch. Keep **Freeze** for the display, **Pause source** for intake, **Back** for the frozen position and **Go live** for the latest data.
 
 Keep existing URLs as entry points. Retire an old page only when opening a bookmark preserves scope, filters, revision and evidence, and Back restores selection. An expired record must fail explicitly. Preserve exact charts, export, offline access and the existing machine contracts even when their old page shells disappear.
 
