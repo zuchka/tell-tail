@@ -14,6 +14,20 @@ function field(list, label, value, tone) {
 const timestamp = ms => new Date(ms).toISOString().slice(11, 23) + ' UTC';
 const clients = {chatgpt_codex_desktop:'Codex Desktop', claude_desktop:'Claude Desktop'};
 
+// Only expand complete structured evidence. The original preview stays available.
+export function requestFields(note) {
+  if (note.truncated || !note.title.trimStart().startsWith('{')) return null;
+  try {
+    const r = JSON.parse(note.title);
+    if (typeof r.method !== 'string' || !/^[A-Z]{1,12}$/.test(r.method)
+      || typeof r.path !== 'string' || !/^\/[!-~]*$/.test(r.path)
+      || !Number.isInteger(r.status) || r.status < 100 || r.status > 599) return null;
+    return [r.method + ' ' + r.path, 'HTTP ' + r.status,
+      Number.isSafeInteger(r.duration_ms) && r.duration_ms >= 0 ? (r.duration_ms / 1000).toFixed(2) + 's' : '—',
+      typeof r.request_id === 'string' ? r.request_id : '—'];
+  } catch { return null; }
+}
+
 function toolFacts(list, e) {
   const v = e.verdict;
   field(list, 'Host', e.host[0].toUpperCase() + e.host.slice(1));
@@ -130,11 +144,13 @@ export function renderNearby(frame, row, note, mark) {
       const event = element('details', '');
       const summary = element('summary', '');
       summary.append(element('span', item.received_ms === null ? 'Unknown' : timestamp(item.received_ms)),
-        element('span', reader.label + ' #' + item.id));
+        element('span', reader.label + ' #' + item.id, 'nearby-id'));
       if (item.failed) summary.append(element('span', reader.measure.Log ? 'Error' : 'Failed', 'bad'));
-      summary.append(element('span', item.title));
+      const request = reader.measure.Log && requestFields(item);
+      summary.append(element('span', request ? request.join(' · ') : item.title, 'nearby-title'));
       const more = element('div', '');
       renderFacts(more, item, reader);
+      if (request) more.prepend(element('pre', item.title));
       event.append(summary, more);
       list.append(event);
     }

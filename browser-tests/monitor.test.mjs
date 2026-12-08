@@ -236,6 +236,9 @@ test('Inspect filters a frozen interval across sources without changing the sele
   await source.selectOption('all');
   await wait(page, '#nearby-events', 'req-608');
   assert.equal(await events.locator('details').count(), 1);
+  assert.equal(await events.locator('.nearby-title').innerText(), 'GET /checkout · HTTP 504 · 3.02s · req-608');
+  await events.locator('summary').click();
+  assert.equal(await events.locator('pre').innerText(), frame.rows[0].notes[1].title);
   assert.match(await page.locator('#nearby-count').innerText(), /Timing alone/);
   await page.getByLabel('Time range').selectOption('retained');
   await page.getByLabel('Failures only').check();
@@ -250,7 +253,10 @@ test('Inspect filters a frozen interval across sources without changing the sele
   await page.getByLabel('Time range').selectOption('near');
   await wait(page, '#nearby-events', 'req-608');
   assert.equal(await page.locator('#when').innerText(), receipt);
-  await page.locator('#back').click();
+  await page.getByLabel('Failures only').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await page.getByLabel('Failures only').isChecked(), false);
+  await page.keyboard.press('Escape');
   assert.ok(await mark.evaluate(el => el === document.activeElement));
   assert.equal(await page.locator('#state').textContent(), 'Frozen');
   await page.locator('#rail .source').last().click();

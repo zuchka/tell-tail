@@ -2,7 +2,7 @@ import { drawStrip } from './time-strip.mjs';
 import { integer } from './frame.mjs';
 import { watchMonitor } from './monitor-frame.mjs';
 import { updateInputs } from './log-sources.mjs';
-import { renderFacts, renderNearby } from './monitor-inspect.mjs';
+import { renderFacts, renderNearby, requestFields } from './monitor-inspect.mjs';
 
 const $ = id => document.getElementById(id);
 const activity = document.body.dataset.kind === 'activity';
@@ -62,25 +62,11 @@ function strip(target, row, mini = false) {
   drawStrip(target, cells, mini ? null : i => inspect(i, 0));
 }
 
-// Only expand complete structured evidence. The original preview stays available.
-function request(note) {
-  if (note.truncated || !note.title.trimStart().startsWith('{')) return null;
-  try {
-    const r = JSON.parse(note.title);
-    if (typeof r.method !== 'string' || !/^[A-Z]{1,12}$/.test(r.method)
-      || typeof r.path !== 'string' || !/^\/[!-~]*$/.test(r.path)
-      || !Number.isInteger(r.status) || r.status < 100 || r.status > 599) return null;
-    return [r.method + ' ' + r.path, 'HTTP ' + r.status,
-      Number.isSafeInteger(r.duration_ms) && r.duration_ms >= 0 ? (r.duration_ms / 1000).toFixed(2) + 's' : '—',
-      typeof r.request_id === 'string' ? r.request_id : '—'];
-  } catch { return null; }
-}
-
 function evidence(row) {
   const log = row.measure.Log;
   const notes = row.notes.slice(0, 3);
   const ended = ['Complete', 'Stopped', 'Failed'].includes(row.status);
-  const requests = log ? notes.map(request) : [];
+  const requests = log ? notes.map(requestFields) : [];
   const http = requests.length > 0 && requests.every(Boolean);
   const heading = row.key === 'desktop' ? 'Desktop log coverage' : row.measure.Calls ? 'Tool results' : row.measure.Server ? 'Startup evidence'
     : !log ? 'No retained evidence' : log.all_timeouts ? (log.errors === '3' ? 'Three upstream timeouts' : plural(log.errors, 'upstream timeout'))
@@ -365,10 +351,11 @@ function freeze() {
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-  if (event.target.closest('dialog, input, select, textarea')) return;
+  if (event.target.closest('dialog')) return;
   if (event.key === 'Escape' && !$('investigations').hidden) return toggleMore();
   if (!shown) return;
   if (event.key === 'Escape' && inspection) return leave(false);
+  if (event.target.closest('input, select, textarea')) return;
   if (inspection && !event.target.closest('#strip') && ['ArrowRight','ArrowLeft'].includes(event.key)) {
     event.preventDefault();
     return step(event.key === 'ArrowRight' ? 1 : -1);

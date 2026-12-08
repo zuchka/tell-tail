@@ -113,6 +113,10 @@ nav button { background: transparent; border-color: transparent; color: var(--tt
 #nearby-events details { border-top: 1px solid var(--tt-border); padding-block: 3px; overflow-wrap: anywhere }
 #nearby-events summary span { margin-right: 8px }
 #nearby-events summary span:first-child { font-family: var(--mono); color: var(--tt-muted) }
+#nearby-events .nearby-id { display: inline-block; max-width: 100% }
+#nearby-events .nearby-title { display: block; margin: 4px 0 0 14px }
+#nearby-events details:not([open]) .nearby-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+#nearby-events pre { margin: 0 0 6px; white-space: pre-wrap }
 #nearby-events details > div { white-space: pre-wrap; padding-left: 14px }
 .strip button.mark { min-height: 0; touch-action: manipulation }
 .mark.chosen { outline: 2px solid var(--tt-accent); outline-offset: 1px }
