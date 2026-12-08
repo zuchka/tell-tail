@@ -138,6 +138,11 @@ impl Running {
         let trace_slot = traces.clone();
         let log_slot = logs.clone();
         let demo_mode = args.demo;
+        // Demo readers start with known records. Let the first poll publish
+        // them together before a viewer pins the order of a partial batch.
+        // Live sources still open immediately, even when they are quiet.
+        let (started, first_poll) = std::sync::mpsc::channel();
+        let mut started = demo_mode.then_some(started);
         let cancel = stop.clone();
         let worker = thread::Builder::new()
             .name("tell-tail-mcp".into())
@@ -184,6 +189,9 @@ impl Running {
                         s.open_failures = collector.open_failures;
                         s.retired_sources = collector.retired;
                     }
+                    if let Some(ready) = started.take() {
+                        let _ = ready.send(());
+                    }
                     if cancel.load(Ordering::Relaxed) != 0 || (once && !backlog) {
                         break;
                     }
@@ -204,6 +212,9 @@ impl Running {
                     b.sync(Some(&collector), &trace_slot, false, demo_mode);
                 }
             })?;
+        if demo_mode {
+            let _ = first_poll.recv_timeout(Duration::from_secs(2));
+        }
         Ok(Self {
             shared,
             logs,

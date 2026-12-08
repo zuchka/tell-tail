@@ -240,7 +240,11 @@ def agents(root):
     for mode in ("ai", "mcp"):
         with Pane(root, mode, "--demo", "--output=tui", "--add-source=api.log",
                   "--add-source=worker.log") as t:
-            t.expect("DEMO", "api.log", "worker.log", "demo-calend")
+            compact = t.expect("DEMO", "api.log", "worker.log", "demo-calend")
+            if mode == "ai":
+                # The four visible slots must include the seeded call row,
+                # even if the MCP worker published a server event first.
+                assert compact.index("worker.log") < compact.index("Codex") < compact.index("demo-calend"), compact
             t.resize(80, 24)
             t.expect("DEMO", "Observation", "↑↓ Focus")
             if mode == "ai":
