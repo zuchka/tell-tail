@@ -401,6 +401,15 @@ pub(super) fn router(shared: Shared) -> Router {
             }),
         )
         .route(
+            "/monitor-find.mjs",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../../web/monitor-find.mjs"),
+                )
+            }),
+        )
+        .route(
             "/monitor-history.mjs",
             get(|| async {
                 (

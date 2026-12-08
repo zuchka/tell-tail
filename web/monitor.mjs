@@ -309,6 +309,7 @@ let latest, shown, frozen = false;
 function paint() {
   if (!frozen) shown = latest;
   if (!shown) return;
+  $('find-open').hidden = !activity || !shown.activity;
   const row = currentRow();
   key = row?.key ?? requestedKey;
   $('missing').hidden = !requestedKey || !!row;
@@ -343,6 +344,46 @@ function paint() {
   detail(row);
   evidence(row);
 }
+
+// Search and archive reads leave the selected minute mounted, even when
+// the selected row disappears from the latest publication.
+let finding;
+async function openFind() {
+  if (finding || archive || !activity || !shown?.activity) return;
+  const controller = new AbortController();
+  const target = document.activeElement;
+  const y = scrollY, rail = $('rail').scrollTop;
+  const exit = resume => {
+    controller.abort();
+    finding = null;
+    document.body.classList.remove('finding');
+    $('find-clock').hidden = $('find-panel').hidden = true;
+    if (resume) leave(true);
+    else status(connection);
+    (resume ? $('freeze') : target !== document.body && target?.isConnected ? target : $('find-open')).focus({preventScroll:true});
+    if (!resume) $('rail').scrollTop = rail;
+    window.scrollTo(0, resume ? 0 : y);
+  };
+  finding = {exit, back: () => exit(false)};
+  frozen = true;
+  document.body.classList.add('finding');
+  $('find-clock').hidden = $('find-panel').hidden = false;
+  text($('find-clock'), clock(Math.floor(shown.at_ms / 1000) * 1000));
+  text($('find-status'), 'Reading activity…');
+  $('find-back').onclick = () => finding.back();
+  status(connection);
+  window.scrollTo(0, 0);
+  try {
+    const {mountFind} = await import('./monitor-find.mjs');
+    if (!controller.signal.aborted) {
+      Object.assign(finding, mountFind(shown, controller.signal, () => exit(false)));
+      if (latest.epoch !== shown.epoch) finding.expire();
+    }
+  } catch {
+    if (!controller.signal.aborted) text($('find-status'), 'Find unavailable. Go back and try again.');
+  }
+}
+$('find-open').onclick = openFind;
 
 // Keep the minute and its open investigation mounted. Back must restore
 // the exact selection, even if the collector has since dropped that row.
@@ -398,27 +439,38 @@ function status(value) {
   connection = value;
   const trouble = ['Stale', 'Invalid frame', 'Reconnecting'].includes(value);
   updateInputs(latest, trouble ? value : null);
-  $('freeze').disabled = !archive && !currentRow();
+  $('freeze').disabled = !archive && !frozen && !currentRow();
   $('freeze').setAttribute('aria-pressed', String(frozen));
   text($('freeze'), frozen ? 'Go live' : 'Freeze');
   text($('edge'), frozen || ['Complete', 'Stopped', 'Failed'].includes(currentRow()?.status) ? 'End' : 'Now');
   text($('state'), frozen ? 'Frozen' : trouble ? 'Offline' : value);
   if (archive) return;
   const now = latest?.rows.find(r => r.key === currentRow()?.key);
-  const changed = frozen && (!now || now.revision !== currentRow()?.revision
+  const changed = frozen && currentRow() && (!now || now.revision !== currentRow()?.revision
     || ['Complete','Stopped','Failed','Paused','Stale'].includes(now.status) && currentRow()?.status !== now.status);
   $('notice').hidden = !trouble && !changed;
   $('retry').hidden = !trouble;
   text($('connection'), trouble ? value + (shown ? ' · Last valid view retained' : ' · Waiting for data') : changed ? (now ? 'Current source · ' + now.status + ' · Go live to refresh' : 'Source removed · Frozen evidence retained') : '');
 }
 function freeze() {
+  if (finding) return finding.exit(true);
   if (archive) return returnToMinute(true);
-  if (currentRow()) leave(frozen);
+  if (currentRow() || frozen) leave(frozen);
 }
 $('freeze').onclick = freeze;
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat || event.isComposing || event.defaultPrevented) return;
   if (event.target.closest('dialog')) return;
+  if (finding) {
+    if (event.key === 'Escape' && !event.target.closest('select')) {
+      event.preventDefault();
+      finding.back();
+    } else if (event.key === ' ' && event.target === document.body) {
+      event.preventDefault();
+      finding.exit(true);
+    }
+    return;
+  }
   if (archive) {
     if (event.key === 'Escape') returnToMinute(false);
     if (event.key === ' ' && event.target === document.body) {
@@ -430,6 +482,10 @@ document.addEventListener('keydown', event => {
   if (!shown) return;
   if (event.key === 'Escape' && inspection) return leave(false);
   if (event.target.closest('input, select, textarea')) return;
+  if (event.key === '/' && activity && shown.activity && !event.target.isContentEditable) {
+    event.preventDefault();
+    return openFind();
+  }
   if (inspection && !event.target.closest('#strip') && ['ArrowRight','ArrowLeft'].includes(event.key)) {
     event.preventDefault();
     return step(event.key === 'ArrowRight' ? 1 : -1);
@@ -457,6 +513,7 @@ document.addEventListener('keydown', event => {
 });
 $('retry').onclick = watchMonitor(frame => {
   latest = frame;
+  if (finding && frame.epoch !== shown.epoch) finding.expire?.();
   if (!frozen) {
     const prior = currentRow();
     if (prior && selected) {

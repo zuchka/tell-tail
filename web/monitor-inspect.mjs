@@ -28,7 +28,7 @@ export function requestFields(note) {
   } catch { return null; }
 }
 
-function toolFacts(list, e) {
+export function toolFacts(list, e) {
   const v = e.verdict;
   if (e.plugin) field(list, 'Plugin', e.plugin);
   field(list, 'Host', e.host[0].toUpperCase() + e.host.slice(1));

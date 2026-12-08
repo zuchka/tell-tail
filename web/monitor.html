@@ -17,6 +17,7 @@
     <div class="brand"><img src="/logo.svg" width="30" height="30" alt="">tell-tail</div>
     <span id="scope"></span>
     <span class="window" id="minute-label">Last 60s</span>
+    <time class="window" id="find-clock" hidden></time>
     <select class="window" id="time-window" aria-label="Time window" hidden>
       <option value="minute">Last 60s</option>
       <option value="saved">Saved history</option>
@@ -126,9 +127,32 @@
     </div>
     <div id="history-results" class="review"></div>
   </main>
+  <main id="find-panel" aria-label="Find activity" hidden>
+    <div class="find-controls">
+      <button id="find-back">‹ Back</button>
+      <select id="find-category" aria-label="Event category">
+        <option value="">All events</option>
+        <option value="tools">Tools</option>
+        <option value="mcp">MCP</option>
+        <option value="connections">Connections</option>
+        <option value="desktop">Desktop</option>
+      </select>
+    </div>
+    <div class="find-meta"><span id="find-status" role="status"></span></div>
+    <div id="find-results" class="split" hidden>
+      <aside id="find-rail" aria-label="Search results"></aside>
+      <section id="find-detail" aria-label="Selected event" aria-live="polite"></section>
+    </div>
+    <div id="find-message" hidden></div>
+    <div class="find-links">
+      <a href="/activity" target="_blank" rel="noopener">Full timeline (live, new tab)</a>
+      <span id="find-range-label"></span>
+    </div>
+  </main>
   <nav aria-label="Monitor options">
     <button id="manage-monitor" aria-haspopup="dialog">Sources</button>
     <a id="diagnostics" href="/mcp?view=timeline" hidden>MCP diagnostics</a>
+    <button id="find-open" aria-keyshortcuts="/" hidden>Find activity</button>
     <a id="timeline" href="/activity" hidden>Activity timeline</a>
     <button id="theme" aria-label="Appearance: system">System theme</button>
   </nav>

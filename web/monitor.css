@@ -185,7 +185,7 @@ body.inspecting #steps { margin-left: auto }
   body.inspecting #status { order: 2 }
 }
 .split { display: grid; grid-template-columns: 38% minmax(0,1fr) }
-#rail {
+#rail, #find-rail {
   --info: #c2addf;
   --error: #f0a398;
   --good: #a2e4a3;
@@ -236,3 +236,31 @@ nav { flex-wrap: wrap }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }
 .readers #access { color: var(--error) }
+
+.past #find-open, .finding :is(#layout, #omitted, footer, #timeline, #find-open, #time-window) { display: none }
+#find-open { color: var(--tt-accent) }
+#find-panel { font-size: 13px; overflow-wrap: anywhere }
+.find-controls, .find-meta, .find-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px 0 }
+.find-controls select { font: inherit; padding: 7px; border: 1px solid var(--tt-border); border-radius: 6px; background: var(--tt-surface); color: var(--tt-text); min-width: 0 }
+.find-meta, .find-links { color: var(--tt-muted); font-size: 12px; justify-content: space-between; padding-block: 10px; border-bottom: 1px solid var(--tt-border) }
+.find-links { background: var(--tt-bg); border-bottom: 0; border-top: 1px solid var(--tt-border) }
+#find-rail { padding: 0; max-height: max(310px, 100dvh - 252px) }
+.find-hit { border-bottom: 1px solid var(--tt-border); gap: 4px 8px; min-height: 66px; padding: 9px 16px }
+.find-hit strong { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere }
+.find-hit time { text-align: left }
+.find-hit .outcome { font-size: 12px; font-weight: 400; white-space: normal }
+#find-detail { padding: 18px 22px; min-width: 0; color: var(--tt-muted) }
+#find-detail h1, #find-message p { color: var(--tt-text); font-size: 20px; letter-spacing: -.5px; margin: 5px 0 }
+#find-detail .inspect-fields { grid-template-columns: minmax(0,35%) minmax(0,1fr); border-block: 1px solid var(--tt-border); margin-block: 16px; padding-block: 12px; gap: 6px 12px }
+#find-detail summary { cursor: pointer; color: var(--tt-accent) }
+#find-message { padding: 54px 16px; text-align: center }
+@media (max-width: 760px) {
+  .find-controls, .find-meta, .find-links { padding-inline: 12px }
+  #find-detail { padding: 14px 12px }
+  #find-detail h1 { font-size: 18px }
+  .find-hit { min-height: 64px; padding-inline: 12px }
+  .find-hit time { font-size: 12px }
+}
+@media (max-width: 460px) {
+  .finding .brand { font-size: 0; gap: 0 }
+}
