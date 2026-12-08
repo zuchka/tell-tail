@@ -13,13 +13,15 @@ In a build from this checkout, run this in your project directory.
 tell-tail .
 ```
 
-Use **↑/↓** and **Space** to choose sources. Press **Enter** to save and
-watch. Run the same command again to resume, or `tell-tail . --choose` to
-edit the list. Press **w** to try a selection without saving it.
+Use **↑/↓** and **Space** to choose logs and agents. Press **Enter** to
+save and watch. The next `tell-tail .` resumes that project. Press **s**
+in live Watch to reopen settings, or **w** in the picker to watch once.
 
-Files work offline. On macOS, the picker also offers supported desktop
-activity across all chats. Codex tool results need one-time setup, which
-the picker offers when it finds Codex logs.
+Files work offline. On macOS, the same picker shows which Codex settings
+are on and lets you change tool monitoring, command inspection and local
+history. Review any changes that affect all chats and press **y** to
+confirm. Restart Codex if prompted. No separate setup commands are needed.
+
 [What gets discovered and what needs setup?](docs/WORKSPACES.md#watch-a-project)
 
 ## Watch one file

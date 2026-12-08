@@ -11,24 +11,48 @@ The picker opens in your terminal. You can also pass a directory such as
 
 | Key | What happens |
 | --- | --- |
-| ↑/↓ and Space | Move and toggle individual sources. Desktop sources start unchecked. |
-| c | Clear the selection. |
+| ↑/↓ and Space | Move and toggle a setting or source. Desktop sources start unchecked. |
+| c | Clear this project's sources. Capture settings stay as they are. |
 | a | Type a project-relative path, including a file that will be created later. |
-| Enter | Remember these sources for this directory and open Watch. |
-| w | Watch once without changing the saved list. |
-| q or Esc | Leave the picker without saving. |
+| Enter | Save the project and watch. If you changed Mac settings, review them first and press **y** to apply. |
+| w | Watch once without saving. Undo pending Mac settings first. |
+| Esc | Back out of a review or leave the picker without saving. |
+| s in live Watch | Reopen settings and scan for new files. Press **Esc** to return to the same live view. |
+| q | Quit. |
 
-The next `tell-tail .` starts Watch with the saved list. Use
-`tell-tail . --choose` to discover new files, add agents or change the list.
+The next `tell-tail .` starts Watch with the saved list. Press **s** to
+change it. You can also go straight to the picker with `tell-tail . --choose`.
 Watch starts at the end of existing files. A missing file waits for its first
-line. Changes made inside live Watch last until you quit.
+line. Files added directly in Watch last until you quit or reopen the project.
+
+### What do the three settings do?
+
+On macOS, the standard build shows the current settings under **Now**.
+The checkboxes show what you want to use. Choose any combination and
+review the changes together. These settings apply across projects and
+persist when Watch closes. The picker reads them again each time it opens.
+
+| Setting | What changes |
+| --- | --- |
+| **Monitor tool calls and timing** | Codex sends tool names, reported results and durations to a local background service. Turning this off stops the service and command inspection. |
+| **Inspect commands and nested calls** | Adds a trace exporter for linked calls and allows local inspection of available command inputs and chat names. Selecting this also selects tool monitoring. Inputs may be sensitive. [Inspection limits](PLUGIN-TRACING.md#local-call-inspection) |
+| **Remember activity for 7 days** | A running collector saves tool and MCP summaries on this Mac, up to 100 MiB by default. Prompts, commands, outputs and chat titles are excluded. Custom limits are preserved. Turning this off stops new writes and leaves existing history in place. |
+
+Under **This project**, select **Show Codex tools here** to include calls
+in this view. First-time setup selects it for you. You can hide calls in a
+project while keeping capture on for other projects. Saving your source
+list works with history off.
+
+Restart Codex once when the picker asks you to reload exporter changes.
+Changing inspection restarts the collector and clears its live view.
+Changing history alone takes effect without restarting Codex or the collector.
 
 ### What is discovered?
 
 The picker looks for regular `.log`, `.jsonl` and `.ndjson` files down to five
 subdirectory levels. It skips hidden entries, symlinks and common dependency
 and build directories. It checks at most 8,192 entries and lists up to 256
-candidates. **Partial scan** means a limit or a read error affected coverage.
+candidates. **Partial** means a limit or a read error affected coverage.
 Use **a** to enter a missed file. Up to 16 files start checked. Numbered and
 compressed rotations are outside the default search. Selected paths follow
 replacement and truncation. New filenames need another scan.
@@ -46,17 +70,14 @@ contains no log lines, chat text, credentials, read offsets or metrics.
 | --- | --- |
 | Project logs or piped output | The Tell-Tail CLI alone. No account, plugin or background service. |
 | Codex Desktop and Claude Desktop MCP events | On macOS, choose each client's existing logs. Tell-Tail follows supported server events as they arrive. No exporter or server wrapper. |
-| Codex tool names, reported outcomes and durations | Select **Codex tools**. On first setup, review the prompt and press **y** to enable capture, then restart Codex once. This runs `tell-tail tracing enable`. |
-| Linked calls, chat names and local command inspection | Optional `tell-tail tracing upgrade --inspect-calls` on an existing installation. This adds a trace exporter and can expose private command inputs. Restart Codex when changing exporter settings. [Inspection limits](PLUGIN-TRACING.md#local-call-inspection) |
+| Codex tool results, command inspection or history | Choose the settings above in the macOS picker. No additional installation or setup commands are needed. |
 | A panel beside a chat | The optional [desktop plugin](PLUGIN-TRACING.md#install-the-desktop-plugin). The terminal works independently. |
-| Investigations across restarts | Optional `tell-tail history enable` stores bounded local evidence. Saved source choices work without history. |
 
-Codex already includes the OpenTelemetry exporter. Tell-Tail configures
-authenticated local delivery to its own receiver and runs it as a macOS
-login service. There is no separate OpenTelemetry Collector, cloud backend
-or per-plugin installation. Existing third-party exporter settings are
-preserved. Closing Watch, choosing **w** or deselecting tools leaves capture
-running. To stop it, use `tell-tail tracing disable` and restart Codex.
+Codex includes the OpenTelemetry exporter. Tell-Tail configures authenticated
+local delivery to its own receiver and runs it as a macOS login service.
+There is no separate OpenTelemetry Collector, cloud backend or per-plugin
+installation. A **?** means Tell-Tail couldn't verify that setting.
+Tell-Tail leaves third-party and edited exporters untouched.
 
 **Desktop activity covers all local chats.** Choosing a project limits the
 files. It cannot establish which project caused a tool call or a server
@@ -64,11 +85,10 @@ failure. The tool feed depends on exported results. Starts, cancellations,
 subagents and every provider error are not guaranteed. Claude Desktop MCP
 events do not include Claude Code sessions. [Coverage](PLUGIN-TRACING.md#verified-scope)
 
-If tools are missing, check `tell-tail tracing status`. A collector from
-before the shared monitor needs `tell-tail tracing upgrade` using the new
-binary. This restarts collection and clears the in-memory view. An offline
-collector leaves selected files running. Run `tell-tail .` again after the
-collector is available. [Troubleshoot collection](OPERATIONS.md)
+If an older collector needs an update, the picker asks you to review it
+before restarting collection and clearing the live view. An offline collector
+leaves selected files running. Once it is available, press **s** followed by
+**Enter** to reconnect. [Troubleshoot collection](OPERATIONS.md)
 
 ## Add a worker
 
