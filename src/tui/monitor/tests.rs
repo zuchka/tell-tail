@@ -193,3 +193,34 @@ fn retain_only_twenty_examples_without_hiding_the_true_count() {
     assert!(p[2].contains("25 errors"));
     assert!(p[8].contains("No retained fatals"));
 }
+
+#[test]
+fn inspection_preserves_the_large_dashboard_diagnostics() {
+    let mut engine = Engine::new(&Args::parse_from(["tell-tail", "--output=tui"]));
+    engine.feed(
+        b"ERROR failed\nINFO ready\nplain\n{\"level\":50}\n",
+        Duration::ZERO,
+    );
+    let s = engine.snapshot(Duration::from_secs(2), State::Reading, Some(42));
+    for width in [48, 80] {
+        let text = detail_lines(&s, &Review::default(), 0, width)
+            .iter()
+            .map(|line| {
+                assert!(line.width() <= usize::from(width) - 2);
+                line.to_string().trim_start().to_owned()
+            })
+            .collect::<String>();
+        for expected in [
+            "1 session · 1 window · 25.00%",
+            "MiB/s",
+            "session 2.0s",
+            "Last error 2.0s ago",
+            "Backlog 42 B",
+            "text 2 · JSON 0",
+            "syslog 0",
+            "--profile",
+        ] {
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+    }
+}

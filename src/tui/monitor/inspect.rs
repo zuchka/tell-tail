@@ -124,6 +124,18 @@ pub(in crate::tui) fn detail_lines(
         ),
         theme::TEXT,
     );
+    add(
+        &format!(
+            "Window {} B · {:.2} MiB/s · session {:.1}s",
+            w.bytes_read,
+            w.bytes_per_second / 1_048_576.,
+            s.elapsed_seconds
+        ),
+        theme::TEXT,
+    );
+    if let Some(age) = s.activity.last_error_age_seconds {
+        add(&format!("Last error {age:.1}s ago"), theme::MUTED);
+    }
     if let Some(age) = s.activity.last_record_age_seconds {
         add(&format!("Last record {age:.1}s ago"), theme::MUTED);
     }
@@ -156,15 +168,31 @@ pub(in crate::tui) fn detail_lines(
         }
     }
     for level in Level::ALL {
+        let in_window = w.counts.levels.get(level);
+        let share = (w.counts.records > 0).then(|| in_window as f64 / w.counts.records as f64);
         add(
             &format!(
-                "{:<9} {} session · {} window",
+                "{:<9} {} session · {in_window} window · {}",
                 level.name(),
                 s.totals.levels.get(level),
-                w.counts.levels.get(level)
+                percent(share)
             ),
             theme::severity(level),
         );
+    }
+    if let Some(parsing) = s.parsing {
+        let [text, json, logfmt, profile, apple, syslog] = parsing.recognized;
+        add(
+            &format!("Recognized this session · text {text} · JSON {json} · logfmt {logfmt}"),
+            theme::INFO,
+        );
+        add(
+            &format!("Profile {profile} · Apple {apple} · syslog {syslog}"),
+            theme::TEXT,
+        );
+        if s.totals.levels.get(Level::Unknown) > 0 {
+            add(parsing.hint(), theme::WARNING);
+        }
     }
     lines
 }
