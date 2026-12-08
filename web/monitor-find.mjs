@@ -42,9 +42,17 @@ export function mountFind(frame, signal, exit) {
   const narrow = matchMedia('(max-width: 760px)');
   let selected, opened = false, expired = false, active, pending;
   const rail = $('rail'), detail = $('detail'), results = $('results');
-  const category = $('category');
-  category.value = '';
-  $('range-label').textContent = clock(end - 60000) + ' – ' + clock(end);
+  const category = $('category'), range = $('range'), query = $('query'), diagnostics = $('diagnostics');
+  const filters = [query, category, range, diagnostics];
+  const minute = () => range.value === 'minute';
+  let timer, openFirst = false;
+  function reset() {
+    category.value = query.value = '';
+    range.value = 'minute';
+    diagnostics.checked = false;
+  }
+  reset();
+  for (const field of filters) field.disabled = false;
 
   function layout() {
     const single = narrow.matches && opened;
@@ -73,9 +81,11 @@ export function mountFind(frame, signal, exit) {
   function expire() {
     if (expired) return;
     expired = true;
+    clearTimeout(timer);
     active?.abort();
     pending = null;
-    category.disabled = true;
+    for (const field of filters) field.disabled = true;
+    $('hidden').textContent = '';
     rail.replaceChildren();
     detail.replaceChildren();
     $('status').textContent = 'This snapshot expired';
@@ -99,7 +109,7 @@ export function mountFind(frame, signal, exit) {
     } catch {
       if (!request.signal.aborted) {
         $('status').textContent = 'Could not read frozen activity';
-        message('Check the collector connection and retry this snapshot.', 'Retry', load);
+        message('Check the collector connection and retry this snapshot.', 'Retry', () => load());
       }
     } finally {
       if (active === request && !request.signal.aborted) pending = null;
@@ -110,8 +120,10 @@ export function mountFind(frame, signal, exit) {
     else pending?.();
   }, {signal});
   signal.addEventListener('abort', () => {
+    clearTimeout(timer);
     active?.abort();
-    category.disabled = false;
+    reset();
+    for (const field of filters) field.disabled = false;
     rail.replaceChildren();
     detail.replaceChildren();
     results.hidden = $('message').hidden = true;
@@ -129,12 +141,43 @@ export function mountFind(frame, signal, exit) {
     read('item/' + row.id + '?' + pin, item => {
       if (item.id !== row.id || item.revision !== row.revision) return expire();
       evidence(row, item);
+      if (!minute() && (row.watch_ms < end - 60000 || row.watch_ms >= end)) {
+        const outside = el('p', '', 'Outside the frozen minute · Watch ends at ' + clock(end));
+        outside.id = 'find-outside';
+        detail.querySelector('dl').after(outside);
+      }
     });
   }
   function render(page) {
     if (page.collector_epoch !== frame.epoch || page.as_of !== frame.activity.as_of) return expire();
     $('status').textContent = `${page.matched} ${page.matched === 1 ? 'match' : 'matches'} · This collector · Receipt time`;
-    if (!page.items.length) return message(page.retained ? 'No matching activity in this minute.' : 'No retained activity yet.');
+    $('hidden').textContent = page.diagnostics_hidden ? `(${page.diagnostics_hidden} hidden)` : '';
+    const warnings = [];
+    if (frame.activity.partial) warnings.push('Partial coverage · Check Sources for gaps.');
+    if ((!page.retained || category.value === 'tools') && !frame.demo) {
+      const status = frame.activity.tool_status;
+      if (status !== 'receiving') warnings.push('Tool telemetry · ' + status.replaceAll('_', ' '));
+    }
+    $('coverage').hidden = !warnings.length;
+    $('coverage').textContent = warnings.join(' ');
+    if (!page.items.length) {
+      if (!page.retained) return message('No retained activity yet.');
+      if (page.diagnostics_hidden) return message('Only hidden diagnostics match.', 'Show diagnostics', () => {
+        diagnostics.checked = true;
+        load();
+        diagnostics.focus();
+      });
+      if (minute()) return message('No matching activity in this minute.', 'Search all retained', () => {
+        range.value = 'retained';
+        load();
+        query.focus();
+      });
+      return message('No matching activity in collector memory.', 'Clear filters', () => {
+        reset();
+        load();
+        query.focus();
+      });
+    }
     results.hidden = false;
     $('message').hidden = true;
     rail.replaceChildren();
@@ -149,21 +192,39 @@ export function mountFind(frame, signal, exit) {
     }
     rail.scrollTop = 0;
     layout();
-    if (!narrow.matches) select(rail.firstElementChild, page.items[0], false);
+    if (openFirst) rail.firstElementChild.click();
+    else if (!narrow.matches) select(rail.firstElementChild, page.items[0], false);
   }
-  function load() {
+  function load(delay = 0) {
+    active?.abort();
+    pending = null;
+    clearTimeout(timer);
+    openFirst = false;
     selected = null;
     opened = false;
+    rail.replaceChildren();
     detail.replaceChildren();
     layout();
     results.hidden = $('message').hidden = true;
     $('status').textContent = 'Reading activity…';
+    $('range-label').textContent = minute() ? clock(end - 60000) + ' – ' + clock(end) : 'Collector memory only';
+    $('hidden').textContent = '';
+    $('coverage').hidden = true;
     const params = new URLSearchParams(pin);
     params.set('watch_at', frame.at_ms);
-    params.set('since', end - 60000);
-    params.set('until', end);
+    if (minute()) {
+      params.set('since', end - 60000);
+      params.set('until', end);
+    }
     if (category.value) params.set('category', category.value);
-    read('items?' + params, render);
+    if (diagnostics.checked) params.set('diagnostics', 'true');
+    const term = query.value.trim();
+    if (new TextEncoder().encode(term).length > 256) {
+      $('status').textContent = 'Search is too long. Use up to 256 bytes.';
+      return;
+    }
+    if (term) params.set('q', term);
+    timer = setTimeout(() => read('items?' + params, render), delay);
   }
   rail.addEventListener('keydown', event => {
     if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
@@ -178,8 +239,15 @@ export function mountFind(frame, signal, exit) {
     layout();
     if (!narrow.matches && !selected && !results.hidden) rail.firstElementChild?.click();
   }, {signal});
-  category.addEventListener('change', load, {signal});
+  for (const field of [category, range, diagnostics]) field.addEventListener('change', () => load(), {signal});
+  query.addEventListener('input', () => load(160), {signal});
+  query.addEventListener('keydown', event => {
+    if (event.isComposing || event.key !== 'Enter') return;
+    event.preventDefault();
+    if (rail.firstElementChild) rail.firstElementChild.click();
+    else openFirst = true;
+  }, {signal});
   load();
-  category.focus({preventScroll:true});
+  query.focus({preventScroll:true});
   return {back, expire};
 }

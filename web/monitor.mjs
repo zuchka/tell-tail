@@ -368,6 +368,7 @@ async function openFind() {
   frozen = true;
   document.body.classList.add('finding');
   $('find-clock').hidden = $('find-panel').hidden = false;
+  for (const field of $('find-panel').querySelectorAll('input, select')) field.disabled = true;
   text($('find-clock'), clock(Math.floor(shown.at_ms / 1000) * 1000));
   text($('find-status'), 'Reading activity…');
   $('find-back').onclick = () => finding.back();

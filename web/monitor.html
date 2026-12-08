@@ -130,6 +130,7 @@
   <main id="find-panel" aria-label="Find activity" hidden>
     <div class="find-controls">
       <button id="find-back">‹ Back</button>
+      <input type="search" id="find-query" aria-label="Find activity" placeholder="Find activity" autocomplete="off" spellcheck="false" maxlength="256">
       <select id="find-category" aria-label="Event category">
         <option value="">All events</option>
         <option value="tools">Tools</option>
@@ -137,8 +138,16 @@
         <option value="connections">Connections</option>
         <option value="desktop">Desktop</option>
       </select>
+      <select id="find-range" aria-label="Activity range">
+        <option value="minute">This minute</option>
+        <option value="retained">All retained</option>
+      </select>
     </div>
-    <div class="find-meta"><span id="find-status" role="status"></span></div>
+    <div class="find-meta">
+      <span id="find-status" role="status"></span>
+      <label><input type="checkbox" id="find-diagnostics"> Diagnostics<span id="find-hidden"></span></label>
+      <p id="find-coverage" hidden></p>
+    </div>
     <div id="find-results" class="split" hidden>
       <aside id="find-rail" aria-label="Search results"></aside>
       <section id="find-detail" aria-label="Selected event" aria-live="polite"></section>

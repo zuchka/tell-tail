@@ -241,7 +241,13 @@ nav { flex-wrap: wrap }
 #find-open { color: var(--tt-accent) }
 #find-panel { font-size: 13px; overflow-wrap: anywhere }
 .find-controls, .find-meta, .find-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px 0 }
-.find-controls select { font: inherit; padding: 7px; border: 1px solid var(--tt-border); border-radius: 6px; background: var(--tt-surface); color: var(--tt-text); min-width: 0 }
+.find-controls :is(select,input) { font: inherit; padding: 7px; border: 1px solid var(--tt-border); border-radius: 6px; background: var(--tt-surface); color: var(--tt-text); min-width: 0 }
+#find-query { flex: 1 1 180px; font-size: 14px; padding-inline: 11px }
+.find-meta label { display: flex; align-items: center; cursor: pointer }
+#find-diagnostics { accent-color: var(--tt-accent); margin: 0 6px 0 0 }
+#find-hidden:not(:empty) { margin-left: 4px }
+#find-coverage { flex-basis: 100%; color: var(--info) }
+#find-outside { color: var(--info); margin-block: 12px; font-weight: 600 }
 .find-meta, .find-links { color: var(--tt-muted); font-size: 12px; justify-content: space-between; padding-block: 10px; border-bottom: 1px solid var(--tt-border) }
 .find-links { background: var(--tt-bg); border-bottom: 0; border-top: 1px solid var(--tt-border) }
 #find-rail { padding: 0; max-height: max(310px, 100dvh - 252px) }
@@ -254,6 +260,7 @@ nav { flex-wrap: wrap }
 #find-detail .inspect-fields { grid-template-columns: minmax(0,35%) minmax(0,1fr); border-block: 1px solid var(--tt-border); margin-block: 16px; padding-block: 12px; gap: 6px 12px }
 #find-detail summary { cursor: pointer; color: var(--tt-accent) }
 #find-message { padding: 54px 16px; text-align: center }
+#find-message button { margin-top: 12px }
 @media (max-width: 760px) {
   .find-controls, .find-meta, .find-links { padding-inline: 12px }
   #find-detail { padding: 14px 12px }
@@ -263,4 +270,12 @@ nav { flex-wrap: wrap }
 }
 @media (max-width: 460px) {
   .finding .brand { font-size: 0; gap: 0 }
+}
+@media (max-width: 560px) {
+  #find-query { flex-basis: calc(100% - 108px) }
+  .find-controls select { flex: 1 1 40% }
+}
+@media (pointer: coarse) {
+  #find-panel :is(button, select, label), #find-query { min-height: 44px }
+  #find-query { font-size: 16px }
 }

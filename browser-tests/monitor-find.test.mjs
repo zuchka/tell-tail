@@ -87,7 +87,71 @@ test('wide rail previews a result, resizes with the selection and restores Inspe
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.locator('#find-back').click();
   assert.ok(await deploy.evaluate(el => el === document.activeElement));
+  assert.ok(await page.locator('#find-category').evaluate(el => el.offsetWidth > 105
+    && el.offsetTop === document.querySelector('#find-range').offsetTop));
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#when').innerText(), original);
   assert.equal(await page.locator('#state').innerText(), 'Frozen');
+});
+
+test('an older result needs explicit expansion and stays outside the frozen minute', async t => {
+  const {page, server, requests} = await launch(t, 360, true);
+  // Advance the screen clock without waiting five minutes or changing the store.
+  await page.route('**/api/monitor/browser', async route => {
+    const response = await route.fetch();
+    const frame = await response.json();
+    frame.at_ms += 300000;
+    frame.rows = [];
+    await route.fulfill({response, json:frame});
+  });
+  await page.goto(server.url + 'monitor?source=999');
+  await page.locator('#find-open').click();
+  const query = page.locator('#find-query');
+  await query.fill('demo-deploy');
+  await page.locator('#find-category').selectOption('tools');
+  await page.getByRole('button', {name:'Search all retained'}).click();
+  await page.locator('.find-hit').click();
+  await page.locator('#find-outside').waitFor();
+  assert.equal(await query.inputValue(), 'demo-deploy');
+  assert.equal(await page.locator('#find-category').inputValue(), 'tools');
+  assert.equal(await page.locator('#find-range').inputValue(), 'retained');
+  assert.ok(requests.some(u => u.searchParams.get('q') === 'demo-deploy' && !u.searchParams.has('since')));
+  assert.ok(!page.url().includes('demo-deploy'));
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage,sessionStorage])), /demo-deploy/);
+  await page.locator('#find-back').click();
+  await page.locator('#find-back').click();
+  assert.equal(await query.inputValue(), '');
+  assert.ok(await page.locator('#missing').isVisible());
+  assert.equal(await page.locator('#state').innerText(), 'Frozen');
+});
+
+test('diagnostics, stale responses and expiry stay scoped to the search', async t => {
+  const {page, append} = await launch(t, 360);
+  await append(records, 14);
+  await page.locator('#find-open').click();
+  await page.locator('#find-hidden').getByText(/2 hidden/).waitFor();
+  await page.locator('#find-diagnostics').check();
+  const query = page.locator('#find-query');
+  await query.fill('routed');
+  await page.locator('.find-hit').getByText(/routed/i).first().waitFor();
+  let unblock;
+  const held = new Promise(resolve => { unblock = resolve; });
+  await page.route('**/api/activity/items?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('q') === 'slow') await held;
+    await route.continue().catch(() => {});
+  });
+  const slow = page.waitForRequest(r => r.url().includes('q=slow'));
+  await query.fill('slow');
+  await slow;
+  await query.fill('transport closed');
+  await page.locator('.find-hit').getByText(/transport closed/).waitFor();
+  unblock();
+  await page.route('**/api/activity/item/*', route => route.fulfill({status:410}));
+  await query.press('Enter');
+  await page.getByText('This snapshot expired').waitFor();
+  assert.equal(await page.locator('.find-hit').count(), 0);
+  assert.equal(await page.locator('#find-detail').textContent(), '');
+  assert.ok(await page.getByRole('link', {name:/Full timeline/}).isVisible());
+  await page.locator('#freeze').click();
+  assert.equal(await page.locator('#state').innerText(), 'Live');
 });
