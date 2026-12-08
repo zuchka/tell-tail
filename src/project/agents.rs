@@ -86,6 +86,24 @@ pub fn discover(root: &Path) -> Inventory {
         .unwrap_or_else(|_| incomplete())
 }
 
+// A Claude chat application alone does not imply a local Code runtime.
+fn code_runtime(home: &Path) -> bool {
+    let base = home.join("Library/Application Support/Claude/claude-code");
+    if !base.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return false;
+    }
+    fs::read_dir(base).is_ok_and(|entries| {
+        entries.take(32).flatten().any(|entry| {
+            entry.file_type().is_ok_and(|t| t.is_dir())
+                && entry
+                    .path()
+                    .join("claude.app/Contents/MacOS/claude")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+    })
+}
+
 fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &Path) -> Inventory {
     let mut result = Inventory::default();
     let mut bins = vec![];
@@ -152,6 +170,7 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
             })
         });
         let desktop = !app.is_empty()
+            && (agent != Agent::ClaudeCode || code_runtime(home))
             && [apps.to_owned(), home.join("Applications")]
                 .iter()
                 .any(|dir| dir.join(app).join("Contents/MacOS").is_dir());
@@ -178,6 +197,28 @@ fn scan(root: &Path, home: &Path, paths: impl Iterator<Item = PathBuf>, apps: &P
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+    #[test]
+    fn desktop_code_requires_a_runtime_and_shares_the_cli_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let apps = home.join("apps");
+        fs::create_dir_all(apps.join("Claude.app/Contents/MacOS")).unwrap();
+        let find = || {
+            scan(&home.join("project"), home, std::iter::empty(), &apps)
+                .candidates
+                .into_iter()
+                .filter(|c| c.agent == Agent::ClaudeCode && c.desktop)
+                .count()
+        };
+        assert_eq!(find(), 0);
+        let runtime = home.join(
+            "Library/Application Support/Claude/claude-code/1/claude.app/Contents/MacOS/claude",
+        );
+        fs::create_dir_all(runtime.parent().unwrap()).unwrap();
+        fs::write(&runtime, []).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(find(), 1);
+    }
     #[test]
     fn inventory_never_runs_candidates_or_follows_checkout_commands() {
         let tmp = tempfile::tempdir().unwrap();

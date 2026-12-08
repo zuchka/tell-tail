@@ -92,3 +92,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 4.4 · Look up Claude tool inputs by exact session and invocation on opt-in
 
 `cargo test --locked --lib -- claude_inspect service::claude` passed both fixtures. After a default build, both `python scripts/check_agent_clients.py claude` variants passed with 2.1.220. A trace probe using enhanced telemetry yielded tool spans and IDs but no proven parent or command for the Read pair. Local input lookup distinguished both concurrent paths, with no inspection fields when off. Bash is fixture only. Nested Claude agents and denials need live verification. No extra trace destination or duplicate hook installed.
+
+## 4.5a · Distinguish a local Desktop Code runtime from the chat application
+
+`cargo test --locked --lib project::agents` passed two discovery fixtures. Desktop 1.24012.9 has runtime 2.1.209. Launching only that runtime in a disposable CLI home confirmed user telemetry settings and chunked HTTP/protobuf. The production receiver rejected the framing. Next, handle bounded chunked Claude logs. Interactive Code tab delivery, native trust and remote hosts remain unverified.

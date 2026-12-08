@@ -44,6 +44,7 @@ pub(super) struct Options {
     retention: Option<Retention>,
     choices: Vec<Choice>,
     legacy: bool,
+    code_tab: bool,
     #[cfg(feature = "web")]
     adapters: Vec<Adapter>,
 }
@@ -64,7 +65,9 @@ impl Options {
             && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         {
             for c in &inventory.candidates {
-                if c.agent == Agent::ClaudeCode && (c.executable || c.settings_present) {
+                if c.agent == Agent::ClaudeCode && (c.executable || c.desktop || c.settings_present)
+                {
+                    options.code_tab = c.desktop;
                     options.adapter(
                         c.agent,
                         service::claude::read(root, &home),
@@ -260,6 +263,9 @@ impl Options {
         match self.choices.get(cursor).map(|c| c.key) {
             Some(Monitor(Codex)) => "Codex outcomes and durations across all chats",
             Some(Inspect(Codex)) => "Adds command inputs, linked calls and chats",
+            Some(Monitor(Agent::ClaudeCode)) if self.code_tab => {
+                "Local Code tab unverified · no SSH or cloud"
+            }
             Some(Monitor(_)) => "Send local results across projects · v Check",
             Some(Inspect(_)) => "Command inputs may include private text",
             Some(History) if !self.tools() => "History needs a running collector for new data",
@@ -318,6 +324,9 @@ impl Options {
                     lines.push(Line::from("Command text may contain private data."));
                 }
                 lines.push(Line::styled(adapter.restart, theme::WARNING));
+                if a == Agent::ClaudeCode && self.code_tab {
+                    lines.push(Line::from("Code tab unverified. No SSH or cloud relay."));
+                }
             }
         }
         if self.changed(History)

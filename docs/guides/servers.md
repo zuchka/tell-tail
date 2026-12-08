@@ -58,3 +58,7 @@ results. A matching tool name alone cannot identify the originating chat.
 Claude Code tool results arrive through authenticated telemetry. **Claude
 Desktop MCP** reads existing server diagnostics independently. A successful
 server startup cannot verify that a tool executed successfully.
+
+A Desktop installation alone does not establish that the local Code tab
+is installed or exporting. SSH and cloud sessions may run on another
+machine. Local setup never installs a remote relay.

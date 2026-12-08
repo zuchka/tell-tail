@@ -263,3 +263,8 @@ Claude Code so a fresh process reads the user settings. The logs contain
 no verified local project root on the tested CLI. Hiding the project row
 keeps delivery active. Clear the Claude Code timing setting to remove it.
 Existing telemetry destinations and managed setups are left alone.
+
+A local Claude Desktop **Code** runtime and the CLI share one Claude Code
+row. Code tab delivery remains unverified. A remote SSH or cloud session
+can resolve loopback on another host. Tell-Tail provides no relay.
+Chat and Cowork are outside this integration.
