@@ -2,7 +2,7 @@
 
 ## My file looks empty or shows no errors
 
-By default Tell-Tail waits for new lines. Check that the reader is connected, the display is live and your program writes complete lines. Try `tell-tail app.log --from start --open`. In the browser, open **Log diagnostics**. If session entries climb but the error count seems low, [check severity recognition](parsing.md).
+By default Tell-Tail waits for new lines. Check that the reader is connected, the display is live and your program writes complete lines. Try `tell-tail app.log --from start --open`. Choose **Inspect → Measurements and parsing**. Open **Live charts and exact totals** to see new arrivals. If session entries climb but the error count seems low, [check severity recognition](parsing.md).
 
 ![Ingestion diagnostics for parse failures, oversized records, pending bytes and backlog](screens/diagnostics.png "Pending bytes can be a partial line. A rising file backlog means the reader is falling behind.")
 
@@ -20,11 +20,11 @@ Visit the exact `127.0.0.1` address and port printed by Tell-Tail. Keep the term
 tell-tail doctor
 ```
 
-Check **More → Sources and trace setup** on the agent collector. Passive desktop logs show connections and server failures. [Live Codex tool results](watch.md#tracing) require an exporter and a Codex restart. [Command inspection](commands.md) is a separate choice. The demo can’t verify live receipt.
+Check **Sources → Coverage and trace setup** on the agent collector. Passive desktop logs show connections and server failures. [Live Codex tool results](watch.md#tracing) require an exporter and a Codex restart. [Command inspection](commands.md) is a separate choice. The demo can’t verify live receipt.
 
 ## An MCP server still looks broken
 
-Choose **More → MCP diagnostics**, then open **Failure groups** and check the client, server and run. Another run’s success won’t close this failure. [Look for the matching ready event](servers.md#verify-recovery).
+Choose **MCP diagnostics**. On an agent collector, look under **More**. Open **Failure groups** and check the client, server and run. Another run’s success won’t close this failure. [Look for the matching ready event](servers.md#verify-recovery).
 
 ## My saved link expired
 

@@ -10,7 +10,7 @@ tell-tail mcp --demo --open
 
 Watch shows server events. Select a server to inspect its latest observation. In the terminal use `tell-tail mcp --demo --output tui` and press Enter on a server row. These examples use synthetic data and keep the observations in memory. Stop the foreground collector with Ctrl+C.
 
-1. In the browser, choose **More → MCP diagnostics** and find **demo-calendar** in **Live timeline**. The demo repeats every 16 seconds.
+1. In the browser, choose **MCP diagnostics** and find **demo-calendar** in **Live timeline**. The demo repeats every 16 seconds.
 2. Choose **Failure groups**. Inspect the calendar failure to see the reason, the client and the recovery status.
 3. Look for a later **ready** event from the same server run. Pause the display to inspect a specific point in the cycle.
 
@@ -26,7 +26,7 @@ On macOS run `tell-tail mcp --open`. For a saved Codex Desktop log directory on 
 tell-tail mcp --source codex-desktop --log-dir /path/to/logs --open
 ```
 
-Check the newest event time in **More → MCP diagnostics**. Filter by client and server. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. Recognized copies in Claude’s aggregate and server logs count once. **Inspect** keeps both source locations.
+Check the newest event time in **MCP diagnostics**. In an agent session, find the same link under **More**. Filter by client and server. A sign-in error, missing executable, timeout and unexpected disconnect each call for a different fix. Recognized copies in Claude’s aggregate and server logs count once. **Inspect** keeps both source locations.
 
 ## Verify recovery
 

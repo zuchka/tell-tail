@@ -8,7 +8,7 @@ tell-tail --demo --window 5 --output web --open
 
 ## Find unrecognized lines
 
-Select **Log diagnostics**. After about 12 seconds, expand **Understand parsing coverage**. The demo mixes plain text, JSON, logfmt, syslog and colored console output. Tell-Tail recognizes each line independently. Numeric levels and conflicting fields can need a hint.
+Choose **Inspect → Measurements and parsing**. Check the percentage recognized at that moment. For the breakdown, open **Live charts and exact totals**. After about 12 seconds, expand **Understand parsing coverage** in the new tab. The demo mixes plain text, JSON, logfmt, syslog and colored console output. Tell-Tail recognizes each line independently. Numeric levels and conflicting fields can need a hint.
 
 ![Expanded parsing coverage with roughly 80 percent recognized and hints about conflicting fields and numeric levels](screens/coverage.png "The missing fifth of the window still counts toward throughput and the error ratio.")
 

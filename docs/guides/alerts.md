@@ -8,7 +8,7 @@ Get one notification when a log crosses an error threshold and one when it recov
 tell-tail --demo --window 5 --output web --open
 ```
 
-Open **Log diagnostics**. Watch **Error + fatal ratio** for a full 40-second cycle. No webhook is configured yet, so this run sends nothing.
+Choose **Inspect → Measurements and parsing → Live charts and exact totals**. In the new tab, watch **Error + fatal ratio** for a full 40-second cycle. No webhook is configured yet, so this run sends nothing.
 
 ![Five-second rolling window showing almost half of the entries at error or fatal level](screens/rolling.png "A 25% rule would fire here. The window has more than 100 records and nearly half are errors.")
 

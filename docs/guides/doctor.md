@@ -15,7 +15,7 @@ tell-tail doctor
 | `tools.receiver` is `ok` and `tools.result` is `waiting` | Restart Codex after setup, run a tool, then check again. A listening port alone proves only that a connection is possible. |
 | History has a gap | Check `tell-tail history status`. A gap marks an interruption or missed updates. The number of missed calls is unknown. |
 
-Open **More → Sources and trace setup** in an agent session. Check followed files, rejected input and unreadable files. **Host capabilities** tells you which signals each client can supply.
+Open **Sources** in an agent session. Check how many files the collector follows and whether it’s receiving tool results. **Coverage and trace setup** shows rejected input and unreadable files. **Host capabilities** tells you which signals each client can supply.
 
 ![Desktop logs and MCP diagnostics with four files followed and no rejected files](screens/collection.png "Four files are being followed. An open failure here would point to a file access problem.")
 
