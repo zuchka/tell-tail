@@ -71,11 +71,21 @@ def desktop(home):
         file.touch()
     with Pane(home, "project") as t:
         t.expect("[ ] Codex Desktop MCP", "[ ] Claude Desktop MCP", "all chats", "2 selected")
-        t.expect("Codex tools · all chats · set up")
-        t.expect("Enable Codex tool results?", "login service", "y Enable now", key=b" ")
-        t.expect("2 selected", "Project sources", key=b"\x1b")
+        t.expect("[ ] Monitor tool calls and timing", "[ ] Inspect commands and nested calls",
+                 "[ ] Remember activity for 7 days", "Off")
+        # Inspection also needs tool results. Neither is applied until confirmed.
+        t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[x] Codex tools",
+                 "Enter reviews", key=b"\x1b[A\x1b[A ")
+        t.expect("Review changes with Enter", key=b"w")
+        t.expect("Review changes", "login service", "Restart Codex", "may be private",
+                 "100 MiB", "y Apply changes", key=b"\x1b[B \r")
+        t.expect("Project sources", "[x] Remember activity", key=b"\x1b")
         assert not (home / "Library/LaunchAgents").exists()
-        t.expect("3 selected", key=b"\x1b[B ")
+        assert not (home / "history").exists()
+        t.quit()
+    with Pane(home, "project") as t:
+        t.expect("[ ] Monitor tool calls", "[ ] Inspect commands", "[ ] Remember activity")
+        t.expect("3 selected", key=b" ")
         t.expect("LIVE", "Codex MCP", "app.log", "worker.log", "No events", key=b"\r")
         stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         append(claude, f"{stamp} [info] [excluded] Initializing server...")
@@ -90,6 +100,31 @@ def desktop(home):
         t.quit()
 
 
+def history(home):
+    root = home / "project"
+    root.mkdir()
+    (root / "api.log").touch()
+    with Pane(home, "project") as t:
+        t.expect("[ ] Remember activity", "[x] api.log")
+        t.expect("100 MiB", "Excludes prompts", "y Apply", key=b"\x1b[A \r",
+                 absent=["Restart Codex"])
+        assert not (home / "history").exists()
+        t.expect("LIVE", "api.log", key=b"y")
+        t.quit()
+    db = home / "history/history.sqlite3"
+    assert db.is_file()
+    with Pane(home, "project", "--choose") as t:
+        t.expect("[x] Remember activity for 7 days", "[x] api.log")
+        t.resize(80, 24)
+        t.expect("Stop saving", "stay on disk", key=b"\x1b[A \r")
+        t.expect("LIVE", "api.log", key=b"y")
+        t.quit()
+    assert db.is_file()
+    with Pane(home, "project", "--choose") as t:
+        t.expect("[ ] Remember activity for 7 days", "[x] api.log")
+        t.quit()
+
+
 def managed(home):
     from check_attached_terminal import collector, result, manage, event
     root = home / "project"
@@ -99,14 +134,25 @@ def managed(home):
     with collector(home) as (child, port, trace):
         app = home / "Library/Application Support/Tell-Tail"
         app.mkdir(parents=True)
+        config = home / ".codex/config.toml"
+        config.parent.mkdir()
+        for path in (config, app / "otel.toml"):
+            path.write_text("[otel]\nexporter = 'test-only'\n")
         (app / "install.json").write_text(json.dumps({
-            "web_port": port, "trace_port": trace, "config": str(home / "config.toml")}))
+            "command": "ai", "version": "0.7.0", "inspect_calls": True, "trace_links": True,
+            "web_port": port, "trace_port": trace, "config": str(config)}))
         plist = home / "Library/LaunchAgents/ing.ding.tell-tail.tracing.plist"
         plist.parent.mkdir()
         plist.touch()
         manage(port, "", {"name": "unselected", "path": str(home / "api.log")})
         with Pane(home, "project") as t:
-            t.expect("[ ] Codex tools", "all chats", "1 selected")
+            t.expect("[ ] Codex tools", "all chats", "1 selected", "[x] Monitor tool calls",
+                     "[x] Inspect commands", "[ ] Remember activity")
+            t.expect("[ ] Inspect commands", "[ ] Monitor tool calls", key=b"\x1b[H ")
+            t.expect("Stop the service", "Restart Codex", key=b"\r")
+            t.quit()
+        with Pane(home, "project") as t:
+            t.expect("[x] Monitor tool calls", "[x] Inspect commands", "[ ] Codex tools")
             t.expect("2 selected", key=b" ")
             t.expect("LIVE", "local.log", "Codex", key=b"\r", absent=["unselected"])
             result(home, trace, 1, 1)
@@ -143,8 +189,10 @@ def managed(home):
 
 
 if __name__ == "__main__":
-    for check in [project, empty] + ([desktop, managed] if sys.platform == "darwin" else []):
+    for check in [project, empty] + ([desktop, history, managed] if sys.platform == "darwin" else []):
         with tempfile.TemporaryDirectory() as tmp:
+            os.environ["CODEX_HOME"] = str(Path(tmp) / ".codex")
+            os.environ["TELL_TAIL_HISTORY_DIR"] = str(Path(tmp) / "history")
             os.environ["XDG_CONFIG_HOME"] = str(Path(tmp) / ".config")
             check(Path(tmp))
             print(f"{check.__name__} passed")

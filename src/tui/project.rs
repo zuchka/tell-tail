@@ -1,5 +1,6 @@
 //! A first-run source picker. Once confirmed, Watch and Inspect own the terminal.
 mod desktop;
+mod options;
 use super::{
     monitor::{clip, no_color},
     open_terminal,
@@ -17,6 +18,7 @@ use crate::{
     runtime::Signals,
 };
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use options::{COUNT, Options};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -31,7 +33,7 @@ struct Picker {
     partial: bool,
     prompt: Option<String>,
     message: String,
-    configured: bool,
+    options: Options,
     confirming: bool,
 }
 
@@ -41,39 +43,51 @@ impl Picker {
         let mut rows: Vec<_> = found.files.into_iter().map(Source::File).collect();
         let mut selected =
             saved.unwrap_or_else(|| rows.iter().take(MAX_SOURCES).cloned().collect());
-        let (agents, configured) = desktop::candidates();
+        let options = Options::read();
+        let mut agents = desktop::candidates();
+        if options.tools() {
+            agents.insert(0, Source::CodexTools);
+        }
         // Keep desktop-wide options visible even in projects with many logs.
         rows.splice(0..0, agents);
         selected.retain(|s| match s {
             Source::File(p) => resolve(root, p).is_ok(),
             Source::Desktop(_) => true,
-            Source::CodexTools => configured,
+            Source::CodexTools => options.tools(),
         });
         for source in &selected {
             if !rows.contains(source) {
                 rows.push(source.clone());
             }
         }
+        let cursor = if rows.is_empty() { 0 } else { COUNT };
         Ok(Self {
             rows,
             selected,
-            cursor: 0,
+            cursor,
             partial: found.partial,
             prompt: None,
             message: String::new(),
-            configured,
+            options,
             confirming: false,
         })
     }
 
     fn toggle(&mut self, root: &Path) -> io::Result<()> {
-        let Some(s) = self.rows.get(self.cursor) else {
-            return Ok(());
-        };
-        if *s == Source::CodexTools && !self.configured {
-            self.confirming = true;
+        if self.cursor < COUNT {
+            let before = self.options.tools();
+            self.options.toggle(self.cursor)?;
+            if before != self.options.tools() {
+                self.sync_tools();
+                if self.options.tools() {
+                    self.selected.push(Source::CodexTools);
+                }
+            }
             return Ok(());
         }
+        let Some(s) = self.rows.get(self.cursor - COUNT) else {
+            return Ok(());
+        };
         if let Some(i) = self.selected.iter().position(|v| v == s) {
             self.selected.remove(i);
         } else {
@@ -83,6 +97,20 @@ impl Picker {
             self.selected = next;
         }
         Ok(())
+    }
+
+    fn sync_tools(&mut self) {
+        self.rows.retain(|s| *s != Source::CodexTools);
+        if self.options.tools() {
+            self.rows.insert(0, Source::CodexTools);
+        } else {
+            self.selected.retain(|s| *s != Source::CodexTools);
+        }
+        self.cursor = self.cursor.min((COUNT + self.rows.len()).saturating_sub(1));
+    }
+
+    fn show_tools(&self) -> bool {
+        self.selected.contains(&Source::CodexTools)
     }
 
     fn add(&mut self, root: &Path, value: &str) -> io::Result<()> {
@@ -97,14 +125,15 @@ impl Picker {
             files(root, &next)?;
             self.selected = next;
         }
-        self.cursor = self
-            .rows
-            .iter()
-            .position(|v| *v == source)
-            .unwrap_or_else(|| {
-                self.rows.push(source);
-                self.rows.len() - 1
-            });
+        self.cursor = COUNT
+            + self
+                .rows
+                .iter()
+                .position(|v| *v == source)
+                .unwrap_or_else(|| {
+                    self.rows.push(source);
+                    self.rows.len() - 1
+                });
         Ok(())
     }
 
@@ -112,42 +141,47 @@ impl Picker {
         let area = frame.area();
         let width = usize::from(area.width);
         let height = usize::from(area.height);
-        let capacity = height.saturating_sub(7);
-        let start = (self.cursor + 1).saturating_sub(capacity);
+        if width < 48 || height < 14 {
+            frame.render_widget(Paragraph::new("Resize to 48 × 14 · q Quit"), area);
+            return;
+        }
+        let capacity = Self::capacity(height);
+        let start = (self.cursor + 1).saturating_sub(COUNT + capacity);
         let title = root
             .file_name()
             .unwrap_or(root.as_os_str())
             .to_string_lossy()
             .escape_debug()
             .to_string();
-        let mut lines = vec![
-            Line::from(vec![
-                Span::styled(
-                    "tell-tail",
-                    Style::default()
-                        .fg(theme::BRAND)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled("  /  Project sources", theme::TEXT),
-            ]),
-            Line::styled(clip(&title, width, false), theme::MUTED),
-            Line::styled(
-                format!(
-                    "{} selected · {} found{}",
-                    self.selected.len(),
-                    self.rows.len(),
-                    if self.partial { " · partial scan" } else { "" }
-                ),
-                theme::INFO,
+        let mut lines = vec![Line::from(vec![
+            Span::styled(
+                "tell-tail",
+                Style::default()
+                    .fg(theme::BRAND)
+                    .add_modifier(Modifier::BOLD),
             ),
-        ];
+            Span::styled("  /  Project sources", theme::TEXT),
+            Span::styled(
+                format!("  {}", clip(&title, width.saturating_sub(31), false)),
+                theme::MUTED,
+            ),
+        ])];
+        if COUNT > 0 {
+            lines.extend(self.options.rows(width, self.cursor));
+        }
+        let count = format!(
+            "{} selected · {} found{}",
+            self.selected.len(),
+            self.rows.len(),
+            if self.partial { " · partial scan" } else { "" }
+        );
+        lines.push(Line::styled(format!("This project · {count}"), theme::INFO));
         for (i, source) in self.rows.iter().enumerate().skip(start).take(capacity) {
-            let focus = self.cursor == i;
+            let focus = self.cursor == COUNT + i;
             let checked = self.selected.contains(source);
             let label = match source {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
-                Source::CodexTools if !self.configured => "Codex tools · all chats · set up".into(),
                 Source::CodexTools => "Codex tools · all chats".into(),
             };
             let line = Line::from(vec![
@@ -185,7 +219,11 @@ impl Picker {
                 Line::styled(clip(&self.message, width, false), theme::WARNING)
             } else {
                 Line::styled(
-                    "Next time, use --choose to edit saved sources",
+                    if COUNT > 0 {
+                        self.options.hint(self.cursor, self.show_tools())
+                    } else {
+                        "Use Space to choose files for this project"
+                    },
                     theme::MUTED,
                 )
             });
@@ -196,30 +234,17 @@ impl Picker {
             ));
         }
         if self.confirming {
-            lines = vec![
-                Line::styled("tell-tail  /  Enable Codex tool results?", theme::BRAND),
-                Line::default(),
-                Line::from("Send result metadata from all Codex chats"),
-                Line::from("to Tell-Tail on this Mac. This changes your"),
-                Line::from("Codex exporter and starts a login service."),
-                Line::default(),
-                Line::from("Capture stays on after you quit Watch."),
-                Line::from("Restart Codex once after setup."),
-                Line::default(),
-                Line::styled("To stop, run tell-tail tracing disable", theme::MUTED),
-                Line::styled("and restart Codex.", theme::MUTED),
-                Line::default(),
-                Line::styled("y Enable now   Esc Cancel", theme::BRAND),
-            ];
-        }
-        if width < 48 || height < 14 {
-            lines = vec![Line::from("Resize to 48 × 14 · q Quit")];
+            lines = self.options.review(self.show_tools());
         }
         frame.render_widget(
             Paragraph::new(lines).style(Style::default().bg(theme::CANVAS).fg(theme::TEXT)),
             area,
         );
         no_color(frame);
+    }
+
+    fn capacity(height: usize) -> usize {
+        height.saturating_sub(6 + COUNT + usize::from(COUNT > 0))
     }
 
     fn choose(&mut self, root: &Path, signals: &Signals) -> io::Result<Option<bool>> {
@@ -250,18 +275,25 @@ impl Picker {
             }
             self.message.clear();
             if self.confirming {
-                self.confirming = false;
-                if key.code == KeyCode::Char('y') {
-                    self.message = "Enabling local capture…".into();
-                    terminal.draw(|f| self.draw(f, root))?;
-                    match desktop::enable() {
-                        Ok(()) => {
-                            self.configured = true;
-                            self.selected.push(Source::CodexTools);
-                            self.message = "Enabled. Restart Codex once for results.".into();
+                match key.code {
+                    KeyCode::Char('q') => return Ok(None),
+                    KeyCode::Esc | KeyCode::Char('n') => self.confirming = false,
+                    KeyCode::Char('y') => {
+                        self.confirming = false;
+                        self.message = "Applying settings…".into();
+                        terminal.draw(|f| self.draw(f, root))?;
+                        let result = self.options.apply(self.show_tools());
+                        self.options = Options::read();
+                        self.sync_tools();
+                        match result {
+                            Ok(()) if !self.selected.is_empty() => return Ok(Some(true)),
+                            Ok(()) => {
+                                self.message = "Settings saved. Choose a source to watch.".into()
+                            }
+                            Err(e) => self.message = e.to_string(),
                         }
-                        Err(e) => self.message = e.to_string(),
                     }
+                    _ => (),
                 }
                 continue;
             }
@@ -287,17 +319,19 @@ impl Picker {
                 self.prompt = Some(value);
                 continue;
             }
-            let last = self.rows.len().saturating_sub(1);
+            let last = (COUNT + self.rows.len()).saturating_sub(1);
             match key.code {
                 KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
                 KeyCode::Down => self.cursor = (self.cursor + 1).min(last),
                 KeyCode::Home => self.cursor = 0,
                 KeyCode::End => self.cursor = last,
                 KeyCode::PageDown => {
-                    self.cursor = (self.cursor + usize::from(size.height - 7)).min(last)
+                    self.cursor = (self.cursor + Self::capacity(usize::from(size.height))).min(last)
                 }
                 KeyCode::PageUp => {
-                    self.cursor = self.cursor.saturating_sub(usize::from(size.height - 7))
+                    self.cursor = self
+                        .cursor
+                        .saturating_sub(Self::capacity(usize::from(size.height)))
                 }
                 KeyCode::Char('a') => self.prompt = Some(String::new()),
                 KeyCode::Char('c') => self.selected.clear(),
@@ -307,10 +341,21 @@ impl Picker {
                     }
                 }
                 KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-                KeyCode::Enter | KeyCode::Char('w') => match files(root, &self.selected) {
-                    Ok(_) => return Ok(Some(key.code == KeyCode::Enter)),
-                    Err(e) => self.message = e.to_string(),
-                },
+                KeyCode::Enter | KeyCode::Char('w') => {
+                    let save = key.code == KeyCode::Enter;
+                    let pending = self.options.pending(self.show_tools());
+                    if pending && !save {
+                        self.message = "Review changes with Enter or undo with Space".into();
+                    } else if pending && self.selected.is_empty() {
+                        self.confirming = true;
+                    } else if let Err(e) = files(root, &self.selected) {
+                        self.message = e.to_string();
+                    } else if pending {
+                        self.confirming = true;
+                    } else {
+                        return Ok(Some(save));
+                    }
+                }
                 _ => (),
             }
         }
