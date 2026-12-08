@@ -3,7 +3,7 @@ title: Start here
 hide: [toc]
 ---
 
-# See what’s busy, what’s gone quiet and what failed. { #tell-tail }
+# Watch your AI coding agent work. { #tell-tail }
 
 <a id="install"></a>
 
@@ -13,23 +13,23 @@ hide: [toc]
 tell-tail .
 ```
 
-Use **↑/↓** and **Space** to select logs and coding agents together. Press **Enter** to remember them. On a Mac, review any changes to tool timing, command inspection or saved activity and press **y** to confirm. The picker handles setup. Reload the named client if prompted.
+Choose logs and agents with **↑/↓** and **Space**. **Enter** remembers them.
+Review any Mac-wide changes, press **y** to confirm and reload the named client
+if prompted. Next time, the same command resumes Watch. Press **s** to change sources.
 
-The next `tell-tail .` opens the saved project. Press **s** in live Watch to change the list or rescan. [Try two logs, Codex and Pi together](sources.md).
+![Two logs, eight Codex calls and an MCP server in a 48 × 14 terminal](screens/agent-watch.png "One of eight calls failed. Select Codex and press Enter to see the process exit code. Synthetic data.")
 
-For one file, run `tell-tail app.log`. Watch waits for new lines. Add `--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
+Inspect holds the evidence while new events arrive. **Esc** goes back,
+**Space** catches up and **q** quits. [Try sample tool calls](watch.md#practice-with-a-browser-demo).
 
-![Watch in 48 columns and 14 rows with three error marks and three HTTP 504 previews](screens/terminal.png "Synthetic API traffic. The last second had 182 records. The three marks on the right lead to recent timeouts.")
-
-Press **Enter** on an error. Inspect holds the view while new lines arrive. **Esc** takes you back, **Space** catches up and **q** quits.
-
-Pipe a process with `my-app 2>&1 | tell-tail` or open the same file in a browser with `tell-tail app.log --open`.
+Follow a file with `tell-tail app.log`, open it in a browser with
+`tell-tail app.log --open` or pipe a process with `my-app 2>&1 | tell-tail`.
 
 <div class="paths" id="go-further" markdown="1">
 
-[**01** Read the monitor](logs.md){ #your-first-log-stream }
+[**01** Watch a project](sources.md)
 
-[**02** Watch a project](sources.md)
+[**02** Read the monitor](logs.md){ #your-first-log-stream }
 
 [**03** Investigate a failure](metrics.md#find-an-example)
 

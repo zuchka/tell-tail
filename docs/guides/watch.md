@@ -1,4 +1,4 @@
-# Watch your AI assistant work
+# Watch your AI coding agent work
 
 Run `tell-tail .` in the directory you’re working in. If a saved project opens in Watch, press **s**. You can select agent activity alongside your logs or clear the file selection with **c** and choose agents alone.
 
@@ -6,7 +6,8 @@ Run `tell-tail .` in the directory you’re working in. If a saved project opens
 
 | Source | What reaches Watch |
 | --- | --- |
-| Claude Code | On macOS, select **Claude Code · All projects**. Confirm the user setting and restart Claude Code. The CLI can report results and durations across projects. Delivery from the Desktop Code tab remains unverified. |
+| Codex CLI and Desktop | On macOS, [enable tool results](#tracing). Chats that share the exporter can appear together. |
+| Claude Code CLI | On macOS, select **Claude Code · All projects**. Confirm the user setting and restart Claude Code. The CLI can report results and durations across projects. Delivery from the Desktop Code tab remains unverified. |
 | Pi | Select **Pi · This project** for saved sessions. On macOS, enable the live extension for unsaved work and reload Pi. [Compare the two paths](sources.md#pi-saved-sessions). |
 | OpenCode | Choose a running local v2 service. The reader checks the directory and project before showing tool state. It reconnects after a restart. |
 | Cursor or Grok Build | Experimental Mac result hooks have [fixture coverage only](troubleshooting.md#cursor-hooks-show-no-results). |
@@ -19,6 +20,13 @@ with its last real result. A check contributes no calls.
 Press **Enter** on an agent to freeze the minute. Use **←/→** to move
 between calls. When a call offers a [private input](commands.md#reveal-one-input-in-the-terminal),
 press **i** to show or hide it. **Space** resumes live Watch.
+
+## Inspect a failed call
+
+![Inspect for a completed Codex call with process exit 1](screens/agent-inspect.png "The host completed the call. The test process exited with code 1. This synthetic result has no duration.")
+
+**Esc** returns to the frozen minute. **Space** goes live. The other
+sources keep collecting while you inspect the call.
 
 ## See live Codex tool results { #tracing }
 

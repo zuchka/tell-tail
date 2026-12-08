@@ -1,5 +1,5 @@
 class TellTail < Formula
-  desc "Bounded-memory log throughput and severity monitor"
+  desc "Local monitor for AI tool calls, app logs and MCP servers"
   homepage "https://tell-tail.dev/"
   version "@VERSION@"
   license "MIT"
