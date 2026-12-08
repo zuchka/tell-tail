@@ -178,6 +178,48 @@ mod tests {
     }
 
     #[test]
+    fn crowded_monitor_preserves_recovery_when_the_failure_preview_is_trimmed() {
+        use crate::monitor::frame::{MAX_NOTES, MAX_ROWS};
+        let mut b = crate::monitor::fixture::batch();
+        let samples = b.items.split_off(8);
+        b.items.clear();
+        for server in 0..MAX_ROWS {
+            for n in 0..MAX_NOTES {
+                // One failure, other runs, then Ready from the failed run.
+                let mut event = match n {
+                    0 => samples[0].clone(),
+                    _ if n == MAX_NOTES - 1 => samples[2].clone(),
+                    _ => samples[1].clone(),
+                };
+                event.id = b.items.len() as u64 + 1;
+                event.server = Some(format!("docs-{server}"));
+                b.items.push(event);
+            }
+        }
+        let f = b.project(b.since_ms + 60_000);
+        let bytes = encode(&f, 1).unwrap();
+        assert!(bytes.len() <= MAX_BYTES);
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        let rows = v["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), MAX_ROWS);
+        for row in rows {
+            assert_eq!(row["partial"], true);
+            assert_eq!(row["notes"].as_array().unwrap().len(), 3);
+            let ready = &row["notes"][0];
+            let pair = &ready["investigation"]["recovery"];
+            assert_eq!(pair["ready"], ready["id"]);
+            assert_eq!(pair["state"], "matched");
+            assert!(
+                row["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|n| n["id"] != pair["failure"])
+            );
+        }
+    }
+
+    #[test]
     fn browser_matches_the_terminal_minute_without_rounding_counters() {
         let mut f = crate::monitor::fixture::four();
         // Stabilize randomly generated log session IDs for the shared fixture.
