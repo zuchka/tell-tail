@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{
     cli::Args,
+    file_policy::MAX_PATH_BYTES,
     monitor::{
         files::{self, Files},
         frame::{Frame, Row},
@@ -157,7 +158,9 @@ impl Session {
                     self.feedback = result.err().map(|e| e.to_string());
                     return true;
                 }
-                KeyCode::Char(c) if !c.is_control() && value.len() + c.len_utf8() <= 4096 => {
+                KeyCode::Char(c)
+                    if !c.is_control() && value.len() + c.len_utf8() <= MAX_PATH_BYTES =>
+                {
                     value.push(c)
                 }
                 KeyCode::Backspace => {

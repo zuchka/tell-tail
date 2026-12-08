@@ -1,5 +1,10 @@
 //! User-selected file monitors. Reuses the original engine, never interprets files as AI events.
-use crate::{cli::Args, runtime::Running, snapshots::PublishedSnapshot};
+use crate::{
+    cli::Args,
+    file_policy::{duplicate, valid_name, valid_path},
+    runtime::Running,
+    snapshots::PublishedSnapshot,
+};
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,7 +14,7 @@ use std::{
     sync::{Arc, atomic::AtomicUsize},
 };
 
-pub const MAX_SOURCES: usize = 16;
+pub use crate::file_policy::MAX_SOURCES;
 const MAX_REGISTRY: u64 = 128 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,18 +55,12 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 impl Config {
     fn args(&self) -> io::Result<Args> {
-        if self.name.trim().is_empty()
-            || self.name.len() > 120
-            || self.name.chars().any(char::is_control)
-        {
+        if !valid_name(&self.name) {
             return Err(invalid(
                 "Use a name of 1–120 bytes without control characters",
             ));
         }
-        if !self.path.is_absolute()
-            || self.path.as_os_str().len() > 4096
-            || self.path.to_string_lossy().chars().any(char::is_control)
-        {
+        if !self.path.is_absolute() || !valid_path(&self.path) {
             return Err(invalid(
                 "Use an absolute local file path of at most 4096 bytes",
             ));
@@ -249,7 +248,7 @@ impl Manager {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
         };
-        let matches = |path: &PathBuf| crate::monitor::files::duplicate(path, &config.path);
+        let matches = |path: &PathBuf| duplicate(path, &config.path);
         if self.path.as_ref().is_some_and(matches) {
             return Err(invalid("The source registry cannot monitor itself"));
         }

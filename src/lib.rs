@@ -30,6 +30,7 @@ pub mod web;
 
 pub mod prometheus;
 
+mod file_policy;
 mod monitor;
 
 pub mod tui;

@@ -3,17 +3,16 @@
 use super::frame::{Frame, Row};
 use crate::{
     cli::{Args, From, Output},
-    platform,
+    file_policy::{MAX_SOURCES, duplicate, valid_name, valid_path},
     runtime::Running,
 };
 use clap::Parser;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicUsize},
 };
 
-const LIMIT: usize = 16;
 struct Peer {
     key: String,
     name: String,
@@ -33,16 +32,6 @@ pub fn label(path: &Path) -> String {
         .to_string_lossy()
         .escape_debug()
         .to_string()
-}
-
-pub(crate) fn duplicate(a: &Path, b: &Path) -> bool {
-    let resolve = |p: &Path| {
-        fs::canonicalize(p)
-            .or_else(|_| std::path::absolute(p))
-            .unwrap_or_else(|_| p.to_owned())
-    };
-    resolve(a) == resolve(b)
-        || matches!((fs::metadata(a),fs::metadata(b)),(Ok(x),Ok(y)) if platform::same_file(&x,&y))
 }
 
 fn start(args: &Args) -> io::Result<Running> {
@@ -73,14 +62,10 @@ impl Files {
         self.peers.is_empty()
     }
     pub fn add(&mut self, path: PathBuf) -> io::Result<String> {
-        if self.peers.len() >= LIMIT {
+        if self.peers.len() >= MAX_SOURCES {
             return Err(io::Error::other("Limit of 16 extra files"));
         }
-        if path.as_os_str().is_empty()
-            || path == Path::new("-")
-            || path.as_os_str().len() > 4096
-            || path.to_string_lossy().chars().any(char::is_control)
-        {
+        if !valid_path(&path) {
             return Err(io::Error::other("Enter a local file path"));
         }
         if self
@@ -130,12 +115,7 @@ impl Files {
             'd' => {
                 self.peers.remove(i);
             }
-            'r' if !value.trim().is_empty()
-                && value.len() <= 120
-                && !value.chars().any(char::is_control) =>
-            {
-                peer.name = value.trim().escape_debug().to_string()
-            }
+            'r' if valid_name(value) => peer.name = value.trim().escape_debug().to_string(),
             'p' => {
                 if peer.worker.take().is_none() {
                     peer.args.from = Some(From::End);
@@ -152,7 +132,10 @@ impl Files {
 mod tests {
     use super::*;
     use crate::monitor::frame::Measure;
-    use std::time::{Duration, Instant};
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
 
     fn wait(files: &Files, counts: &[u64]) -> Frame {
         let deadline = Instant::now() + Duration::from_secs(4);
