@@ -77,7 +77,7 @@ def check_web_install(binary, directory, mcp=False):
                     if selector.select(.05):
                         diagnostic.extend(os.read(child.stderr.fileno(), 4096))
             assert (directory / 'opened-url').read_text() == url
-            assets = [('/', 'text/html', b'src="/mcp.mjs"'),
+            assets = [('/mcp', 'text/html', b'src="/mcp.mjs"'),
                       ('/mcp.css', 'text/css', b'.mcp-table'),
                       ('/mcp.mjs', 'text/javascript', b'new EventSource')]
         else:
@@ -85,11 +85,19 @@ def check_web_install(binary, directory, mcp=False):
             assert frame['metrics']['totals']['records'] == '2'
             assert frame['metrics']['totals']['levels']['warn'] == '1'
             assert 'schema_version' not in frame['metrics']
-            assets = [('/', 'text/html', b'src="/dashboard.mjs"'),
+            assets = [('/logs', 'text/html', b'src="/dashboard.mjs"'),
                       ('/dashboard.mjs', 'text/javascript', b'new EventSource'),
                       ('/frame.mjs', 'text/javascript', b'parseFrame'),
                       ('/render.mjs', 'text/javascript', b'textContent')]
-        assets += [('/dashboard.css', 'text/css', b'.metrics-grid'),
+        # Both entry points open Watch. Keep testing the dedicated readers above.
+        assets += [('/', 'text/html', b'src="/monitor.mjs"'),
+                   ('/monitor', 'text/html', b'src="/monitor.mjs"'),
+                   ('/monitor.css', 'text/css', b'.strip'),
+                   ('/monitor.mjs', 'text/javascript', b'watchMonitor'),
+                   ('/monitor-frame.mjs', 'text/javascript', b'parseMonitor'),
+                   ('/monitor-inspect.mjs', 'text/javascript', b'renderFacts'),
+                   ('/time-strip.mjs', 'text/javascript', b'drawStrip'),
+                   ('/dashboard.css', 'text/css', b'.metrics-grid'),
                    ('/favicon.svg', 'image/svg+xml', b'<svg'),
                    ('/logo.svg', 'image/svg+xml', b'<svg')]
         for path, mime, marker in assets:
@@ -146,7 +154,11 @@ def main():
             assert guides == [package_name + '/docs/guides/screens/terminal.png'], guides
             assert package_name + '/src/web/mod.rs' in names
             assert package_name + '/tests/fixtures/output/empty-web-v1.json' in names
-            for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs', 'logo.svg', 'favicon.svg', 'mcp.html', 'mcp.css', 'mcp.mjs']:
+            for asset in ['index.html', 'dashboard.css', 'dashboard.mjs', 'frame.mjs', 'render.mjs',
+                          'logo.svg', 'favicon.svg', 'mcp.html', 'mcp.css', 'mcp.mjs',
+                          'monitor.html', 'monitor.css', 'monitor.mjs', 'monitor-frame.mjs',
+                          'monitor-inspect.mjs', 'time-strip.mjs', 'monitor-find.mjs',
+                          'monitor-reliability.mjs', 'monitor-history.mjs']:
                 assert package_name + '/web/' + asset in names
             # Copy only the validated regular files/directories. This also supports
             # Python 3.11 builds without tarfile's newer extraction-filter API.
