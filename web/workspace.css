@@ -16,3 +16,21 @@ body[data-collector=logs] .shell,body[data-collector=desktop]>.shell,body[data-c
 @media(max-width:759px){.tt-masthead{height:auto;min-height:60px;flex-wrap:wrap;gap:10px;padding:10px 14px}.tt-monitor{margin-left:auto}.tt-masthead .connection{margin-left:0;flex:1}.tt-masthead .header-actions{width:auto;margin-left:auto}.tt-masthead .tt-local{margin-left:0;flex:1 0 calc(100% - 125px)}.tt-masthead>#theme{margin-left:auto}.tt-start{margin:36px auto;padding-inline:20px}.tt-start h1{font-size:28px}}
 @media(max-width:420px){.tt-masthead .tt-brand{font-size:20px;gap:7px}.tt-masthead .tt-brand img{width:28px;height:28px}.tt-monitor{padding-inline:8px}.tt-masthead .connection{flex-basis:100%}.tt-masthead .header-actions{width:100%;justify-content:flex-end}.tt-start pre{padding-inline:10px;font-size:12px}}
 @media(pointer:coarse){.tt-monitor{min-height:44px;display:flex;align-items:center}.tt-masthead button{min-height:44px}.tt-masthead{height:auto}}
+
+/* Frozen source selection shares Watch's rail proportions and narrow stack. */
+.archive { display: grid; grid-template-columns: minmax(0,1fr); background: var(--tt-surface); border: 1px solid var(--tt-border) }
+.archive:has(aside) { grid-template-columns: 38% minmax(0,1fr) }
+.archive-rail { background: #121713; color: #f0f1e9; padding-block: 8px; max-height: 76dvh; overflow: auto }
+.archive-rail button { width: 100%; height: auto; display: grid; gap: 4px; text-align: left; color: inherit; padding: 12px 16px; background: transparent; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere }
+.archive-rail button:hover { background: #222a24 }
+.archive-rail button:focus-visible { outline: 2px solid #7ee787; outline-offset: -3px }
+.archive-rail button[aria-pressed=true] { background: #2a3c2c; box-shadow: inset 3px 0 #7ee787 }
+.archive-rail span { color: #acb6ab; font-size: 12px }
+.archive-focus { min-width: 0; padding: 18px 22px; overflow-wrap: anywhere }
+.archive-title { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center }
+.archive-title h3 { margin: 0; color: light-dark(#68538b,#c2addf); font-size: 17px }
+@media(max-width:760px) {
+  .archive:has(aside) { grid-template-columns: minmax(0,1fr) }
+  .archive-rail { max-height: 32dvh }
+  .archive-focus { padding: 12px }
+}

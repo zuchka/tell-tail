@@ -99,24 +99,9 @@ export function historicalSummary(target, data, by, link, label) {
   if (!data.rows.length) return summary(target, data, by, link);
   const heading = el('h2');
   heading.append(label + ' · ', link(data.total, data.summary_href), Number(data.total) === 1 ? ' group' : ' groups');
-  const layout = el('div', 'archive');
-  const rail = el('aside', 'archive-rail');
-  rail.setAttribute('aria-label', 'Saved groups');
-  const focus = el('section', 'archive-focus');
-  focus.setAttribute('aria-label', 'Selected group');
-  target.append(heading, layout);
-  if (data.rows.length > 1) layout.append(rail);
-  layout.append(focus);
-
-  function select(index) {
-    const row = data.rows[index];
-    for (const [i, button] of [...rail.children].entries()) {
-      button.setAttribute('aria-pressed', String(i === index));
-      button.tabIndex = i === index ? 0 : -1;
-    }
-    const title = el('div', 'archive-title');
-    title.append(el('h3','',groupName(row.dimensions)), link('Inspect',row.investigation_href));
-    const context = el('p','context',dimensions(row.dimensions));
+  target.append(heading);
+  savedGroups(target,data,(focus,row,title) => {
+    title.append(link('Inspect',row.investigation_href));
     const totals = el('div', 'archive-totals');
     for (const key of ['calls','reported_failure','observations','failures','recovered']) {
       const cell = row.metrics[key];
@@ -126,7 +111,7 @@ export function historicalSummary(target, data, by, link, label) {
       item.append(name(key) + ' ', el('strong','',cell.value));
       totals.append(item);
     }
-    focus.replaceChildren(title, context, totals);
+    focus.append(totals);
     const body = table(focus, ['Measurement', 'Evidence']);
     function add(label) {
       const tr = body.insertRow(), th = el('th','',label);
@@ -145,9 +130,33 @@ export function historicalSummary(target, data, by, link, label) {
         add(name(key)).append(percentileLink(row,key,link));
       }
     }
+  }, {remember:true});
+}
+
+export function savedGroups(target, data, render, {remember=false}={}) {
+  const layout = el('div', 'archive');
+  const rail = el('aside', 'archive-rail');
+  rail.setAttribute('aria-label', 'Saved groups');
+  const focus = el('section', 'archive-focus');
+  focus.setAttribute('aria-label', 'Selected group');
+  target.append(layout);
+  if (data.rows.length > 1) layout.append(rail);
+  layout.append(focus);
+
+  function select(index) {
+    const row = data.rows[index];
+    for (const [i, button] of [...rail.children].entries()) {
+      button.setAttribute('aria-pressed', String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    }
+    const title = el('div', 'archive-title');
+    title.append(el('h3','',groupName(row.dimensions)));
+    const context = el('p','context',dimensions(row.dimensions));
+    focus.replaceChildren(title, context);
+    render(focus,row,title);
   }
   function choose(index) {
-    history.replaceState({...history.state, groupIndex:index}, '');
+    if (remember) history.replaceState({...history.state, groupIndex:index}, '');
     select(index);
   }
   if (data.rows.length > 1) {
@@ -167,7 +176,7 @@ export function historicalSummary(target, data, by, link, label) {
       rail.append(button);
     });
   }
-  const saved = history.state?.groupIndex;
+  const saved = remember ? history.state?.groupIndex : 0;
   select(Number.isInteger(saved) && data.rows[saved] ? saved : 0);
 }
 

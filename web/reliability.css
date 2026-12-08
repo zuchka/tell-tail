@@ -33,27 +33,10 @@ dt {color:var(--muted)} dd {margin:0}
   th,td {padding:8px} .tt-masthead {height:auto; flex-wrap:wrap}
 }
 
-/* Frozen source selection shares Watch's rail proportions and narrow stack. */
-.archive { display: grid; grid-template-columns: minmax(0,1fr); background: var(--surface); border: 1px solid var(--border) }
-.archive:has(aside) { grid-template-columns: 38% minmax(0,1fr) }
-.archive-rail { background: #121713; color: #f0f1e9; padding-block: 8px; max-height: 76dvh; overflow: auto }
-.archive-rail button { width: 100%; height: auto; display: grid; gap: 4px; text-align: left; color: inherit; padding: 12px 16px; background: transparent; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere }
-.archive-rail button:hover { background: #222a24 }
-.archive-rail button:focus-visible { outline: 2px solid #7ee787; outline-offset: -3px }
-.archive-rail button[aria-pressed=true] { background: #2a3c2c; box-shadow: inset 3px 0 #7ee787 }
-.archive-rail span { color: #acb6ab; font-size: 12px }
-.archive-focus { min-width: 0; padding: 18px 22px; overflow-wrap: anywhere }
-.archive-title, .archive-totals { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center }
-.archive-title h3 { margin: 0; color: light-dark(#68538b,#c2addf); font-size: 17px }
 .archive-title a { margin-left: auto; background: #7ee787; color: #17251c; padding: 7px 12px; border-radius: 6px; font-weight: 600; text-decoration: none }
-.archive-totals { margin: 12px 0 16px; font-size: 13px }
+.archive-totals { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 12px 0 16px; font-size: 13px }
 .archive-totals strong { font-size: 23px; font-variant-numeric: tabular-nums }
 .archive-totals .failed { color: light-dark(#a33c33,#f0a398) }
 .archive-totals .recovered { color: var(--accent) }
 .archive-focus th { width: 62% }
 .archive-focus td a { display: inline-block; padding: 2px 6px }
-@media(max-width:760px) {
-  .archive:has(aside) { grid-template-columns: minmax(0,1fr) }
-  .archive-rail { max-height: 32dvh }
-  .archive-focus { padding: 12px }
-}
