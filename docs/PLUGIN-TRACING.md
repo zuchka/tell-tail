@@ -426,3 +426,8 @@ Claude Desktop 1.24012.9 included a local Code runtime 2.1.209 on the
 test Mac. Its presence is discoverable. End-to-end delivery from the Code
 tab is unverified. A result from shared settings remains labeled Claude
 Code because the CLI and Code tab cannot reliably be distinguished.
+
+The bundled runtime passed the same isolated CLI test using chunked
+HTTP/protobuf. The authenticated Claude logs route applies the same body
+limit and deadline to both HTTP transfer formats. SSH and cloud sessions
+may send to a different localhost. Tell-Tail does not relay those events.

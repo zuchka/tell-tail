@@ -248,13 +248,19 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
     if h.contains_key(header::ORIGIN) {
         return Some(StatusCode::FORBIDDEN);
     }
+    // Older local Claude runtimes stream protobuf without a length. Hyper
+    // handles framing. Keep the same byte cap and absolute deadline.
+    let chunked = req.uri().path() == "/v1/agents/claude_code/logs"
+        && !h.contains_key(header::CONTENT_LENGTH)
+        && h.get_all(header::TRANSFER_ENCODING).iter().count() == 1
+        && h[header::TRANSFER_ENCODING] == "chunked";
     for name in [
         "host",
         "content-length",
         "content-type",
         "x-tell-tail-probe-key",
     ] {
-        if h.get_all(name).iter().count() != 1 {
+        if !(chunked && name == "content-length") && h.get_all(name).iter().count() != 1 {
             return Some(StatusCode::BAD_REQUEST);
         }
     }
@@ -272,7 +278,7 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
     {
         return Some(StatusCode::FORBIDDEN);
     }
-    if h.contains_key(header::TRANSFER_ENCODING)
+    if (!chunked && h.contains_key(header::TRANSFER_ENCODING))
         || h.contains_key(header::CONTENT_ENCODING)
         || h[header::CONTENT_TYPE]
             != if grant.is_some() && req.uri().path() != "/v1/agents/claude_code/logs" {
@@ -282,6 +288,9 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
             }
     {
         return Some(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    if chunked {
+        return None;
     }
     let length = h[header::CONTENT_LENGTH]
         .to_str()
@@ -541,6 +550,42 @@ mod saturation_tests {
 mod bridge_tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt, sync::Mutex};
+    #[test]
+    fn only_claude_logs_admit_authenticated_chunked_protobuf() {
+        let (queue, _rx) = mpsc::sync_channel(1);
+        let app = App {
+            shared: Default::default(),
+            host: "127.0.0.1:4318".into(),
+            token: "a".repeat(64),
+            grants: Default::default(),
+            epoch: "test".into(),
+            inspect: false,
+            queue,
+            queued_events: Default::default(),
+        };
+        let grant = Grant {
+            agent: Agent::ClaudeCode,
+            port: 4318,
+            token: "b".repeat(64),
+            projects: None,
+            inspect: false,
+        };
+        let req = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header("host", &app.host)
+                .header("transfer-encoding", "chunked")
+                .header("content-type", "application/x-protobuf")
+                .header("x-tell-tail-probe-key", &grant.token)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        assert_eq!(
+            request_status(&req("/v1/agents/claude_code/logs"), &app, Some(&grant)),
+            None
+        );
+        assert!(request_status(&req("/v1/logs"), &app, None).is_some());
+    }
     #[test]
     fn bridge_is_authenticated_scoped_bounded_and_private() {
         let dir = tempfile::tempdir().unwrap();

@@ -96,3 +96,7 @@ was dispatched or retried. Recheck both browser cases in Step 8.
 ## 4.5a · Distinguish a local Desktop Code runtime from the chat application
 
 `cargo test --locked --lib project::agents` passed two discovery fixtures. Desktop 1.24012.9 has runtime 2.1.209. Launching only that runtime in a disposable CLI home confirmed user telemetry settings and chunked HTTP/protobuf. The production receiver rejected the framing. Next, handle bounded chunked Claude logs. Interactive Code tab delivery, native trust and remote hosts remain unverified.
+
+## 4.5 · Accept bounded chunked protobuf from the bundled Code runtime
+
+`cargo test --locked --lib tool_trace::receiver` and both isolated `python scripts/check_agent_clients.py claude` runs passed with runtime 2.1.209, inspection off and on. Only the bundled executable was launched. Desktop UI, remote hosts and policy behavior remain unverified. Next, validate Pi saved sessions.
