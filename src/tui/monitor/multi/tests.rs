@@ -214,8 +214,7 @@ fn standard_list_matches_the_reference_without_guessing_a_chat_scope() {
         .replace("Agent · local chat  ", "Agent · tool results");
     let rows = sized(&mut v, &f, 80, 24);
     let want: Vec<_> = reference.lines().collect();
-    assert_eq!(rows[..13], want[..13]);
-    assert_eq!(rows[22..], want[22..]);
+    assert_eq!(rows, want);
     f.rows[1].context[0] = "other/worker.log".into();
     assert!(!sized(&mut v, &f, 80, 24)[0].contains("checkout"));
 }
@@ -251,4 +250,32 @@ fn the_standard_viewport_scrolls_overflow_and_keeps_focus_through_resize() {
         assert_eq!(rows[12], "─".repeat(80));
         assert!(rows[23].ends_with("Space Freeze"));
     }
+}
+
+#[test]
+fn quiet_dock_uses_nonempty_measured_intervals_and_no_log_previews() {
+    let mut f = checkout();
+    let mut v = Viewer::default();
+    v.sync(&f);
+    v.key(KeyCode::Down, &f);
+    let rows = sized(&mut v, &f, 80, 24);
+    assert_eq!(rows[13], "  worker.log    No new lines for 47s");
+    assert!(rows[14].contains("62 records in 60s"));
+    assert!(rows[16].contains("End (UTC)"));
+    assert!(rows[17].contains("10:41:57    Input received"));
+    assert!(rows[18].contains("12 lines"));
+    assert!(rows[19].ends_with("2s interval"));
+    assert!(rows[21].contains("Receipt counts only"));
+    assert!(f.rows[1].notes.is_empty());
+    f.rows[1].status = "Stale".into();
+    f.rows[1].partial = true;
+    let rows = sized(&mut v, &f, 80, 24);
+    assert!(!rows[13].contains("No new lines"));
+    assert!(rows[21].contains("Partial coverage"));
+    v.key(KeyCode::Char('f'), &f);
+    assert!(
+        !sized(&mut v, &f, 80, 24)
+            .join("")
+            .contains("Input received")
+    );
 }

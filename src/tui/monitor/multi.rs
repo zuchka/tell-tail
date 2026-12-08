@@ -13,6 +13,7 @@ use ratatui::{
     widgets::{Block, Paragraph},
 };
 
+mod dock;
 mod expanded;
 mod standard;
 #[cfg(test)]
@@ -519,7 +520,7 @@ impl Viewer {
         } else if super::standard_size(area) {
             self.list(f, &mut lines);
             if let Some(row) = f.rows.get(self.index) {
-                lines.extend(self.dock(row, f.at_ms));
+                self.standard_dock(row, f.at_ms, &mut lines);
             } else {
                 lines.push(Line::from(bold("  Waiting for sources")));
             }

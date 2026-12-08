@@ -9,15 +9,19 @@ struct Fields<'a> {
     error: Option<&'a str>,
 }
 
-struct Http<'a> {
+pub(super) struct Http<'a> {
     request: Request<'a>,
     fields: Fields<'a>,
 }
 
 impl<'a> Http<'a> {
     fn from_entry(entry: &'a RecentError) -> Option<Self> {
-        let request = Request::parse(&entry.preview, entry.truncated)?;
-        let fields: Fields = serde_json::from_str(&entry.preview).ok()?;
+        Self::parse(&entry.preview, entry.truncated)
+    }
+
+    pub(super) fn parse(text: &'a str, truncated: bool) -> Option<Self> {
+        let request = Request::parse(text, truncated)?;
+        let fields: Fields = serde_json::from_str(text).ok()?;
         if fields
             .request_id
             .is_some_and(|id| id.is_empty() || !id.bytes().all(|b| b.is_ascii_graphic()))
@@ -27,11 +31,23 @@ impl<'a> Http<'a> {
         Some(Self { request, fields })
     }
 
-    fn route(&self) -> String {
+    pub(super) fn id(&self) -> &str {
+        self.fields.request_id.unwrap_or("—")
+    }
+
+    pub(super) fn status(&self) -> String {
+        format!("HTTP {}", self.request.status)
+    }
+
+    pub(super) fn upstream_timeout(&self) -> bool {
+        self.fields.error == Some("upstream timeout")
+    }
+
+    pub(super) fn route(&self) -> String {
         format!("{} {}", self.request.method, self.request.path)
     }
 
-    fn duration(&self) -> String {
+    pub(super) fn duration(&self) -> String {
         self.fields.duration_ms.map_or_else(
             || "—".into(),
             |ms| {
@@ -71,16 +87,9 @@ fn request_line(
             14,
         )),
         column(&http.route(), 22).into(),
-        Span::styled(
-            column(&format!("HTTP {}", http.request.status), 15),
-            theme::INCIDENT,
-        ),
+        Span::styled(column(&http.status(), 15), theme::INCIDENT),
         column(&http.duration(), 13).into(),
-        dim(clip(
-            http.fields.request_id.unwrap_or("—"),
-            width - 66,
-            false,
-        )),
+        dim(clip(http.id(), width - 66, false)),
     ]);
     highlight(line, width, selected)
 }
@@ -100,10 +109,7 @@ pub(super) fn compact_preview(
             Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
             dim(column(&receipt(v.snapshot, entry, review), 11)),
             column(&http.route(), 17).into(),
-            Span::styled(
-                column(&format!("HTTP {}", http.request.status), 11),
-                theme::INCIDENT,
-            ),
+            Span::styled(column(&http.status(), 11), theme::INCIDENT),
         ]);
         line.push_span(clip(&http.duration(), width - line.width(), false));
         return highlight(line, width, selected);
@@ -119,9 +125,7 @@ pub(super) fn timeouts(v: &LogView<'_>, entries: &[&RecentError]) -> Option<(Str
     let mut route = None;
     for e in entries {
         let http = Http::from_entry(e)?;
-        if v.period(e.elapsed_seconds) != Period::Covered
-            || http.fields.error != Some("upstream timeout")
-        {
+        if v.period(e.elapsed_seconds) != Period::Covered || !http.upstream_timeout() {
             return None;
         }
         let name = http.route();
@@ -129,16 +133,16 @@ pub(super) fn timeouts(v: &LogView<'_>, entries: &[&RecentError]) -> Option<(Str
             return None;
         }
     }
-    let n = entries.len();
+    Some((timeout_title(entries.len()), route?))
+}
+
+pub(super) fn timeout_title(n: usize) -> String {
     let count = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
     ]
     .get(n)
     .map_or_else(|| n.to_string(), |s| s.to_string());
-    Some((
-        format!("{count} upstream timeout{}", if n == 1 { "" } else { "s" }),
-        route?,
-    ))
+    format!("{count} upstream timeout{}", if n == 1 { "" } else { "s" })
 }
 
 pub(super) fn lines(
@@ -230,11 +234,7 @@ pub(super) fn describe(entry: &RecentError) -> (String, String, String) {
         if http.fields.duration_ms.is_some() {
             context.push(http.duration());
         }
-        return (
-            http.route(),
-            format!("HTTP {}", http.request.status),
-            context.join("  "),
-        );
+        return (http.route(), http.status(), context.join("  "));
     }
     let level = entry.level.name().to_ascii_uppercase();
     (
