@@ -242,3 +242,9 @@ the executable. Neither proves activity. Discovery runs no agent commands,
 reads no transcripts and makes no network requests. A direct file or pipe
 skips this inventory. The [validation record](VALIDATION-AGENTS.md) tracks
 which capture paths have been tested with a real client.
+
+The development picker reads v1 lists and writes v2 on save. New agent
+entries include their scope. A missing installation can stay selected while
+you reconnect it. Cancel and Watch once leave the original bytes intact.
+Conflicting edits, duplicate selections and newer formats are preserved
+and reported instead of being overwritten.

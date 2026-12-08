@@ -35,3 +35,7 @@ was on another revision. No publication workflow was run for this work.
 ## 2.1 · Discover client and session metadata without invoking project tools
 
 `cargo test --locked --lib project::` passed seven tests. Fixture paths included broken links, duplicate locations, a checkout binary and stale settings. Service availability and ownership are separate picker checks. Timeout returns partial inventory. Next, version saved choices.
+
+## 2.2 · Save scoped v2 selections with private atomic compare-and-replace
+
+`cargo test --locked --lib project::settings` passed three tests covering v1 migration only on save, stale writers, corrupt or unknown versions, duplicates, private mode and separate roots. Next, surface discovered agents and staged settings.

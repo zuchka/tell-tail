@@ -52,8 +52,7 @@ impl Picker {
         rows.splice(0..0, agents);
         selected.retain(|s| match s {
             Source::File(p) => resolve(root, p).is_ok(),
-            Source::Desktop(_) => true,
-            Source::CodexTools => options.tools(),
+            Source::Desktop(_) | Source::Agent { .. } | Source::CodexTools => true,
         });
         for source in &selected {
             if !rows.contains(source) {
@@ -185,6 +184,7 @@ impl Picker {
                 Source::File(p) => p.to_string_lossy().escape_debug().to_string(),
                 Source::Desktop(host) => format!("{} MCP · all chats", host.label()),
                 Source::CodexTools => "Show Codex tools here · all chats".into(),
+                Source::Agent { agent, scope } => format!("{} · {}", agent.label(), scope.label()),
             };
             let line = Line::from(vec![
                 Span::styled(if focus { "› " } else { "  " }, theme::BRAND),

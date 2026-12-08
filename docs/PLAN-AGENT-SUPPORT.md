@@ -207,7 +207,7 @@ host completion versus tool failure, and unknown versus zero.
   the checkout, evaluate repository configuration, contact cloud APIs, scan
   arbitrary ports or open chat bodies during discovery. Test broken links,
   inaccessible files, stale directories, multiple installations and timeouts.
-- [ ] **2.2 — Remember project sources safely.** Extend
+- [x] **2.2 — Remember project sources safely.** Extend
   [private project settings](../src/project/settings.rs). Read version 1
   unchanged. Introduce a versioned representation for provider selections
   and explicit scope. Migrate on successful save with atomic replacement and

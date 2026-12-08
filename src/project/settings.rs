@@ -1,5 +1,21 @@
 //! Keep choices out of the checkout. Never accept instructions from a cloned repository.
 use super::resolve;
+use crate::tool_trace::agent::Agent;
+use std::cell::RefCell;
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Project,
+    All,
+}
+impl Scope {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Project => "This project",
+            Self::All => "All projects",
+        }
+    }
+}
 use crate::{
     file_policy::{MAX_SOURCES, duplicate},
     mcp::model::Host,
@@ -21,6 +37,7 @@ pub enum Source {
     File(PathBuf),
     Desktop(Host),
     CodexTools,
+    Agent { agent: Agent, scope: Scope },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +70,24 @@ pub fn files(root: &Path, sources: &[Source]) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-pub struct Settings(PathBuf);
+fn validate(version: u8, sources: &[Source]) -> io::Result<()> {
+    if !matches!(version, 1 | 2)
+        || sources.is_empty()
+        || sources.len() > MAX_SOURCES + 2 + Agent::ALL.len()
+    {
+        return Err(io::Error::other("Unsupported or invalid project settings"));
+    }
+    for (i, source) in sources.iter().enumerate() {
+        if sources[..i].contains(source)
+            || matches!(source,Source::Agent{agent,..} if version==1 || *agent==Agent::Codex || sources[..i].iter().any(|s| matches!(s,Source::Agent{agent:a,..} if a==agent)))
+        {
+            return Err(io::Error::other("Duplicate or invalid project source"));
+        }
+    }
+    Ok(())
+}
+
+pub struct Settings(PathBuf, RefCell<Option<Option<Vec<u8>>>>);
 impl Settings {
     pub fn for_root(root: &Path) -> io::Result<Self> {
         let home = PathBuf::from(
@@ -76,7 +110,7 @@ impl Settings {
     fn new(dir: &Path, root: &Path) -> Self {
         let hash = digest(&SHA256, root.as_os_str().as_encoded_bytes());
         let name: String = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-        Self(dir.join(format!("{name}.json")))
+        Self(dir.join(format!("{name}.json")), RefCell::default())
     }
 
     fn check_dir(&self) -> io::Result<()> {
@@ -89,8 +123,8 @@ impl Settings {
         Ok(())
     }
 
-    pub fn load(&self) -> io::Result<Option<Vec<Source>>> {
-        let read = || -> io::Result<Vec<Source>> {
+    fn bytes(&self) -> io::Result<Option<Vec<u8>>> {
+        let read = || -> io::Result<Vec<u8>> {
             self.check_dir()?;
             let meta = fs::symlink_metadata(&self.0)?;
             if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
@@ -103,14 +137,7 @@ impl Settings {
             if bytes.len() as u64 > MAX_BYTES {
                 return Err(io::Error::other("Project settings too large"));
             }
-            let saved: Saved = serde_json::from_slice(&bytes)?;
-            if saved.version != 1
-                || saved.sources.len() > MAX_SOURCES + 3
-                || saved.sources.is_empty()
-            {
-                return Err(io::Error::other("Invalid saved project selection"));
-            }
-            Ok(saved.sources)
+            Ok(bytes)
         };
         match read() {
             Ok(sources) => Ok(Some(sources)),
@@ -119,12 +146,30 @@ impl Settings {
         }
     }
 
+    pub fn load(&self) -> io::Result<Option<Vec<Source>>> {
+        let bytes = self.bytes()?;
+        let result = if let Some(ref raw) = bytes {
+            let saved: Saved = serde_json::from_slice(raw)
+                .map_err(|_| io::Error::other("Invalid project settings. Original preserved"))?;
+            validate(saved.version, &saved.sources)?;
+            Some(saved.sources)
+        } else {
+            None
+        };
+        self.1.replace(Some(bytes));
+        Ok(result)
+    }
+
     pub fn save(&self, sources: &[Source]) -> io::Result<()> {
+        validate(2, sources)?;
         let dir = self.0.parent().unwrap();
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         self.check_dir()?;
+        let lock = fs::File::open(dir)?;
+        rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .map_err(|_| io::Error::other("Project settings busy. Retry"))?;
         let bytes = serde_json::to_vec(&Saved {
-            version: 1,
+            version: 2,
             sources: sources.to_vec(),
         })?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -133,7 +178,13 @@ impl Settings {
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         tmp.write_all(&bytes)?;
         tmp.as_file().sync_all()?;
+        if self.1.borrow().as_ref() != Some(&self.bytes()?) {
+            return Err(io::Error::other(
+                "Project settings changed. Original preserved",
+            ));
+        }
         tmp.persist(&self.0)?;
+        self.1.replace(Some(Some(bytes)));
         Ok(())
     }
 }
@@ -172,6 +223,38 @@ mod tests {
         fs::write(&a.0, b"broken").unwrap();
         assert!(a.load().is_err());
         assert_eq!(fs::read(&a.0).unwrap(), b"broken");
+    }
+
+    #[test]
+    fn migration_requires_save_and_cannot_overwrite_another_writer() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("settings");
+        let open = || Settings::new(&dir, temp.path());
+        let first = open();
+        DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let legacy = include_bytes!("../../tests/fixtures/project/v1.json");
+        fs::write(&first.0, legacy).unwrap();
+        fs::set_permissions(&first.0, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut sources = first.load().unwrap().unwrap();
+        let second = open();
+        second.load().unwrap();
+        assert_eq!(fs::read(&first.0).unwrap(), legacy);
+        sources.push(Source::Agent {
+            agent: Agent::Pi,
+            scope: Scope::Project,
+        });
+        first.save(&sources).unwrap();
+        assert!(second.save(&sources[..1]).is_err());
+        assert_eq!(open().load().unwrap().unwrap(), sources);
+        sources.push(Source::Agent {
+            agent: Agent::Pi,
+            scope: Scope::All,
+        });
+        assert!(first.save(&sources).is_err());
+        let newer = br#"{"version":3,"sources":["codex_tools"]}"#;
+        fs::write(&first.0, newer).unwrap();
+        assert!(first.load().is_err() && first.save(&sources[..1]).is_err());
+        assert_eq!(fs::read(&first.0).unwrap(), newer);
     }
 
     #[test]
