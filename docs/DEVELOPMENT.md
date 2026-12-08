@@ -38,6 +38,8 @@ python3 scripts/soak.py --seconds 60 --tui
 The [one-monitor decision](PLAN-ONE-MONITOR.md) and [design contract](DESIGN.md)
 describe Watch and Inspect. The [implementation record](PLAN-MONITOR-IMPLEMENTATION.md)
 covers the terminal, browser, chat panel, offline evidence and local verification.
+The [consolidation plan](PLAN-MONITOR-CONSOLIDATION.md) covers shared navigation,
+file followers, browser rendering and the evidence required to retire a reader.
 Use the [documentation migration plan](PLAN-ONE-MONITOR.md#one-path-through-the-docs)
 when preparing a new release.
 
