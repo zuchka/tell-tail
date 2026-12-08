@@ -2,9 +2,10 @@
 
 ## 0.7.0
 
-Run `tell-tail .` to watch coding agents and app logs together. Select
-a failed call and press Enter to inspect the result while collection
-continues. Esc goes back to the frozen minute. Space catches up.
+Tell-Tail is `tail -f` for agents. Run `tell-tail .` to watch your agents’
+tool calls alongside your app logs. Select a failed call and press Enter
+to inspect the result while collection continues. Esc goes back to the
+frozen minute. Space catches up.
 
 - **Coding agents.** Review Codex, Claude Code CLI and Pi live capture
   on macOS. Read saved Pi sessions or connect to an existing authenticated

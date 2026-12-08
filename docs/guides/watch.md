@@ -1,4 +1,4 @@
-# Watch your AI coding agent work
+# Watch AI tool calls { #watch-your-ai-coding-agent-work }
 
 Run `tell-tail .` in the directory you’re working in. If a saved project opens in Watch, press **s**. You can select agent activity alongside your logs or clear the file selection with **c** and choose agents alone.
 

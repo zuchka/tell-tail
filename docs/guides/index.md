@@ -3,7 +3,9 @@ title: Start here
 hide: [toc]
 ---
 
-# Watch your AI coding agent work. { #tell-tail }
+# You tail your logs. Now tail your agents. { #tell-tail }
+
+**`tail -f` for agents.** See AI tool calls, timing and failures alongside your app logs.
 
 <a id="install"></a>
 

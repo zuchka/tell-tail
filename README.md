@@ -1,9 +1,12 @@
 # Tell-Tail
 
-**Watch your AI coding agent work.**
+**You tail your logs.<br>Now tail your agents.**
 
-See tool calls, timing and failures alongside your app logs in one local
-monitor. Inspect a call while new events keep coming in.
+**`tail -f` for agents.**
+
+See AI tool calls, timing and failures alongside your app logs.
+Inspect a call while new events keep coming in. Tell-Tail runs locally
+in your terminal or browser.
 
 <a id="install-and-try-it"></a>
 
