@@ -83,12 +83,14 @@ function request(note) {
 function evidence(row) {
   const log = row.measure.Log;
   const notes = row.notes.slice(0, 3);
+  const ended = ['Complete', 'Stopped', 'Failed'].includes(row.status);
   const requests = log ? notes.map(request) : [];
   const http = requests.length > 0 && requests.every(Boolean);
   const heading = row.measure.Calls ? 'Tool results' : row.measure.Server ? 'Startup evidence'
     : !log ? 'No retained evidence' : log.all_timeouts ? (log.errors === '3' ? 'Three upstream timeouts' : plural(log.errors, 'upstream timeout'))
     : notes.length ? 'Recent errors' : log.errors !== '0' ? 'Error evidence unavailable'
-    : log.seconds ? 'No errors in covered intervals' : 'Waiting for a completed second';
+    : log.seconds ? 'No errors in covered intervals' : ended ? 'No retained error previews'
+    : row.status === 'Waiting' ? 'Waiting for the file' : 'Waiting for a completed second';
   text($('heading'), heading);
   $('columns').hidden = !http || shown.rows.length > 1;
   $('kind').hidden = !log || shown.rows.length > 1;
@@ -112,6 +114,10 @@ function evidence(row) {
   });
   const inside = row.notes.filter(n => n.mark !== null).length;
   const coverage = [];
+  if (log && (!log.seconds || ended)) {
+    const session = row.context.find(line => line.startsWith('Session · '));
+    if (session) coverage.push(session);
+  }
   if (log && BigInt(log.errors) > inside) coverage.push(`${inside} of ${integer(log.errors)} error previews retained in this window`);
   if (log && inside < row.notes.length) coverage.push('Includes receipts outside the completed intervals');
   if (row.partial) coverage.push('Partial coverage');
@@ -124,7 +130,7 @@ function readout(row, compact = false) {
   if (log) {
     const errors = log.errors !== '0';
     const value = log.rate === null ? '—' : integer(log.rate);
-    const status = errors ? plural(log.errors, 'error') : compact ? row.status : '0 errors';
+    const status = !compact && !log.seconds ? 'No coverage yet' : errors ? plural(log.errors, 'error') : compact ? row.status : '0 errors';
     const total = `${plural(log.records, 'record')} in ${log.seconds}s`;
     const summary = !log.seconds ? 'No completed seconds yet' : shown.rows.length > 1
       ? total : `${total} · Avg ${average(log.records, log.seconds)}/s`;
@@ -283,9 +289,12 @@ function paint() {
   $('freeze').disabled = !row;
   $('freeze').setAttribute('aria-pressed', String(frozen));
   text($('freeze'), frozen ? 'Go live' : 'Freeze');
-  text($('edge'), frozen ? 'End' : 'Now');
+  text($('edge'), frozen || ['Complete', 'Stopped', 'Failed'].includes(row?.status) ? 'End' : 'Now');
   text($('clock'), clock(shown.at_ms));
-  if (!row) return;
+  if (!row) {
+    $('diagnostics').hidden = true;
+    return;
+  }
   const [value, unit, finding, tone, description] = readout(row);
   const mixed = shown.rows.some(r => r.measure.Calls || r.measure.Server);
   text($('legend-unit'), mixed ? 'Input' : 'Records/s');
@@ -293,8 +302,9 @@ function paint() {
   $('recovery').hidden = $('other').hidden = !shown.rows.some(r => r.measure.Server);
   text($('name'), row.label);
   $('name').title = row.measure.Log ? row.context[0] || row.label : row.label;
-  text($('status'), row.measure.Calls ? 'Tool calls' : row.measure.Server ? 'Server startup'
-    : row.status === 'Following' ? 'Following file' : row.status);
+  const lifecycle = row.measure.Calls ? 'Tool calls' : row.measure.Server ? 'Server startup'
+    : row.status === 'Following' ? 'Following file' : row.status;
+  text($('status'), shown.demo ? 'Demo · ' + lifecycle : lifecycle);
   text($('record-rate'), value);
   text($('unit'), unit);
   text($('finding'), finding);

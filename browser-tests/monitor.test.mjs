@@ -200,3 +200,13 @@ test('reconnect rejects invalid data and hidden tabs resume without losing pinne
   await page.locator('#freeze').click();
   await wait(page, '#name', 'next.log');
 });
+
+test('a short clean pipe reports the session count without waiting forever for a first second', async t => {
+  const { page, server, url } = await setup(t);
+  server.child.stdin.end('INFO one\nINFO two\n');
+  await page.goto(url);
+  await wait(page, '#state', 'Complete');
+  await wait(page, '#coverage', 'Session · 2 records');
+  assert.doesNotMatch(await page.locator('#heading').textContent(), /Waiting/);
+  assert.equal(await page.locator('#edge').textContent(), 'End');
+});
