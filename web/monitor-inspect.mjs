@@ -74,3 +74,31 @@ export function renderFacts(target, note, row) {
   else toolFacts(list, e);
   target.append(list);
 }
+
+// A result belongs to its projected receipt interval, even if the source
+// clock or the time its host started the call differs. Each reader has its
+// own ID space. Only an exact scope within that reader links executions.
+export function nearbyEvents(frame, row, note, mark, { source, failures, range }) {
+  const rows = source === 'all' ? frame.rows : [row];
+  const scope = note?.investigation?.scope;
+  const events = [];
+  let partial = source === 'all' && frame.omitted > 0;
+  for (const reader of rows) {
+    const receipts = reader.notes.filter(n => n.mark !== null);
+    const expected = reader.marks.reduce((sum, m) => sum + BigInt(reader.measure.Log ? m.errors : m.records), 0n);
+    partial ||= reader.partial || expected > BigInt(receipts.length);
+    for (const item of reader.notes) {
+      if (item === note || (failures && !item.failed)) continue;
+      if (source === 'linked' && (!scope || item.investigation?.scope !== scope)) continue;
+      if (range === 'near') {
+        if (mark !== null) {
+          if (item.mark !== mark) continue;
+        } else if (note?.received_ms == null || item.received_ms === null
+          || Math.abs(note.received_ms - item.received_ms) > 5000) continue;
+      }
+      events.push({reader, item});
+    }
+  }
+  events.sort((a,b) => (b.item.received_ms ?? -Infinity) - (a.item.received_ms ?? -Infinity));
+  return {events:events.slice(0,20), total:events.length, partial};
+}
