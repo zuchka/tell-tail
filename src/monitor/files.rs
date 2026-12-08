@@ -61,6 +61,19 @@ impl Files {
     pub fn is_empty(&self) -> bool {
         self.peers.is_empty()
     }
+    fn ensure_available(&self, path: &Path, except: Option<&str>) -> io::Result<()> {
+        let mut peers = self
+            .peers
+            .iter()
+            .filter(|p| Some(p.key.as_str()) != except)
+            .filter_map(|p| p.args.path());
+        if self.primary.as_deref().is_some_and(|p| duplicate(path, p))
+            || peers.any(|p| duplicate(path, p))
+        {
+            return Err(io::Error::other("File already monitored"));
+        }
+        Ok(())
+    }
     pub fn add(&mut self, path: PathBuf) -> io::Result<String> {
         if self.peers.len() >= MAX_SOURCES {
             return Err(io::Error::other("Limit of 16 extra files"));
@@ -68,15 +81,7 @@ impl Files {
         if !valid_path(&path) {
             return Err(io::Error::other("Enter a local file path"));
         }
-        if self
-            .primary
-            .iter()
-            .map(PathBuf::as_path)
-            .chain(self.peers.iter().filter_map(|p| p.args.path()))
-            .any(|p| duplicate(&path, p))
-        {
-            return Err(io::Error::other("File already monitored"));
-        }
+        self.ensure_available(&path, None)?;
         let mut args = self.parser.clone();
         args.output = Output::Tui;
         args.file = Some(path.clone());
@@ -110,18 +115,21 @@ impl Files {
         let Some(i) = self.peers.iter().position(|p| p.key == key) else {
             return Err(io::Error::other("Select a session file first"));
         };
-        let peer = &mut self.peers[i];
         match action {
             'd' => {
                 self.peers.remove(i);
             }
-            'r' if valid_name(value) => peer.name = value.trim().escape_debug().to_string(),
-            'p' => {
-                if peer.worker.take().is_none() {
-                    peer.args.from = Some(From::End);
-                    peer.worker = Some(start(&peer.args)?);
-                }
+            'r' if valid_name(value) => {
+                self.peers[i].name = value.trim().escape_debug().to_string()
             }
+            'p' if self.peers[i].worker.is_none() => {
+                let mut args = self.peers[i].args.clone();
+                let path = args.path().expect("a session file always has a path");
+                self.ensure_available(path, Some(key))?;
+                args.from = Some(From::End);
+                self.peers[i].worker = Some(start(&args)?);
+            }
+            'p' => self.peers[i].worker = None,
             _ => return Err(io::Error::other("Enter a name of 1–120 bytes")),
         }
         Ok(())
@@ -152,6 +160,44 @@ mod tests {
             assert!(Instant::now() < deadline, "{f:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn resuming_a_replaced_path_cannot_duplicate_the_launch_file_or_a_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = dir.path().join("main.log");
+        let other = dir.path().join("other.log");
+        let path = dir.path().join("worker.log");
+        fs::write(&primary, "").unwrap();
+        fs::write(&other, "").unwrap();
+        let args = Args::parse_from(["tell-tail", primary.to_str().unwrap(), "--from=start"]);
+        let mut files = Files::new(Some(&args));
+        let key = files.add(path.clone()).unwrap();
+        files.add(other.clone()).unwrap();
+        files.edit(&key, 'p', "").unwrap();
+
+        fs::hard_link(&primary, &path).unwrap();
+        assert!(files.edit(&key, 'p', "").is_err());
+        assert!(files.peers[0].worker.is_none());
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(files.edit(&key, 'p', "").is_err());
+        assert!(files.peers[0].worker.is_none());
+
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "ERROR skipped\n").unwrap();
+        files.edit(&key, 'p', "").unwrap();
+        use std::io::Write;
+        writeln!(
+            fs::OpenOptions::new().append(true).open(&path).unwrap(),
+            "ERROR fresh"
+        )
+        .unwrap();
+        assert!(
+            wait(&files, &[1, 0]).rows[0].notes[0]
+                .title
+                .contains("fresh")
+        );
     }
 
     #[test]
