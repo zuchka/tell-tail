@@ -37,7 +37,7 @@ Widen the terminal to 80 × 24. Each bar still represents two seconds. The table
 
 For the browser, run `tell-tail app.log --open`. To follow the built-in demo instead, run `tell-tail --demo --output web --open`.
 
-![One file across the whole browser with the 60-second strip above three recent errors](screens/watch-1.png "Select an error to read it. Use Log diagnostics for parsing and exact totals.")
+![One file across the whole browser with the 60-second strip above three recent errors](screens/watch-1.png "Select an error, then expand Measurements and parsing to check the counts at that moment.")
 
 On a narrow panel, the same file fills the width. Open the image for a closer look.
 
@@ -45,7 +45,7 @@ On a narrow panel, the same file fills the width. Open the image for a closer lo
 
 ## Add several files
 
-Use **a** in live terminal Watch or **Manage sources** in the browser. Additional files in this run are forgotten at exit.
+Use **a** in live terminal Watch or **Sources** in the browser. Additional files in this run are forgotten at exit.
 
 [Add a worker →](sources.md) [Read the numbers →](metrics.md)
 { .next }

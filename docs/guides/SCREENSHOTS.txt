@@ -15,7 +15,9 @@ The browser examples use the embedded monitor and diagnostics. From the root:
 
 Review at full size before replacing images. The harness's sources.png is
 the diagnostics screen, saved here as collection.png. Keep sources.png for
-the small terminal. CAPTURE=watch regenerates the six monitor views alone.
+the small terminal. CAPTURE=watch regenerates the six monitor views and
+file-controls.png. The latter uses two synthetic paths under /project
+and the file rows from the shared minute. No local project is read.
 Only copy images used in a guide. The exact clock and demo rates may vary.
 
 Task links refer to filenames in the staged MkDocs site. The Ding builder

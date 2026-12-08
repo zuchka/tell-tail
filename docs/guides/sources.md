@@ -10,9 +10,11 @@ From live Watch in a terminal, press **a**, enter the worker’s path and press 
 tell-tail app.log --add-source worker.log
 ```
 
-In a browser run `tell-tail app.log --open`. Choose **Manage sources → Add log file**. Name it `worker.log`, enter the absolute local path and save. By default it follows new entries. Wait for the next complete worker line and check that its count changes.
+In a browser run `tell-tail app.log --open`. Choose **Sources → Add log file**, paste the absolute path to `worker.log` and press Enter. The filename becomes the label. Give it a different name if two files share one. By default Tell-Tail waits for new entries.
 
-Use ↑/↓ to change focus while the list stays live. Press Enter to inspect the selected source. A standalone run remembers additions until you quit with **q** or stop the browser process with Ctrl+C. A managed collector can save [file settings](log-sources.md#saved-settings-and-limits).
+![Sources lists the original API log and the worker added by path](screens/file-controls.png "In this example the launch command owns api.log. Pause source stops reading worker.log in every tab. Freeze holds only your display.")
+
+Close **Sources** and wait for the next complete worker line. Check that its count changes. Use ↑/↓ to change focus while the list stays live. Press Enter to inspect the selected source. A standalone run remembers additions until you quit with **q** or stop Tell-Tail with Ctrl+C. A managed collector can save [file settings](log-sources.md#saved-settings-and-limits).
 
 ## Read a quiet row
 

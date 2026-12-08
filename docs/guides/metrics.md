@@ -8,7 +8,7 @@ tell-tail --demo --window 5 --output web --open
 
 ## Read the charts
 
-Open **Log diagnostics**. In **Rolling window**, check entries and MiB per second. The warning and error percentages cover the last five seconds in this example. **Session totals** include everything since you started the monitor.
+Choose **Inspect → Measurements and parsing** to freeze the counts. **Live charts and exact totals** opens a second tab that follows the file. In **Rolling window**, check entries and MiB per second. The warning and error percentages cover the last five seconds in this example. **Session totals** include everything since you started the monitor.
 
 ![Throughput remains near 80 lines per second while warning and error lines climb](screens/charts.png "Throughput stayed fairly steady. The red error line climbed, so the mix of messages changed.")
 
@@ -16,11 +16,11 @@ Open **View exact chart values** or **View exact severity values** for per-secon
 
 ## Find an example
 
-In Watch, select a preview or an error mark. In a terminal press Enter. The synthetic example below shows a checkout request that took three seconds. Check the source and request ID before connecting errors across files.
+Return to the monitor tab. Choose **Back**, then **Go live**. Select a preview or an error mark. In a terminal press Enter. The synthetic example below shows a checkout request that took three seconds. Check the source and request ID before connecting errors across files.
 
-![Browser Inspect showing the retained timeout and its selected interval](screens/inspect-1.png "Request req-614 returned HTTP 504. This is one log record. It cannot tell you how many requests succeeded.")
+![Browser Inspect with the timeout, selected interval and frozen parsing counts](screens/inspect-1.png "Request req-614 returned HTTP 504. The selected minute had three errors and 100% severity recognition. These counts stay fixed while new lines arrive.")
 
-**Back** returns to the frozen minute. **Go live** shows what arrived since. For a longer list, open **Log diagnostics**.
+Collapse **Measurements and parsing** to keep reading the same error. **Back** returns to the frozen minute. **Go live** shows what arrived since. For a longer list, use the live charts tab.
 
 1. Choose **Freeze display** while errors are coming in. Collection continues.
 2. Scroll to **Recent errors**. Read the newest preview or choose **Fatal only**.

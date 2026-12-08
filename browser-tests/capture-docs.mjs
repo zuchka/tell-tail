@@ -56,9 +56,9 @@ async function watch() {
   for (const size of [1, 4]) {
     const server = size === 1 ? await monitor() : await monitorDesktop(['--demo']);
     await capture(server, null, async (p, shot, url) => {
-      let seq = 0;
+      let seq = 0, rows = frame.rows.slice(0, size);
       await p.route('**/api/monitor/browser', r => r.fulfill({
-        json: { ...frame, rows: frame.rows.slice(0, size), sequence: String(++seq) },
+        json: { ...frame, rows, sequence: String(++seq) },
       }));
       await p.goto(url);
       await p.locator('#name').getByText('api.log').waitFor();
@@ -73,11 +73,28 @@ async function watch() {
       await monitorShot('watch');
       await p.locator('#inspect').click();
       await p.locator('#preview').waitFor();
+      if (size === 1) await p.getByText('Measurements and parsing', {exact:true}).click();
       await monitorShot('inspect');
       await p.locator('#back').click();
       await p.setViewportSize({ width: 360, height: 1100 });
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await monitorShot('narrow');
+      if (size === 1) {
+        // Match standalone reader keys without publishing a developer's paths.
+        rows = frame.rows.slice(0, 2).map((row, i) => ({
+          ...row, key: i ? 'managed:1' : 'primary', context: ['/project/' + row.label, ...row.context.slice(1)],
+        }));
+        await p.route('**/api/log-sources', r => r.fulfill({json:{
+          persistent:false, limit:16, sources:[{id:1, enabled:true, state:'following',
+            config:{name:rows[1].label, path:rows[1].context[0]}}],
+        }}));
+        await p.setViewportSize({width:960,height:800});
+        await p.locator('#freeze').click();
+        await p.locator('#rail').getByText('worker.log').waitFor();
+        await p.getByRole('button', {name:'Sources',exact:true}).click();
+        await p.getByRole('button', {name:'Pause source'}).waitFor();
+        await shot('file-controls', '.log-source-dialog');
+      }
     });
   }
 }
