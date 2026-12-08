@@ -1,6 +1,6 @@
 # One monitor with fewer implementations
 
-Phases 13–16 implemented locally · Phase 17 proposed · December 8, 2026
+Phases 13–16 implemented locally · First Phase 17 removal complete · December 8, 2026
 
 This work follows [Find activity and the results rail](PLAN-ACTIVITY-SEARCH.md).
 The [design contract](DESIGN.md) still applies. Start with one file or stdin in
@@ -12,9 +12,9 @@ selects an older error, adds a worker, inspects it during a burst, returns to
 live and removes the worker. It checks the original record number and final
 input count with both a file and stdin.
 
-**First deletion candidate** — The separate agent instructions on a file-only
-server. Keep every evidence reader available until the corresponding tasks
-below work from a cold bookmark as well as from Watch.
+**First removal** — The standalone agent instructions now share their content
+with Sources. Keep every evidence reader available until the corresponding
+tasks below work from a cold bookmark as well as from Watch.
 
 ## Phase 13 · Prove and share terminal navigation
 
@@ -261,6 +261,42 @@ snapshots and incident formats stable. Removing a page must leave parsers,
 intake stores and API routes intact.
 
 ## Phase 17 · Remove one obsolete page at a time
+
+### File and pipe instructions
+
+The [standalone route](../src/web/assets.rs) now uses the [monitor's Sources
+disclosure](../web/monitor.html) at `/activity`. A pasted bookmark shows the
+commands immediately, even without JavaScript. It loads the shared appearance
+controls and makes no API requests. **Monitor** and **Log diagnostics** open
+the original input on the same server. Inside Watch or Inspect the disclosure
+stays in Sources, where Esc keeps the current receipt and keyboard focus.
+
+The [bookmark checks](../browser-tests/reader-paths.test.mjs) ran against the
+old page before the route changed. They cover reload, Back, Forward, a second
+tab, a query and fragment, and continuing intake. The [installed package
+checks](../scripts/check_package.py) distinguish the passive instructions from
+the MCP timeline at the same path. The [collector routes](../src/web/mcp.rs)
+still resolve AI and MCP evidence independently.
+
+Removed `web/activity-start.html` and twelve private style rules. No private
+script or API needed removal. In Chromium at 320 px the bookmark went from
+six local requests and 21,646 decoded bytes to five and 18,228. With scripts
+disabled it went from 20,243 to 16,825 bytes. Both runs kept log bodies out
+of the page. All nine Watch captures matched the checked-in images.
+
+**Live file check** — Three alternating runs per debug build used the same
+two-tab workload as Phase 16. The median first error appeared in 286 ms before
+and 293 ms after. The end of the burst appeared in 791 and 797 ms. Resident
+memory after eviction was 13,328 and 13,456 KiB. Shutdown took 263 and 257 ms.
+Both builds held one file handle. A separate 30-second side-by-side idle check
+measured 74 reads per tab on each build and collector CPU of 1.53% and 1.43%.
+These short local samples do not establish a performance change.
+
+### Remaining readers
+
+The instructions contained no evidence. All [remaining reader dependencies](#why-the-other-readers-stay)
+still apply. The six-developer study has yet to run. Use these steps for each
+candidate before retiring another implementation.
 
 1. **Prove the bookmark.** Test a pasted URL, reload, browser Back and Forward,
    an in-app return and a new tab. Check source, dataset, filters, time basis,
