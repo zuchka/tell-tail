@@ -140,6 +140,40 @@ fn last_collector_file_expands_and_older_selection_cannot_silently_change() {
 }
 
 #[test]
+fn a_temporary_peer_preserves_the_expanded_cursor_without_retargeting_list_inspect() {
+    let mut f = four();
+    let other = f.rows.split_off(1);
+    let mut v = Viewer {
+        read_only: true,
+        ..Default::default()
+    };
+    render(&mut v, &f);
+    v.key(KeyCode::Down, &f);
+    assert!(render(&mut v, &f)[10].starts_with("› 10:42:40"));
+
+    f.rows.extend(other);
+    assert!(render(&mut v, &f)[2].starts_with("› api.log"));
+    v.key(KeyCode::Enter, &f);
+    assert!(render(&mut v, &f).join("").contains("req-614"));
+    f.rows.truncate(1);
+    v.key(KeyCode::Esc, &f);
+    assert!(render(&mut v, &f)[2].starts_with("› api.log"));
+    v.key(KeyCode::Char(' '), &f);
+    assert!(sized(&mut v, &f, 80, 24)[18].starts_with("› 10:42:40"));
+
+    // The next reader can issue the same numeric record IDs.
+    f.rows.push(four().rows.remove(1));
+    render(&mut v, &f);
+    f.rows[0].revision = "restarted".into();
+    f.rows.truncate(1);
+    assert!(render(&mut v, &f)[8].contains("expired"));
+    v.key(KeyCode::Enter, &f);
+    assert!(v.pin.is_none());
+    v.key(KeyCode::Home, &f);
+    assert!(render(&mut v, &f)[9].starts_with("› 10:42:42"));
+}
+
+#[test]
 fn focus_spans_both_rows_and_the_evidence_dock_stays_anchored() {
     let f = four();
     let mut v = Viewer::default();

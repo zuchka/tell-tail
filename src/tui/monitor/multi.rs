@@ -56,11 +56,7 @@ impl Viewer {
     fn select(&mut self, index: usize, live: &Frame) {
         let rows = &self.displayed(live).rows;
         let index = index.min(rows.len().saturating_sub(1));
-        if rows.len() != 1 {
-            self.chosen = None;
-        }
-        let focus = self.displayed(live).rows.get(index).map(|r| r.key.clone());
-        self.set_focus(focus);
+        self.set_focus(rows.get(index).map(|r| r.key.clone()));
         self.index = index;
         self.start = self
             .start
@@ -94,10 +90,13 @@ impl Viewer {
 
     pub fn key(&mut self, key: KeyCode, live: &Frame) {
         let selected = if key == KeyCode::Enter {
-            self.displayed(live)
-                .rows
-                .get(self.index)
-                .and_then(|row| self.chosen_index(row))
+            // A list focuses the source and shows its newest evidence. Keep
+            // an older choice for when this source fills the pane again.
+            match self.displayed(live).rows.as_slice() {
+                [] => None,
+                [row] => self.chosen_index(row),
+                _ => Some(0),
+            }
         } else {
             None
         };
