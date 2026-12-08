@@ -15,6 +15,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+mod chart;
 mod inspect;
 pub(in crate::tui) mod multi;
 #[cfg(test)]
@@ -271,9 +272,7 @@ fn glyph(mark: Mark, scale: f64) -> Span<'static> {
 }
 
 fn strip(v: &LogView<'_>) -> Line<'static> {
-    let peak = v.strip.iter().filter_map(|m| m.rate()).fold(1.0, f64::max);
-    let step = 10f64.powf(peak.log10().floor());
-    let scale = (peak / step).ceil() * step;
+    let scale = chart::scale(&v.strip);
     let mut line = Line::from("  ");
     line.spans.extend(v.strip.iter().map(|&m| glyph(m, scale)));
     line.push_span(dim("    2s / mark"));

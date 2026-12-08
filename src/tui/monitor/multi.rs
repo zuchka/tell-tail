@@ -572,9 +572,7 @@ fn readout(row: &Row) -> (String, String, String, Color) {
 }
 
 fn strip(row: &Row) -> Line<'static> {
-    let peak = row.marks.iter().filter_map(|m| m.rate()).fold(1., f64::max);
-    let step = 10f64.powf(peak.log10().floor());
-    let scale = (peak / step).ceil() * step;
+    let scale = super::chart::scale(&row.marks);
     let mut line = Line::from("  ");
     for (m, cue) in row.marks.iter().zip(row.cues) {
         line.push_span(match (m.errors, cue) {
