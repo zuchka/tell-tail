@@ -330,7 +330,6 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     let saved = settings.load()?;
     let (sources, save) = if !choose
         && let Some(sources) = &saved
-        && (!sources.contains(&Source::CodexTools) || desktop::port().is_some())
         && files(&root, sources).is_ok()
     {
         (sources.clone(), false)
@@ -344,8 +343,9 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     };
     let paths = files(&root, &sources)?;
     let session = Session::project(&paths)?;
-    if sources.contains(&Source::CodexTools) {
-        return desktop::managed(&sources, |read| {
+    let tools = sources.contains(&Source::CodexTools);
+    if tools && let Some(receiver) = desktop::receiver() {
+        return desktop::managed(receiver, &sources, |read| {
             if save {
                 settings.save(&sources)?;
             }
@@ -356,8 +356,14 @@ pub fn project(root: &Path, choose: bool) -> io::Result<i32> {
     if save {
         settings.save(&sources)?;
     }
-    super::watch_sources(&signals, session, || match &mut desktop {
-        Some(desktop) => desktop.frame(),
-        None => Ok(Frame::new("project".into(), crate::mcp::time::now_ms())),
+    super::watch_sources(&signals, session, || {
+        let mut f = match &mut desktop {
+            Some(desktop) => desktop.frame()?,
+            None => Frame::new("project".into(), crate::mcp::time::now_ms()),
+        };
+        if tools {
+            f.push(desktop::offline(f.at_ms));
+        }
+        Ok(f)
     })
 }

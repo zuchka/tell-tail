@@ -124,6 +124,11 @@ def managed(home):
             append(log, "ERROR still-following")
             t.expect("still-following")
             t.quit()
+        with Pane(home, "project") as t:
+            t.expect("LIVE", "local.log", "Codex", "Offline")
+            append(log, "ERROR restarted-offline")
+            t.expect("restarted-offline")
+            t.quit()
 
 
 if __name__ == "__main__":

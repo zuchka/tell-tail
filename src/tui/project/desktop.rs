@@ -125,22 +125,34 @@ impl Desktop {
     }
 }
 
+pub(super) fn receiver() -> Option<(u16, bool)> {
+    #[cfg(feature = "web")]
+    {
+        let port = port()?;
+        let health = crate::tool_trace::service::snapshot(port)?;
+        Some((port, health["status"] == "waiting_for_exporter"))
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        None
+    }
+}
+
+pub(super) fn offline(at: i64) -> Row {
+    let mut row = Row::empty("tools:codex".into(), "Codex".into(), "Offline", at);
+    row.context = vec![
+        "Check tell-tail tracing status".into(),
+        "Run tell-tail . again after reconnecting".into(),
+    ];
+    row
+}
+
 pub(super) fn managed(
+    (port, setup): (u16, bool),
     sources: &[Source],
     watch: impl FnOnce(&dyn Fn() -> io::Result<Frame>) -> io::Result<i32>,
 ) -> io::Result<i32> {
     use crate::monitor::scope::AgentScope;
-    let port = port().ok_or_else(|| io::Error::other(
-        "Codex tools unavailable. Run tell-tail tracing status or tell-tail . --choose to change sources."))?;
-    #[cfg(feature = "web")]
-    let setup = crate::tool_trace::service::snapshot(port).ok_or_else(|| {
-        io::Error::other(
-            "Codex receiver offline. Check tell-tail tracing status or run tell-tail . --choose.",
-        )
-    })?["status"]
-        == "waiting_for_exporter";
-    #[cfg(not(feature = "web"))]
-    let setup = false;
     let scope = AgentScope {
         codex_mcp: sources.contains(&Source::Desktop(Host::CodexDesktop)),
         claude_mcp: sources.contains(&Source::Desktop(Host::ClaudeDesktop)),
