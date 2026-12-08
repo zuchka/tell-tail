@@ -199,7 +199,11 @@ fn reliability_pages_resolve_exact_mcp_members_through_arrival_and_expiry() {
     };
     fs::write(
         &path,
-        line("docs", "failed") + &line("docs", "ready").repeat(115),
+        // Tied timestamps cannot establish recovery. Only the final
+        // Ready has a strictly later source time.
+        line("docs", "failed")
+            + &line("docs", "ready").repeat(114)
+            + &line("docs", "ready").replace(":10Z", ":11Z"),
     )
     .unwrap();
     let m = Monitor::start(dir.path());
@@ -236,7 +240,9 @@ fn reliability_pages_resolve_exact_mcp_members_through_arrival_and_expiry() {
     let all: BTreeSet<_> = ready.union(&failed).cloned().collect();
     let empty = BTreeSet::new();
     let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
-    writer.write_all(line("docs", "failed").as_bytes()).unwrap();
+    writer
+        .write_all(line("docs", "failed").replace(":10Z", ":12Z").as_bytes())
+        .unwrap();
     m.until(117);
     assert_eq!(m.json(summary["href"].as_str().unwrap()), summary);
     let mut cursor_test = None;
@@ -263,6 +269,7 @@ fn reliability_pages_resolve_exact_mcp_members_through_arrival_and_expiry() {
                     assert_eq!(failures["rows"][0]["id"], r["id"]);
                     let witness = m.json(r["witness"]["href"].as_str().unwrap());
                     assert_eq!(witness["kind"], "mcp_ready");
+                    assert_eq!(witness["id"], "116");
                     assert_eq!(witness["id"], r["witness"]["id"]);
                 } else {
                     let detail = m.json(r["href"].as_str().unwrap());
