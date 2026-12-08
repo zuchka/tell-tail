@@ -34,3 +34,25 @@ body[data-collector=logs] .shell,body[data-collector=desktop]>.shell,body[data-c
   .archive-rail { max-height: 32dvh }
   .archive-focus { padding: 12px }
 }
+
+/* A pasted file-server bookmark needs only the shared Sources disclosure. */
+[data-guide] { margin: 0; background: var(--tt-bg); color: var(--tt-text); font: 14px/1.45 system-ui, sans-serif; --subtle: light-dark(#eeeee7,#29312b) }
+[data-guide] .top { padding: 12px 16px; border-bottom: 1px solid var(--tt-border) }
+[data-guide] .brand { display: flex; align-items: center; gap: 9px; font: bold 17px monospace }
+[data-guide] .brand img { box-sizing: border-box; background: #121713; padding: 4px; border-radius: 6px }
+[data-guide] #theme { background: transparent; color: var(--tt-muted); border: 0; padding: 16px; cursor: pointer }
+#standalone-sources h1 { margin: 0; font-size: 16px }
+:where(#standalone-sources) p { margin: 0 }
+#standalone-sources a { color: var(--tt-accent) }
+#standalone-sources { max-width: 640px; margin: 32px auto; padding: 20px; background: var(--tt-surface); border-block: 1px solid var(--tt-border) }
+[data-guide] > :is(main:not(#standalone-sources), footer),
+[data-guide] .top > :not(.brand),
+[data-guide] nav > button:not(#theme) { display: none }
+[data-guide] > nav { position: absolute; top: 4px; right: 0; border: 0 }
+#standalone-sources nav { display: flex; gap: 12px; border-top: 1px solid var(--tt-border); margin-top: 18px; padding: 16px 0 0; justify-content: space-between }
+#standalone-sources summary { cursor: pointer }
+.agent-guide { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere }
+.agent-guide summary { color: var(--tt-accent); padding-block: 10px; font-weight: 550 }
+.agent-guide p { color: var(--tt-muted); max-width: 65ch }
+.agent-guide p + p { margin-top: 12px }
+.agent-guide code { display: block; padding: 9px 12px; margin-block: 8px; background: var(--subtle); border-radius: 6px; user-select: all }

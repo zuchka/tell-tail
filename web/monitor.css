@@ -232,19 +232,7 @@ nav { flex-wrap: wrap }
   #manage-monitor { margin: 0 }
 }
 #record-link { display: block; width: fit-content; padding: 6px 0 }
-#standalone-sources { max-width: 640px; margin: 32px auto; padding: 20px; border-block: 1px solid var(--tt-border) }
-body:not([data-guide]) #standalone-sources,
-[data-guide] > :is(main:not(#standalone-sources), footer),
-[data-guide] .top > :not(.brand),
-[data-guide] nav > button:not(#theme) { display: none }
-[data-guide] > nav { position: absolute; top: 4px; right: 0; border: 0 }
-#standalone-sources nav { margin-top: 18px; padding: 16px 0 0; justify-content: space-between }
-#standalone-sources summary { cursor: pointer }
-.agent-guide { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere }
-.agent-guide summary { color: var(--tt-accent); padding-block: 10px; font-weight: 550 }
-.agent-guide p { color: var(--tt-muted); max-width: 65ch }
-.agent-guide p + p { margin-top: 12px }
-.agent-guide code { display: block; padding: 9px 12px; margin-block: 8px; background: var(--subtle); border-radius: 6px; user-select: all }
+#standalone-sources { display: none }
 .readers .log-source-info { font-size: 13px; color: var(--tt-muted); overflow-wrap: anywhere }
 .readers strong { color: var(--tt-text); font-size: 14px }
 .readers .log-source-info p:not(:empty) { margin-top: 6px; white-space: pre-line }

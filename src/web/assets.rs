@@ -6,16 +6,15 @@ const MONITOR: &str = include_str!("../../web/monitor.html");
 pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     // The old instructions bookmark is a passive view of Sources. No monitor
     // module means no requests for local logs until the user follows a link.
-    let instructions = MONITOR
-        .replace(
-            "Tell-Tail · Live monitor",
-            "Tell-Tail · How to add agent activity",
-        )
-        .replace(r#"<script type="module" src="/monitor.mjs"></script>"#, "")
-        .replace(
-            r#"data-collector="standalone""#,
-            r#"data-collector="standalone" data-guide"#,
-        );
+    let (shared, live) = MONITOR
+        .split_once("<!-- Watch assets -->")
+        .expect("monitor asset boundary");
+    let (_, body) = live
+        .split_once(r#"<body data-collector="standalone">"#)
+        .expect("standalone monitor body");
+    let instructions = format!(
+        "{shared}<title>Tell-Tail · How to add agent activity</title></head><body data-guide>{body}"
+    );
     files()
         .route("/monitor", get(|| async { Html(MONITOR) }))
         .route("/activity", get(move || async move { Html(instructions) }))
