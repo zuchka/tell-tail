@@ -120,7 +120,7 @@ Use the first ten seconds of that story on the homepage, in the README, in termi
 
 The preview bundle has 16 task guides and 33 synthetic captures. Its first walkthrough follows one log from 48 × 14 through the wider terminal and browser. It adds a worker before agents and MCP. The mixed examples include a 360 px panel. The release keeps its own compatible commands and images.
 
-The website checkout uses `909dc20` for preview and `5a98b71` for 0.6.0. Both built locally. The preview install ran against a local Git mirror in a separate directory. A real file passed Watch, Inspect, Back and resume in a 48 × 14 terminal. Checks covered both copied commands, keyboard navigation, narrow screens, old bookmarks, search, full-size images and replay download. All 120 page, theme and viewport combinations passed in the full website check.
+The Phase 7 preview guide bundle is in `1ae2027`. The 0.6.0 guides use `5a98b71`. Both built locally. The preview install ran against a local Git mirror in a separate directory. A real file passed Watch, Inspect, Back and resume in a 48 × 14 terminal. Checks covered both copied commands, keyboard navigation, narrow screens, old bookmarks, search, full-size images and replay download. All 120 page, theme and viewport combinations passed in the full website check.
 
 Publication is separate. Make the preview commit available upstream before the website build fetches it. Follow the [release procedure](RELEASING.md#hosted-documentation) and keep the released binary and its documentation together. The [six-developer study](#layout-test) remains open.
 
