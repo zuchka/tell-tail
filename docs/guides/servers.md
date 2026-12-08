@@ -54,3 +54,7 @@ Silence proves nothing about recovery. If Tell-Tail can’t match the run or ord
 The development picker uses one Codex exporter for CLI and Desktop when
 they share a home. Passive server diagnostics are independent of tool
 results. A matching tool name alone cannot identify the originating chat.
+
+Claude Code tool results arrive through authenticated telemetry. **Claude
+Desktop MCP** reads existing server diagnostics independently. A successful
+server startup cannot verify that a tool executed successfully.

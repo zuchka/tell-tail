@@ -262,7 +262,7 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
     if h.contains_key(header::TRANSFER_ENCODING)
         || h.contains_key(header::CONTENT_ENCODING)
         || h[header::CONTENT_TYPE]
-            != if grant.is_some() {
+            != if grant.is_some() && req.uri().path() != "/v1/agents/claude_code/logs" {
                 "application/json"
             } else {
                 "application/x-protobuf"
@@ -285,7 +285,10 @@ fn request_status(req: &Request, app: &App, grant: Option<&Grant>) -> Option<Sta
 async fn intake(State(app): State<App>, req: Request) -> Response {
     let result = async {
         let grant = if let Some(name) = req.uri().path().strip_prefix("/v1/agents/") {
-            let name = name.strip_suffix("/check").unwrap_or(name);
+            let name = name
+                .strip_suffix("/check")
+                .or_else(|| name.strip_suffix("/logs"))
+                .unwrap_or(name);
             let Some(agent) = Agent::ALL
                 .into_iter()
                 .find(|a| *a != Agent::Codex && a.client() == name)
@@ -323,13 +326,16 @@ async fn intake(State(app): State<App>, req: Request) -> Response {
                 StatusCode::BAD_REQUEST
             };
         }
+        let claude = req.uri().path() == "/v1/agents/claude_code/logs";
         let spans = req.uri().path() == "/v1/traces";
         let body =
             match tokio::time::timeout(TIMEOUT, to_bytes(req.into_body(), otlp::MAX_BODY)).await {
                 Ok(Ok(b)) => b,
                 _ => return StatusCode::BAD_REQUEST,
             };
-        let decoded = if let Some(grant) = &grant {
+        let decoded = if claude {
+            otlp::claude::decode(&body, &app.epoch)
+        } else if let Some(grant) = &grant {
             bridge::decode(&body, grant, &app.epoch)
         } else if spans {
             otlp::decode_links(&body)
@@ -389,6 +395,7 @@ async fn serve(listener: TcpListener, app: App, stop: Arc<AtomicUsize>) -> io::R
     let mut router = Router::new()
         .route("/v1/logs", post(intake))
         .route("/v1/check", post(intake))
+        .route("/v1/agents/claude_code/logs", post(intake))
         .route("/v1/agents/{agent}/check", post(intake))
         .route("/v1/agents/{agent}", post(intake));
     if app.inspect {

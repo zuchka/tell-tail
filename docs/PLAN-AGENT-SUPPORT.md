@@ -284,7 +284,7 @@ restart clears, and what a managed policy prevents.
   existing exporters. Verify a real interactive session when available.
   Avoid two copies of a call when the clients share a configuration. Preserve
   the existing all-chats label unless stronger evidence is available.
-- [ ] **4.2 — Decode Claude Code results.** Add sanitized log fixtures and
+- [x] **4.2 — Decode Claude Code results.** Add sanitized log fixtures and
   an adapter alongside [Codex OTLP parsing](../src/tool_trace/otlp.rs).
   Confirm the binary OTLP representation before enabling it. The JSON probe
   used `claude_code.tool_result` in the body and `tool_result` as the event

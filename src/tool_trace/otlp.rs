@@ -1,5 +1,6 @@
 //! Restricted OTLP logs/protobuf adapter for the verified Codex tool_result shape.
 //! Payload fields and resource attributes are skipped without allocating them.
+pub mod claude;
 #[cfg(any(feature = "web", test))]
 mod spans;
 use super::model::{Observation, Phase, SCHEMA_VERSION};
@@ -381,6 +382,33 @@ mod tests {
             b.extend(attr(k, v));
         }
         b
+    }
+    #[test]
+    fn claude_results_require_a_trusted_resource_and_separate_denials() {
+        let input = include_bytes!("../../tests/fixtures/tool-trace/claude-results.pb");
+        let batch = claude::decode(input, "test").unwrap();
+        assert_eq!(batch.observations.len(), 3);
+        let mut store = crate::tool_trace::store::Store::default();
+        for o in batch.observations {
+            assert_eq!(o.origin.agent, crate::tool_trace::agent::Agent::ClaudeCode);
+            assert!(store.accept(o.clone(), 111, false).unwrap().is_some());
+            assert!(store.accept(o, 112, false).unwrap().is_none());
+        }
+        let calls = store.updates_after(0);
+        assert_eq!(calls[0].execution_success, Some(true));
+        assert_eq!(calls[1].execution_success, Some(false));
+        assert!(calls[..2].iter().all(|c| c.duration_ms.is_some()));
+        assert_eq!(calls[2].status, crate::tool_trace::model::Status::Denied);
+        assert!(calls[2].duration_ms.is_none() && calls[2].execution_success.is_none());
+        assert!(!serde_json::to_string(&calls).unwrap().contains("PRIVATE"));
+        assert!(decode(input, "test").unwrap().observations.is_empty());
+        assert!(
+            claude::decode(
+                include_bytes!("../../tests/fixtures/tool-trace/codex-result.pb"),
+                "test"
+            )
+            .is_err()
+        );
     }
     #[test]
     fn spans_project_only_native_owners_and_nested_dispatches() {

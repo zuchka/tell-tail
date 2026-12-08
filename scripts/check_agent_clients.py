@@ -1,4 +1,5 @@
 """Opt-in offline client probes. No inherited keys, prompts or user settings."""
+
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,9 +18,14 @@ COMMAND = "printf PRIVATE_PROBE"
 
 
 def env(root):
-    return {"HOME": str(root), "PATH": os.environ["PATH"], "TERM": "xterm-256color",
-            "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"),
-            "TELL_TAIL_HISTORY_DIR": str(root / "history")}
+    return {
+        "HOME": str(root),
+        "PATH": os.environ["PATH"],
+        "TERM": "xterm-256color",
+        "XDG_CONFIG_HOME": str(root / "config"),
+        "XDG_DATA_HOME": str(root / "data"),
+        "TELL_TAIL_HISTORY_DIR": str(root / "history"),
+    }
 
 
 class Model(BaseHTTPRequestHandler):
@@ -28,7 +34,11 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        if self.path.split("?")[0] not in ("/v1/responses", "/v1/messages", "/v1/chat/completions"):
+        if self.path.split("?")[0] not in (
+            "/v1/responses",
+            "/v1/messages",
+            "/v1/chat/completions",
+        ):
             self.send_response(204)
             self.end_headers()
             return
@@ -60,14 +70,29 @@ def model(events):
 
 
 def responses(n):
-    item = (dict(type="function_call", name="exec_command", call_id="call_probe", id="fc_probe",
-                 arguments=json.dumps({"cmd": COMMAND})) if n == 1 else
-            dict(type="message", role="assistant", id="msg_probe",
-                 content=[dict(type="output_text", text="Done")]))
+    item = (
+        dict(
+            type="function_call",
+            name="exec_command",
+            call_id="call_probe",
+            id="fc_probe",
+            arguments=json.dumps({"cmd": COMMAND}),
+        )
+        if n == 1
+        else dict(
+            type="message",
+            role="assistant",
+            id="msg_probe",
+            content=[dict(type="output_text", text="Done")],
+        )
+    )
     response = dict(id=f"resp_{n}", object="response", status="in_progress", output=[])
     yield "response.created", {"response": response}
     yield "response.output_item.done", {"output_index": 0, "item": item}
-    yield "response.completed", {"response": dict(response, status="completed", output=[item])}
+    yield (
+        "response.completed",
+        {"response": dict(response, status="completed", output=[item])},
+    )
 
 
 def calls(port, count):
@@ -79,7 +104,7 @@ def calls(port, count):
         if len(page["calls"]) >= count:
             return page
         assert time.monotonic() < until, "missing tool results"
-        time.sleep(.1)
+        time.sleep(0.1)
 
 
 def codex(root, inspect):
@@ -97,8 +122,20 @@ supports_websockets = false
         (home / "config.toml").write_text(config + (root / "otel.toml").read_text())
         client = env(root)
         client["CODEX_HOME"] = str(home)
-        run = subprocess.run(["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only",
-                              "Use the local test tool"], cwd=root, env=client, capture_output=True, timeout=35)
+        run = subprocess.run(
+            [
+                "codex",
+                "exec",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "read-only",
+                "Use the local test tool",
+            ],
+            cwd=root,
+            env=client,
+            capture_output=True,
+            timeout=35,
+        )
         assert run.returncode == 0, f"Codex exit {run.returncode}"
         page = calls(port, 1)
         assert len(page["calls"]) == 1
@@ -107,18 +144,160 @@ supports_websockets = false
         assert call["duration_ms"] is not None and call["origin"]["agent"] == "codex"
         if inspect:
             assert call["inspection"]["exit_code"] == 0
-            path = f'/api/traces/call/{call["id"]}?as_of={page["as_of"]}&input=1'
-            assert json.loads(request(port, path, headers={"X-Tell-Tail-Inspect": "local-input"}))["input"] == COMMAND
+            path = f"/api/traces/call/{call['id']}?as_of={page['as_of']}&input=1"
+            assert (
+                json.loads(
+                    request(port, path, headers={"X-Tell-Tail-Inspect": "local-input"})
+                )["input"]
+                == COMMAND
+            )
         else:
             assert "inspection" not in call
+
+
+def anthropic(root, n):
+    stop = "tool_use" if n == 1 else "end_turn"
+    yield (
+        "message_start",
+        {
+            "message": dict(
+                id=f"msg_test{n}",
+                type="message",
+                role="assistant",
+                content=[],
+                model="claude-sonnet-4-6",
+                stop_reason=None,
+                stop_sequence=None,
+                usage=dict(input_tokens=11, output_tokens=1),
+            )
+        },
+    )
+    if n == 1:
+        for i, file in enumerate(["demo.log", "absent.log"]):
+            yield (
+                "content_block_start",
+                dict(
+                    index=i,
+                    content_block=dict(
+                        type="tool_use", id=f"toolu_test{i}", name="Read", input={}
+                    ),
+                ),
+            )
+            yield (
+                "content_block_delta",
+                dict(
+                    index=i,
+                    delta=dict(
+                        type="input_json_delta",
+                        partial_json=json.dumps(dict(file_path=str(root / file))),
+                    ),
+                ),
+            )
+            yield "content_block_stop", dict(index=i)
+    else:
+        yield (
+            "content_block_start",
+            dict(index=0, content_block=dict(type="text", text="")),
+        )
+        yield (
+            "content_block_delta",
+            dict(index=0, delta=dict(type="text_delta", text="Done")),
+        )
+        yield "content_block_stop", dict(index=0)
+    yield (
+        "message_delta",
+        dict(
+            delta=dict(stop_reason=stop, stop_sequence=None),
+            usage=dict(output_tokens=10),
+        ),
+    )
+    yield "message_stop", {}
+
+
+def claude(root, inspect):
+    root = root.resolve()
+    with (
+        collector(root, False) as (_, port, trace),
+        model(lambda n: anthropic(root, n)) as url,
+    ):
+        (root / "demo.log").write_text("PRIVATE_TEST")
+        grants = root / "key.agents"
+        grants.mkdir(mode=0o700)
+        token = os.urandom(32).hex()
+        grant = grants / "claude_code.grant"
+        grant.write_text(
+            json.dumps(
+                dict(agent="claude_code", port=trace, token=token, inspect=inspect)
+            )
+        )
+        grant.chmod(0o600)
+        settings = root / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text(
+            json.dumps(
+                {
+                    "env": dict(
+                        CLAUDE_CODE_ENABLE_TELEMETRY="1",
+                        OTEL_LOGS_EXPORTER="otlp",
+                        OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=f"http://127.0.0.1:{trace}/v1/agents/claude_code/logs",
+                        OTEL_EXPORTER_OTLP_LOGS_PROTOCOL="http/protobuf",
+                        OTEL_EXPORTER_OTLP_LOGS_HEADERS=f"x-tell-tail-probe-key={token}",
+                    )
+                }
+            )
+        )
+        client = env(root)
+        client.update(
+            ANTHROPIC_BASE_URL=url,
+            ANTHROPIC_API_KEY="test",
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+            DISABLE_AUTOUPDATER="1",
+            DISABLE_TELEMETRY="0",
+            OTEL_LOGS_EXPORT_INTERVAL="500",
+        )
+        run = subprocess.run(
+            [
+                "claude",
+                "-p",
+                "Use Read",
+                "--allowedTools",
+                "Read",
+                "--model",
+                "claude-sonnet-4-6",
+                "--max-turns",
+                "4",
+                "--output-format",
+                "json",
+            ],
+            cwd=root,
+            env=client,
+            timeout=30,
+            capture_output=True,
+        )
+        assert run.returncode == 0
+        results = calls(port, 2)["calls"]
+        assert len(results) == 2
+        assert sorted(c["execution_success"] for c in results) == [False, True]
+        assert all(
+            c["duration_ms"] is not None
+            and c["tool"] == "Read"
+            and c["origin"]["agent"] == "claude_code"
+            for c in results
+        )
 
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ["codex"]:
         assert shutil.which(name), f"{name} not installed"
-        for inspect in (False, True):
+        for inspect in (False,) if name == "claude" else (False, True):
             with tempfile.TemporaryDirectory(prefix="agent smoke ") as tmp:
                 root = Path(tmp)
-                version = subprocess.check_output([name, "--version"], cwd=root, env=env(root), stderr=subprocess.DEVNULL, text=True).strip()
+                version = subprocess.check_output(
+                    [name, "--version"],
+                    cwd=root,
+                    env=env(root),
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip()
                 globals()[name](root, inspect)
                 print(version, "inspection", inspect, "passed")

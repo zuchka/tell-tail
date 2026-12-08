@@ -71,3 +71,7 @@ Four `cargo test --locked --lib -- monitor::scope tui::attach` tests and all eig
 ## 4.1 · Exercise isolated Codex CLI exports against a loopback mock model
 
 Verified with Codex CLI 0.171.0-alpha.13.2 on macOS arm64. `python scripts/check_agent_clients.py codex` passed both configuration homes and inspection choices. One shell call, reported duration and success, no private text in the list, inspected input and exit 0 verified. `python scripts/check_attached_terminal.py` and five `cargo test --locked --lib -- service::preferences setup_config` tests passed. Interactive CLI and simultaneous Desktop delivery remain unverified. Next, verify Claude binary logs before enabling them.
+
+## 4.2 · Decode authenticated Claude Code binary results and rejected decisions
+
+Verified with Claude Code CLI 2.1.220 on macOS arm64. An isolated probe confirmed the resource, body, short event name and string scalars. `cargo test --locked --lib -- tool_trace::otlp tool_trace::receiver` passed 13 tests. After `cargo build --locked`, `python scripts/check_agent_clients.py claude` passed twice against the real receiver with mock inference, two Read calls, success and failure, duration and no private canary. Rejection is fixture only. Raw error strings and prompt identifiers are discarded. Next, integrate user settings.

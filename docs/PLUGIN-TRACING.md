@@ -397,6 +397,7 @@ Only a real accepted completion advances the agent's last-result time.
 | Client and host | Verified capture | Remaining checks |
 | --- | --- | --- |
 | Codex CLI 0.171.0-alpha.13.2 on macOS 27 arm64 | Local mock model with a real read-only shell call, binary OTLP, duration, metadata-only and inspected command, exit 0, alternate home | Interactive terminal and concurrent Desktop sessions |
+| Claude Code CLI 2.1.220 on macOS 27 arm64 | Two parallel Read results, success and missing file failure, HTTP/protobuf, tool IDs, durations | Rejected decisions are fixture only. Desktop Code is separate. |
 | Codex Desktop 26.1111.21308 | Prior [desktop checks](#verified-scope) | Repeat on the development service |
 
 Both clients can use the same Codex exporter. A result without surface
