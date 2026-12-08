@@ -149,8 +149,8 @@ fn records(n: u64) -> String {
     format!("{} record{}", count(n), if n == 1 { "" } else { "s" })
 }
 
-fn age(s: &Snapshot) -> String {
-    match s.activity.last_record_age_seconds {
+fn age(seconds: Option<f64>) -> String {
+    match seconds {
         None => "Last —".into(),
         Some(t) if t < 1.0 => "Last <1s ago".into(),
         Some(t) if t >= 86400.0 => format!("Last {}d ago", (t / 86400.0) as u64),
@@ -177,15 +177,38 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         State::Reading | State::Following => theme::MUTED,
         other => theme::state(other),
     };
+    reading_lines(
+        width,
+        name,
+        state,
+        state_color,
+        v.total,
+        v.last_rate,
+        v.snapshot.activity.last_record_age_seconds,
+    )
+}
+
+fn reading_lines(
+    width: usize,
+    name: String,
+    state: &str,
+    state_color: Color,
+    total: Mark,
+    rate: Option<u64>,
+    last: Option<f64>,
+) -> [Line<'static>; 3] {
+    let last = age(last);
     let input = pair(
         width,
         Line::from(vec!["  ".into(), bold(name)]),
-        Line::from(vec![Span::styled(state, state_color), "  ".into()]),
+        Line::from(vec![
+            Span::styled(state.to_owned(), state_color),
+            "  ".into(),
+        ]),
     );
-    let errors = error_count(v.total.errors);
-    let last = age(v.snapshot);
+    let errors = error_count(total.errors);
     let room = width.saturating_sub(errors.len() + last.chars().count() + 5);
-    let reading = v.last_rate.map_or_else(
+    let reading = rate.map_or_else(
         || "Warming up".into(),
         |r| {
             let full = format!("{}/s", records(r));
@@ -197,7 +220,7 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         },
     );
     let gap = room.saturating_sub(reading.len()).clamp(1, 4);
-    let color = if v.total.errors == 0 {
+    let color = if total.errors == 0 {
         theme::MUTED
     } else {
         theme::INCIDENT
@@ -212,7 +235,7 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
         ]),
         Line::from(dim(format!("{last}  "))),
     );
-    let summary = match v.total.rate() {
+    let summary = match total.rate() {
         None => "  Waiting for first complete second".into(),
         Some(avg) => {
             let avg = if avg >= 1e7 {
@@ -222,8 +245,8 @@ fn readings(v: &LogView<'_>, width: usize) -> [Line<'static>; 3] {
             };
             format!(
                 "  {} in {}s   ·   Avg {avg}/s",
-                records(v.total.records),
-                v.total.seconds
+                records(total.records),
+                total.seconds
             )
         }
     };

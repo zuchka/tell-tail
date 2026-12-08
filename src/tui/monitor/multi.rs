@@ -13,6 +13,7 @@ use ratatui::{
     widgets::{Block, Paragraph},
 };
 
+mod expanded;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ pub(in crate::tui) struct Viewer {
     index: usize,
     start: usize,
     detail: Option<usize>,
+    chosen: Option<(String, u64)>,
     offset: usize,
     fatal: bool,
     help: bool,
@@ -39,6 +41,9 @@ impl Viewer {
         let rows = &self.displayed(live).rows;
         let index = index.min(rows.len().saturating_sub(1));
         let focus = rows.get(index).map(|r| r.key.clone());
+        if self.focus != focus || rows.len() != 1 {
+            self.chosen = None;
+        }
         if self.focus != focus {
             self.fatal = false;
         }
@@ -110,9 +115,12 @@ impl Viewer {
                 }
             }
             KeyCode::Enter if !self.displayed(live).rows.is_empty() => {
+                let Some(index) = self.chosen_index(&self.displayed(live).rows[self.index]) else {
+                    return;
+                };
                 self.pin.get_or_insert_with(|| live.clone());
                 self.offset = 0;
-                self.detail = Some(0);
+                self.detail = Some(index);
             }
             KeyCode::Char('f')
                 if self
@@ -121,8 +129,10 @@ impl Viewer {
                     .get(self.index)
                     .is_some_and(|r| matches!(r.measure, Measure::Log { .. })) =>
             {
+                self.chosen = None;
                 self.fatal = !self.fatal
             }
+            _ if self.displayed(live).rows.len() == 1 => self.move_note(key, live),
             _ => {
                 let index = match key {
                     KeyCode::Up => self.index.saturating_sub(1),
@@ -307,11 +317,15 @@ impl Viewer {
                 Line::from(dim("  ? Help · q Quit")),
             ]);
         }
-        lines.push(pair(
+        lines.push(self.footer(" Focus   "));
+    }
+
+    fn footer(&self, action: &'static str) -> Line<'static> {
+        pair(
             48,
             Line::from(vec![
                 Span::styled("↑↓", theme::BRAND),
-                dim(" Focus   "),
+                dim(action),
                 Span::styled("Enter", theme::BRAND),
                 dim(" Inspect"),
             ]),
@@ -323,12 +337,51 @@ impl Viewer {
                     " Freeze"
                 }),
             ]),
-        ));
+        )
     }
 
     fn dock(&self, row: &Row, at: i64) -> [Line<'static>; 2] {
-        let mut top = Line::from("  ");
-        if let Some(note) = self.notes(row).first() {
+        let top = self.preview(row, self.notes(row).first().copied(), at, false);
+        let context = match row.measure {
+            Measure::Log {
+                records: n,
+                errors,
+                seconds,
+                all_timeouts,
+                ..
+            } => {
+                let finding = if all_timeouts {
+                    format!("{errors} timeout{}", if errors == 1 { "" } else { "s" })
+                } else {
+                    error_count(errors)
+                };
+                format!("{finding}  ·  {} in {seconds}s", records(n))
+            }
+            Measure::Calls { .. } | Measure::Server { .. } => row
+                .notes
+                .first()
+                .and_then(|n| {
+                    n.details
+                        .iter()
+                        .find(|d| d.contains("Process exit") || d.contains("Recovered after"))
+                })
+                .or_else(|| row.context.first())
+                .cloned()
+                .unwrap_or_default(),
+            Measure::Unavailable => row.status.clone(),
+        };
+        [
+            top,
+            Line::from(dim(format!("  {}", clip(&context, 46, false)))),
+        ]
+    }
+
+    fn preview(&self, row: &Row, note: Option<&Note>, at: i64, selected: bool) -> Line<'static> {
+        let mut top = Line::from(Span::styled(
+            if selected { "› " } else { "  " },
+            theme::BRAND,
+        ));
+        if let Some(note) = note {
             if let Some(ms) = note.received_ms {
                 top.push_span(dim(format!("{}  ", clock(ms as f64 / 1000.))));
                 let end = at / 1000 * 1000;
@@ -362,38 +415,7 @@ impl Viewer {
         } else {
             top.push_span(clip(&format!("{} · {}", row.label, row.status), 46, false));
         }
-        let context = match row.measure {
-            Measure::Log {
-                records: n,
-                errors,
-                seconds,
-                all_timeouts,
-                ..
-            } => {
-                let finding = if all_timeouts {
-                    format!("{errors} timeout{}", if errors == 1 { "" } else { "s" })
-                } else {
-                    error_count(errors)
-                };
-                format!("{finding}  ·  {} in {seconds}s", records(n))
-            }
-            Measure::Calls { .. } | Measure::Server { .. } => row
-                .notes
-                .first()
-                .and_then(|n| {
-                    n.details
-                        .iter()
-                        .find(|d| d.contains("Process exit") || d.contains("Recovered after"))
-                })
-                .or_else(|| row.context.first())
-                .cloned()
-                .unwrap_or_default(),
-            Measure::Unavailable => row.status.clone(),
-        };
-        [
-            top,
-            Line::from(dim(format!("  {}", clip(&context, 46, false)))),
-        ]
+        top
     }
 
     pub fn draw(&self, frame: &mut ratatui::Frame, live: &Frame) {
@@ -469,6 +491,12 @@ impl Viewer {
                 ),
                 Line::styled("Space Live", theme::BRAND),
             ));
+        } else if let [row] = f.rows.as_slice() {
+            self.expanded(row, f.at_ms, &mut lines);
+            frame.buffer_mut().set_style(
+                Rect::new(area.x, area.y + 8, 48, 4),
+                Style::default().bg(theme::SURFACE),
+            );
         } else {
             self.watch(f, &mut lines);
             frame.buffer_mut().set_style(

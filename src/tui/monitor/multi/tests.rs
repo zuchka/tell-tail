@@ -110,3 +110,27 @@ fn timeout_grouping_needs_complete_consistent_evidence_for_every_error() {
     assert!(Request::parse(timeout, true).is_none());
     assert!(Request::parse(&timeout.replace("/cart", r#"/\u001b[31m"#), false).is_none());
 }
+
+#[test]
+fn last_collector_file_expands_and_older_selection_cannot_silently_change() {
+    let mut f = four();
+    let mut v = Viewer::default();
+    v.sync(&f);
+    f.rows.truncate(1);
+    v.sync(&f);
+    let lines = render(&v, &f);
+    assert!(lines[1].contains("Following file"));
+    assert!(lines[2].contains("182 records/s"));
+    assert!(lines[5].contains("2s / mark"));
+    assert!(lines[9].starts_with("› 10:42:42"));
+    v.key(KeyCode::Down, &f);
+    v.key(KeyCode::Enter, &f);
+    assert!(render(&v, &f).join("").contains("req-608"));
+    v.key(KeyCode::Esc, &f);
+    f.rows[0].notes.remove(1);
+    assert!(render(&v, &f)[10].starts_with("› 10:42:40"));
+    v.key(KeyCode::Char(' '), &f);
+    assert!(render(&v, &f)[8].contains("expired"));
+    v.key(KeyCode::Home, &f);
+    assert!(render(&v, &f)[9].starts_with("› 10:42:42"));
+}

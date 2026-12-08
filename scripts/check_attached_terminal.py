@@ -97,15 +97,18 @@ def collector(root):
 
 def exercise(root):
     with collector(root) as (child, port, trace):
-        for name in ("api.log", "worker.log"):
-            manage(port, "", {"name": name, "path": str(root / name)})
+        manage(port, "", {"name": "api.log", "path": str(root / "api.log")})
         append(root / "api.log", "ERROR GET /checkout 504")
-        append(root / "worker.log", "INFO working")
-        result(root, trace, 1, 1)
-        result(root, trace, 1, 1)
-        event(root, 13, "A", "failed")
-        event(root, 25, "B", "ready")
         with Pane(root, "--attach", str(port)) as t:
+            t.expect("api.log", "Following file", "↑↓ Error", "GET /checkout")
+            manage(port, "", {"name": "worker.log", "path": str(root / "worker.log")})
+            append(root / "worker.log", "INFO working")
+            t.expect("› api.log", "worker.log", "↑↓ Focus")
+            result(root, trace, 1, 1)
+            result(root, trace, 1, 1)
+            t.expect("Codex", "1 failed")
+            event(root, 13, "A", "failed")
+            event(root, 25, "B", "ready")
             t.expect("api.log", "worker.log", "Codex", "docs MCP", "Unresolved", "1 failed")
             first = snapshot(port)
             assert [r["label"] for r in first["rows"]] == ["api.log", "worker.log", "Codex", "docs MCP"]
