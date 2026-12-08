@@ -1,6 +1,6 @@
 use super::{super::model::*, Store};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub enum View {
@@ -368,7 +368,37 @@ impl Store {
         })
     }
     pub fn problems(&self, filter: &Filter, as_of: u64) -> Result<Vec<Problem>, &'static str> {
+        use crate::activity::reliability::mcp::{Recovery, servers};
+
         let all = self.view(as_of)?;
+        // Check the complete pinned view before filtering. A hidden later
+        // failure still invalidates an earlier Ready for the same run.
+        let ready_times: HashMap<_, _> = all
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i.facts,
+                    Some(Facts::Mcp {
+                        kind: crate::mcp::model::Kind::Ready,
+                        ..
+                    })
+                )
+            })
+            .filter_map(|i| Some((i.id, i.occurred_ms?)))
+            .collect();
+        let mut recovered = HashMap::new();
+        if !ready_times.is_empty() {
+            for group in servers(all.iter().copied()).groups.into_values() {
+                if let Recovery::Ready(id) = group.recovery {
+                    recovered.extend(
+                        group
+                            .failures
+                            .into_iter()
+                            .map(|failure| (failure, ready_times[&id])),
+                    );
+                }
+            }
+        }
         let mut groups: BTreeMap<String, Problem> = BTreeMap::new();
         for item in all
             .iter()
@@ -381,7 +411,10 @@ impl Store {
                 .unwrap_or_else(|| format!("unscoped-{}", item.id));
             let key =
                 self.filter_key((item.client, &item.subject, item.kind, &item.summary, scope));
+            let recovered_ms = recovered.get(&item.id).copied();
             if let Some(group) = groups.get_mut(&key) {
+                // Every observation in a displayed problem needs a witness.
+                group.recovered_ms = group.recovered_ms.zip(recovered_ms).map(|(a, b)| a.max(b));
                 group.observations += 1;
                 group.first_ms = group.first_ms.into_iter().chain(item.occurred_ms).min();
                 group.last_ms = group.last_ms.into_iter().chain(item.occurred_ms).max();
@@ -397,32 +430,11 @@ impl Store {
                         observations: 1,
                         first_ms: item.occurred_ms,
                         last_ms: item.occurred_ms,
-                        recovered_ms: None,
+                        recovered_ms,
                         scope: item.scope,
                         advice: item.advice,
                     },
                 );
-            }
-        }
-        for group in groups.values_mut() {
-            let Some(failure) = all.iter().find(|i| i.id == group.item_id) else {
-                continue;
-            };
-            if matches!(failure.kind, "mcp_startup_failed" | "mcp_unexpected_close")
-                && failure.scope_ref.is_some()
-                && group.last_ms.is_some()
-            {
-                group.recovered_ms = all
-                    .iter()
-                    .filter(|i| {
-                        i.kind == "mcp_ready"
-                            && i.client == failure.client
-                            && i.subject == failure.subject
-                            && i.scope_ref == failure.scope_ref
-                    })
-                    .filter_map(|i| i.occurred_ms)
-                    .filter(|t| Some(*t) >= group.last_ms)
-                    .max();
             }
         }
         let mut groups: Vec<_> = groups.into_values().collect();
@@ -581,14 +593,25 @@ mod tests {
     }
     #[test]
     fn recovery_requires_matching_scope_and_affirmative_evidence() {
+        use crate::mcp::model::Kind;
+        let facts = |kind: Kind| {
+            Some(Facts::Mcp {
+                event_id: 1,
+                kind,
+                phase: kind.phase(),
+                reason: None,
+            })
+        };
         let mut s = Store::default();
         let mut failure = Item::observation(Category::Mcp, "mcp_startup_failed", "Startup failed");
+        failure.facts = facts(Kind::Failed);
         failure.severity = Severity::Error;
         failure.scope_ref = Some("scope-a".into());
         failure.occurred_ms = Some(10);
-        s.accept("failed".into(), failure).unwrap();
+        s.accept("failed".into(), failure.clone()).unwrap();
         let frozen = s.sequence;
         let mut ready = Item::observation(Category::Mcp, "mcp_ready", "Ready");
+        ready.facts = facts(Kind::Ready);
         ready.scope_ref = Some("scope-b".into());
         ready.occurred_ms = Some(20);
         s.accept("unrelated".into(), ready.clone()).unwrap();
@@ -597,10 +620,30 @@ mod tests {
             None
         );
         ready.scope_ref = Some("scope-a".into());
-        s.accept("related".into(), ready).unwrap();
+        ready.occurred_ms = Some(10);
+        s.accept("tie".into(), ready.clone()).unwrap();
+        assert_eq!(
+            s.problems(&Filter::default(), s.sequence).unwrap()[0].recovered_ms,
+            None
+        );
+        ready.occurred_ms = Some(20);
+        s.accept("related".into(), ready.clone()).unwrap();
+        ready.occurred_ms = Some(25);
+        s.accept("again".into(), ready).unwrap();
         assert_eq!(
             s.problems(&Filter::default(), s.sequence).unwrap()[0].recovered_ms,
             Some(20)
+        );
+        // A time filter must not hide a later failure and invent recovery.
+        failure.occurred_ms = Some(30);
+        s.accept("reopened".into(), failure).unwrap();
+        let early = Filter {
+            until_ms: Some(15),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.problems(&early, s.sequence).unwrap()[0].recovered_ms,
+            None
         );
         assert_eq!(
             s.problems(&Filter::default(), frozen).unwrap()[0].recovered_ms,

@@ -272,6 +272,12 @@ test('a simultaneous Ready stays indeterminate in new incidents and is flagged i
   await page.locator('#notes button').filter({hasText:'Ready'}).waitFor();
   await page.locator('#notes button').filter({hasText:'Failed'}).click();
   await page.locator('#facts').getByText(/Indeterminate/).waitFor();
+  const timeline = await page.context().browser().newPage();
+  await timeline.goto(new URL('/activity?view=problems',page.url()).href);
+  await timeline.locator('.event-row').first().click();
+  await timeline.locator('#detail-content').getByText('No matching recovery observed').waitFor({timeout:5000});
+  assert.doesNotMatch(await timeline.locator('#rows').innerText(), /Recovery observed/);
+  await timeline.close();
   await page.locator('#reliability > summary').click();
   await page.locator('[data-metric=recovered]').getByText('0',{exact:true}).waitFor();
   await page.getByText('Preview incident export').click();
