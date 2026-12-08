@@ -10,13 +10,14 @@ The [approved design](DESIGN.md) fixes the layout and interaction. Compare
 [one file](design/monitor-one-file.png) with [four sources](design/monitor-four-sources.png).
 [One Tell-Tail](PLAN-ONE-MONITOR.md) explains the product decision. This is
 an implementation proposal against 0.6.0, reviewed December 7, 2026.
-**Phases 1–3 are implemented in this checkout.** Watch a single file or pipe
+**Phases 1–4 are implemented in this checkout.** Watch a single file or pipe
 at [48 × 14](MONITORING.md#one-file-or-pipe-at-48--14) and
 [80 × 24](MONITORING.md#one-file-or-pipe-at-80--24). Add several sources and
 try the [compact](MONITORING.md#several-sources-at-48--14) and
 [standard](MONITORING.md#several-sources-at-80--24) layouts.
-**Next up is [Phase 4, the browser](#4-translate-the-proven-behavior-to-the-browser).**
-Start with one real file before adding split focus.
+In a browser, choose **Logs → Open live monitor** for
+[full-width or split focus](WEB-DASHBOARD.md#live-monitor).
+**Next up is [Phase 5, entry points and rollout](#5-migrate-entry-points-then-retire-the-switch).**
 
 | Order | What a developer can do at the end | Dependency |
 | --- | --- | --- |
@@ -450,6 +451,36 @@ background tab resume and source changes from another tab. Watch requests
 with 16 configured files. Adding rows must not add streams or followers.
 Keep the deployed client's current frame-size, connection and input limits.
 
+### Phase 4 verification, December 7, 2026
+
+The [embedded browser](../web/monitor.html) is available at `/monitor` on
+standalone, AI and MCP web servers. The [browser projection](../src/web/monitor/browser.rs)
+reads the same publications and classifications as the terminal. The
+[shared minute](../tests/fixtures/monitor/browser.json) is checked by Rust
+and the [browser validator](../browser-tests/monitor-frame.test.mjs).
+The original root pages, links, SSE and v1 metrics remain available.
+
+- A paced Chromium run against a local collector followed two real files
+  with synthetic Codex and MCP receipts. The API showed 7,240 records in
+  60 seconds, 182 records/s at the end and three error marks. The worker
+  was quiet. Eight calls included one failed execution. The separate
+  server run remained visible alongside the matching 18-second recovery.
+- [Watch and Inspect](../browser-tests/monitor.test.mjs) passed one- and
+  four-source checks at 360, 759, 760, 761, 768 and 1280 px. Light and dark
+  captures were compared at 360, 768 and 1280 px. Tests covered keyboard
+  review, missing evidence, short final stdin, safe text, stale frames,
+  reconnect and frozen Back.
+- [Source tests](../browser-tests/monitor-sources.test.mjs) exercised two
+  touch-enabled tabs, pause, resume, removal and the persistence disclosure.
+  With 16 session followers plus the launch input, the visible page requested
+  one aggregate endpoint, reused the existing sessions and left four SSE
+  permits available. A [native tab switch](../browser-tests/visibility.test.mjs)
+  stopped polling and preserved inspection through EOF.
+- The default Rust suite passed 326 tests with the opt-in native service
+  lifecycle test ignored. All 48 terminal and monitor tests passed without
+  default features. Formatting, Clippy with warnings denied and all 85
+  browser tests with `RUN_HEADED_TESTS=1` passed.
+
 ## 5. Migrate entry points, then retire the switch
 
 | Existing entry | Destination and compatibility check |
@@ -542,4 +573,4 @@ existing PTY script passed quit, signal, interrupt and EOF cases. A separate
 The replacement now passes the file and pipe scenarios at 48 × 14. A paced
 file run reproduced the reference minute of 7,240 records, the final 182/s,
 the 120.7/s average and all 30 marks. The dock showed the actual three error
-previews. Browser migration and the usability study remain pending.
+previews. Default entry-point migration and the usability study remain pending.
