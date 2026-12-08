@@ -9,7 +9,7 @@ use ratatui::{
 
 // Lay out retained text by display cells so the last scroll position is
 // exact even for long unbroken JSON, non-ASCII paths and narrow panes.
-fn wrap(lines: &mut Vec<Line<'static>>, text: &str, width: u16, color: Color) {
+pub(super) fn wrap(lines: &mut Vec<Line<'static>>, text: &str, width: u16, color: Color) {
     let mut row = String::from("  ");
     let mut cells = 2;
     for g in Span::raw(text).styled_graphemes(Style::default()) {

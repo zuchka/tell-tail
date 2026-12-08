@@ -1,0 +1,537 @@
+//! Four two-line sources and a fixed two-line evidence dock.
+use super::{
+    bold, clip, clock, count, dim, error_count, glyph, inspect::wrap, no_color, pair, records,
+    rule, theme,
+};
+use crate::monitor::frame::{Cue, Frame, Measure, Note, Row};
+use crossterm::event::KeyCode;
+use ratatui::{
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Paragraph},
+};
+
+#[cfg(test)]
+mod tests;
+
+const VISIBLE: usize = 4;
+#[derive(Default)]
+pub(in crate::tui) struct Viewer {
+    pub pin: Option<Frame>,
+    pub focus: Option<String>,
+    index: usize,
+    start: usize,
+    detail: Option<usize>,
+    offset: usize,
+    fatal: bool,
+    help: bool,
+    pub message: Option<String>,
+}
+
+impl Viewer {
+    fn displayed<'a>(&'a self, live: &'a Frame) -> &'a Frame {
+        self.pin.as_ref().unwrap_or(live)
+    }
+
+    fn select(&mut self, index: usize, live: &Frame) {
+        let rows = &self.displayed(live).rows;
+        let index = index.min(rows.len().saturating_sub(1));
+        let focus = rows.get(index).map(|r| r.key.clone());
+        if self.focus != focus {
+            self.fatal = false;
+        }
+        self.focus = focus;
+        self.index = index;
+        self.start = self
+            .start
+            .min(index)
+            .max((index + 1).saturating_sub(VISIBLE))
+            .min(self.displayed(live).rows.len().saturating_sub(VISIBLE));
+    }
+
+    pub fn sync(&mut self, live: &Frame) {
+        let index = self
+            .displayed(live)
+            .rows
+            .iter()
+            .position(|r| Some(&r.key) == self.focus.as_ref())
+            .unwrap_or(self.index);
+        self.select(index, live);
+    }
+
+    pub fn editing_allowed(&self) -> bool {
+        self.pin.is_none() && !self.help && self.detail.is_none()
+    }
+
+    fn notes<'a>(&self, r: &'a Row) -> Vec<&'a Note> {
+        r.notes.iter().filter(|n| !self.fatal || n.fatal).collect()
+    }
+
+    pub fn key(&mut self, key: KeyCode, live: &Frame) {
+        self.message = None;
+        match key {
+            KeyCode::Char('?') => self.help = !self.help,
+            KeyCode::Esc if self.help => self.help = false,
+            KeyCode::Esc => self.detail = None,
+            KeyCode::Char(' ') => {
+                self.help = false;
+                self.detail = None;
+                if self.pin.take().is_none() {
+                    self.pin = Some(live.clone());
+                }
+                self.sync(live);
+            }
+            _ if self.help => (),
+            _ if self.detail.is_some() => {
+                let Some(row) = self.displayed(live).rows.get(self.index) else {
+                    return;
+                };
+                let notes = self.notes(row);
+                let last = notes.len().saturating_sub(1);
+                let max = self.detail_lines(row).len().saturating_sub(9);
+                let i = self.detail.unwrap();
+                match key {
+                    KeyCode::Left | KeyCode::Right => {
+                        self.detail = Some(if key == KeyCode::Left {
+                            (i + 1).min(last)
+                        } else {
+                            i.saturating_sub(1)
+                        });
+                        self.offset = 0;
+                    }
+                    KeyCode::Up => self.offset = self.offset.saturating_sub(1),
+                    KeyCode::Down => self.offset = (self.offset + 1).min(max),
+                    KeyCode::PageUp => self.offset = self.offset.saturating_sub(9),
+                    KeyCode::PageDown => self.offset = (self.offset + 9).min(max),
+                    KeyCode::End => self.offset = max,
+                    KeyCode::Home => self.offset = 0,
+                    _ => (),
+                }
+            }
+            KeyCode::Enter if !self.displayed(live).rows.is_empty() => {
+                self.pin.get_or_insert_with(|| live.clone());
+                self.offset = 0;
+                self.detail = Some(0);
+            }
+            KeyCode::Char('f')
+                if self
+                    .displayed(live)
+                    .rows
+                    .get(self.index)
+                    .is_some_and(|r| matches!(r.measure, Measure::Log { .. })) =>
+            {
+                self.fatal = !self.fatal
+            }
+            _ => {
+                let index = match key {
+                    KeyCode::Up => self.index.saturating_sub(1),
+                    KeyCode::Down => self.index + 1,
+                    KeyCode::PageUp => self.index.saturating_sub(VISIBLE),
+                    KeyCode::PageDown => self.index + VISIBLE,
+                    KeyCode::Home => 0,
+                    KeyCode::End => usize::MAX,
+                    _ => return,
+                };
+                self.select(index, live);
+            }
+        }
+    }
+
+    fn detail_lines(&self, row: &Row) -> Vec<Line<'static>> {
+        let mut lines = vec![];
+        let mut add = |s: &str, c| wrap(&mut lines, s, 48, c);
+        if let Some(note) = self.notes(row).get(self.detail.unwrap_or_default()) {
+            if let Some(ms) = note.received_ms {
+                add(
+                    &format!("Received {} UTC", clock(ms as f64 / 1000.)),
+                    theme::MUTED,
+                );
+            }
+            add(
+                &note.title,
+                if note.failed {
+                    theme::INCIDENT
+                } else {
+                    theme::TEXT
+                },
+            );
+            for s in &note.details {
+                add(s, theme::TEXT);
+            }
+        } else if self.fatal {
+            add("No retained fatals", theme::MUTED);
+        }
+        add(&row.label, theme::INFO);
+        if row.partial {
+            add("Partial coverage · gaps possible", theme::WARNING);
+        }
+        for s in &row.context {
+            add(s, theme::TEXT);
+        }
+        add(
+            &format!(
+                "Publication {} · {}",
+                row.generation,
+                clock(row.observed_ms as f64 / 1000.)
+            ),
+            theme::MUTED,
+        );
+        lines
+    }
+
+    fn header(&self, live: &Frame) -> Line<'static> {
+        let f = self.displayed(live);
+        let notice = f.rows.get(self.index).and_then(|p| {
+            if self.pin.is_none() {
+                return None;
+            }
+            if live.epoch != f.epoch {
+                return Some("Collector changed");
+            }
+            match live.rows.iter().find(|r| r.key == p.key) {
+                None => Some("Removed"),
+                Some(r) if matches!(r.measure, Measure::Unavailable) => Some(r.status.as_str()),
+                Some(r) if r.revision != p.revision => Some("Restarted"),
+                Some(r)
+                    if r.status != p.status
+                        && matches!(
+                            r.status.as_str(),
+                            "Failed" | "Waiting" | "Stopped" | "Stale"
+                        ) =>
+                {
+                    Some(r.status.as_str())
+                }
+                _ => None,
+            }
+        });
+        let label = if let Some(s) = notice {
+            Span::styled(clip(s, 20, false), theme::WARNING)
+        } else {
+            dim(clock(f.at_ms as f64 / 1000.))
+        };
+        pair(
+            48,
+            Line::from(vec![
+                Span::styled(
+                    "tell-tail",
+                    Style::default()
+                        .fg(theme::BRAND)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                dim(if f.demo { "   60s DEMO" } else { "   60s" }),
+            ]),
+            Line::from(vec![
+                label,
+                if self.pin.is_some() {
+                    dim("  Ⅱ FROZEN")
+                } else {
+                    Span::styled("  ● LIVE", theme::INFO)
+                },
+            ]),
+        )
+    }
+
+    fn watch(&self, f: &Frame, lines: &mut Vec<Line<'static>>) {
+        lines.push(Line::from(dim(
+            "  Source       Activity    Status           Last",
+        )));
+        let names: Vec<_> = f.rows.iter().map(|r| clip(&r.label, 12, false)).collect();
+        for (i, row) in f.rows.iter().enumerate().skip(self.start).take(VISIBLE) {
+            let selected = i == self.index;
+            let mut name = names[i].clone();
+            if names.iter().filter(|s| **s == name).count() > 1 {
+                name = format!("{} #{}", clip(&name, 8, false), i + 1);
+            }
+            let (activity, status, volume, color) = readout(row);
+            let mut line = Line::from(vec![
+                Span::styled(if selected { "› " } else { "  " }, theme::BRAND),
+                if selected {
+                    bold(name)
+                } else {
+                    Span::raw(name)
+                },
+            ]);
+            line.push_span(" ".repeat(15 - line.width()));
+            line.push_span(clip(&activity, 11, false));
+            line.push_span(" ".repeat(27 - line.width()));
+            line.push_span(Span::styled(clip(&status, 14, false), color));
+            let age = row.last_ms.filter(|t| *t <= f.at_ms).map_or_else(
+                || "—".into(),
+                |t| {
+                    let s = f.at_ms.saturating_sub(t) / 1000;
+                    if s >= 86400 {
+                        format!("{}d", s / 86400)
+                    } else {
+                        format!("{s}s")
+                    }
+                },
+            );
+            let mut top = pair(48, line, Line::from(dim(clip(&age, 6, false))));
+            let mut bottom = pair(48, strip(row), Line::from(dim(clip(&volume, 15, false))));
+            if selected {
+                let style = Style::default().bg(theme::SUBTLE);
+                top = top.style(style);
+                bottom = bottom.style(style);
+            }
+            lines.extend([top, bottom]);
+        }
+        lines.resize(10, Line::default());
+        let tail = if f.rows.len() > VISIBLE || f.omitted > 0 {
+            let position = format!(
+                " {}/{}{} ",
+                self.index + 1,
+                f.rows.len(),
+                if f.omitted > 0 {
+                    format!(" +{}", f.omitted)
+                } else {
+                    String::new()
+                }
+            );
+            format!(
+                "{}{}",
+                "─".repeat(19usize.saturating_sub(position.len())),
+                position
+            )
+        } else {
+            "─".repeat(19)
+        };
+        lines.push(Line::from(vec![
+            Span::styled("─".repeat(16), theme::BORDER),
+            dim(" 2s per mark "),
+            Span::styled(tail, theme::BORDER),
+        ]));
+        if let Some(r) = f.rows.get(self.index) {
+            lines.extend(self.dock(r, f.at_ms));
+        } else {
+            lines.extend([
+                Line::from(bold("  Waiting for sources")),
+                Line::from(dim("  ? Help · q Quit")),
+            ]);
+        }
+        lines.push(pair(
+            48,
+            Line::from(vec![
+                Span::styled("↑↓", theme::BRAND),
+                dim(" Focus   "),
+                Span::styled("Enter", theme::BRAND),
+                dim(" Inspect"),
+            ]),
+            Line::from(vec![
+                Span::styled("Space", theme::BRAND),
+                dim(if self.pin.is_some() {
+                    " Live"
+                } else {
+                    " Freeze"
+                }),
+            ]),
+        ));
+    }
+
+    fn dock(&self, row: &Row, at: i64) -> [Line<'static>; 2] {
+        let mut top = Line::from("  ");
+        if let Some(note) = self.notes(row).first() {
+            if let Some(ms) = note.received_ms {
+                top.push_span(dim(format!("{}  ", clock(ms as f64 / 1000.))));
+                let end = at / 1000 * 1000;
+                if ms >= end {
+                    top.push_span(dim("new "));
+                } else if ms < end - 60_000 {
+                    top.push_span(dim("old "));
+                }
+            }
+            top.push_span(Span::styled(
+                clip(&note.title, 48 - top.width(), false),
+                if note.failed {
+                    theme::INCIDENT
+                } else {
+                    theme::TEXT
+                },
+            ));
+        } else if self.fatal {
+            top.push_span("No retained fatals · f shows all");
+        } else {
+            top.push_span(clip(&format!("{} · {}", row.label, row.status), 46, false));
+        }
+        let context = match row.measure {
+            Measure::Log {
+                records: n,
+                errors,
+                seconds,
+                ..
+            } => format!("{}  ·  {} in {seconds}s", error_count(errors), records(n)),
+            Measure::Calls { .. } | Measure::Server { .. } => row
+                .notes
+                .first()
+                .and_then(|n| {
+                    n.details
+                        .iter()
+                        .find(|d| d.contains("Process exit") || d.contains("Recovered after"))
+                })
+                .or_else(|| row.context.first())
+                .cloned()
+                .unwrap_or_default(),
+            Measure::Unavailable => row.status.clone(),
+        };
+        [
+            top,
+            Line::from(dim(format!("  {}", clip(&context, 46, false)))),
+        ]
+    }
+
+    pub fn draw(&self, frame: &mut ratatui::Frame, live: &Frame) {
+        let area = frame.area();
+        frame.render_widget(
+            Block::default().style(Style::default().bg(theme::CANVAS).fg(theme::TEXT)),
+            area,
+        );
+        let area = Rect::new(area.x, area.y, area.width.min(48), area.height.min(14));
+        let f = self.displayed(live);
+        let mut lines = vec![self.header(live)];
+        if area.width < 48 || area.height < 14 {
+            lines.extend([
+                Line::from(dim(format!("  {} sources", f.rows.len()))),
+                "  Resize to 48 × 14 · q Quit".into(),
+            ]);
+        } else if self.help {
+            lines.extend(
+                [
+                    "  Keys · ingestion continues while frozen",
+                    "  ↑↓ Focus   PgUp/PgDn   Home/End",
+                    "  Enter Inspect   ← Older   → Newer",
+                    "  ↑↓ Scroll details   Esc Back",
+                    "  Space Freeze / Live   f Fatal previews",
+                    "  ! Failure   + Recovered   o Other run",
+                    "  Blank unseen · dot idle · UTC receipt",
+                    "  q Quit   Ctrl-C Interrupt",
+                    "  Esc Close help",
+                ]
+                .map(Line::from),
+            );
+        } else if let Some(i) = self.detail
+            && let Some(row) = f.rows.get(self.index)
+        {
+            let count = self.notes(row).len();
+            let pos = if count > 0 {
+                format!("{}/{}  ", i + 1, count)
+            } else {
+                String::new()
+            };
+            lines.push(pair(
+                48,
+                Line::from(vec![bold("  Inspect  "), dim(clip(&row.label, 26, false))]),
+                Line::from(dim(pos)),
+            ));
+            lines.push(rule(48));
+            let body = self.detail_lines(row);
+            let len = body.len();
+            lines.extend(body.into_iter().skip(self.offset).take(9));
+            lines.resize(12, Line::default());
+            lines.push(rule(48));
+            lines.push(pair(
+                48,
+                Line::styled(
+                    format!(
+                        "Esc Back  ← →  ↑↓ {}–{}/{}",
+                        self.offset + 1,
+                        (self.offset + 9).min(len),
+                        len
+                    ),
+                    theme::BRAND,
+                ),
+                Line::styled("Space Live", theme::BRAND),
+            ));
+        } else {
+            self.watch(f, &mut lines);
+            frame.buffer_mut().set_style(
+                Rect::new(area.x, area.y + 11, 48, 2),
+                Style::default().bg(theme::SURFACE),
+            );
+        }
+        if let Some(msg) = &self.message
+            && lines.len() == 14
+        {
+            lines[13] = Line::styled(clip(msg, 48, false), theme::WARNING);
+        }
+        frame.render_widget(Paragraph::new(lines), area);
+        no_color(frame);
+    }
+}
+
+fn readout(row: &Row) -> (String, String, String, Color) {
+    let mut status = row.status.clone();
+    let mut color = theme::MUTED;
+    let (activity, mut total) = match row.measure {
+        Measure::Log {
+            rate,
+            records: n,
+            errors,
+            ..
+        } => {
+            if errors > 0 && matches!(status.as_str(), "Reading" | "Following" | "Quiet") {
+                status = error_count(errors);
+                color = theme::INCIDENT;
+            }
+            (
+                rate.map_or_else(|| "—".into(), |n| format!("{}/s", count(n))),
+                records(n),
+            )
+        }
+        Measure::Calls {
+            calls,
+            results,
+            failed,
+        } => {
+            if failed > 0 {
+                color = theme::INCIDENT;
+            }
+            (format!("{calls} calls"), format!("{results} results"))
+        }
+        Measure::Server {
+            events,
+            ready,
+            recovered,
+        } => {
+            if recovered {
+                color = Color::Rgb(162, 228, 163);
+            }
+            (
+                if ready { "Ready".into() } else { "—".into() },
+                format!("{events} events"),
+            )
+        }
+        Measure::Unavailable => ("—".into(), "—".into()),
+    };
+    if matches!(status.as_str(), "Failed" | "Unresolved") {
+        color = theme::INCIDENT;
+    }
+    if matches!(
+        status.as_str(),
+        "Waiting" | "Stale" | "Unknown" | "Partial line"
+    ) {
+        color = theme::WARNING;
+    }
+    if row.partial {
+        total.insert(0, '~');
+    }
+    (activity, status, total, color)
+}
+
+fn strip(row: &Row) -> Line<'static> {
+    let peak = row.marks.iter().filter_map(|m| m.rate()).fold(1., f64::max);
+    let step = 10f64.powf(peak.log10().floor());
+    let scale = (peak / step).ceil() * step;
+    let mut line = Line::from("  ");
+    for (m, cue) in row.marks.iter().zip(row.cues) {
+        line.push_span(match (m.errors, cue) {
+            (1.., _) => Span::styled("!", theme::INCIDENT),
+            (_, Cue::Recovery) => Span::styled("+", Color::Rgb(162, 228, 163)),
+            (_, Cue::OtherRun) => Span::styled("o", theme::INFO),
+            _ if m.records == 1 && matches!(row.measure, Measure::Calls { .. }) => {
+                Span::styled("▅", theme::INFO)
+            }
+            _ => glyph(*m, scale),
+        });
+    }
+    line
+}
