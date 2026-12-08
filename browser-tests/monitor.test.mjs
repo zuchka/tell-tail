@@ -67,6 +67,12 @@ test('one-file minute matches the terminal readout and three exact request recei
   await wait(page, '#record-rate', '182');
   assert.equal(await page.locator('#summary').textContent(), '7,240 records in 60s · Avg 120.7/s');
   assert.equal(await page.locator('#strip .mark').count(), 30);
+  for (const width of [1280, 768, 761, 760, 759, 360]) {
+    await page.setViewportSize({width, height:800});
+    assert.equal((await page.locator('#focus').boundingBox()).width, width);
+    assert.equal(await page.locator('#rail').isVisible(), false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   assert.equal(await page.locator('#heading').textContent(), 'Three upstream timeouts');
   assert.deepEqual(await page.locator('#notes .evidence span:first-child').allTextContents(), ['10:42:42','10:42:40','10:42:38']);
   assert.deepEqual(await page.locator('#notes .evidence span:last-child').allTextContents(), ['req-614','req-608','req-601']);
