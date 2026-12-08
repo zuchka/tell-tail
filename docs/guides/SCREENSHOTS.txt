@@ -13,6 +13,15 @@ The browser examples use the embedded monitor and diagnostics. From the root:
   npm ci --prefix browser-tests
   node browser-tests/capture-docs.mjs work/docs
 
+If the shared minute changes, regenerate its browser fixture first:
+
+  UPDATE_BROWSER_FIXTURE=1 cargo test --locked --lib browser_matches_the_terminal_minute_without_rounding_counters
+  node --test browser-tests/monitor-frame.test.mjs
+
+Review the fixture diff. The collector revision comes from the minute and
+can differ from the screen sequence. Compare the nine CAPTURE=watch images
+byte for byte with the checked-in examples on the same browser and fonts.
+
 Review at full size before replacing images. The harness's sources.png is
 the diagnostics screen, saved here as collection.png. Keep sources.png for
 the small terminal. CAPTURE=watch regenerates eight monitor views, including
@@ -26,7 +35,9 @@ in its execution and previews the complete incident at 360 px.
 CAPTURE=history imports two fixtures into an isolated archive and stops
 capture. It shows the saved groups, a single unmatched record at 360 px
 and the full reader filtered to the example workspace.
-Only copy images used in a guide. The exact clock and demo rates may vary.
+Only copy images used in a guide. Keep existing captures when just the
+clock, sample rate or temporary identifiers change. Preserve historical
+validation images under docs/design.
 
 Task links refer to filenames in the staged MkDocs site. The Ding builder
 copies these pages, resolves the pinned source revision in the install
