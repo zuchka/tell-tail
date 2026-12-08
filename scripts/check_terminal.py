@@ -21,6 +21,23 @@ alerts = '--alerts' in sys.argv[1:]
 monitor = '--monitor' in sys.argv[1:]
 if monitor:
     import pyte
+    # A bare interactive launch must leave room for the shell prompt.
+    master, slave = pty.openpty()
+    try:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 14, 48, 0, 0))
+        subprocess.run([binary], stdin=slave, stdout=slave, stderr=slave, check=True, timeout=3)
+        screen = pyte.Screen(48, 14)
+        stream = pyte.ByteStream(screen)
+        while select.select([master], [], [], .05)[0]:
+            stream.feed(os.read(master, 65536))
+        greeting = '\n'.join(screen.display)
+        assert screen.display[0].startswith('Watch local logs'), greeting
+        assert 'tell-tail app.log' in greeting and 'tell-tail --demo' in greeting, greeting
+        assert 'tell-tail --help' in greeting and 'Options:' not in greeting, greeting
+        assert screen.cursor.y < 13, greeting
+    finally:
+        os.close(master)
+        os.close(slave)
 received = []
 class Receiver(http.server.BaseHTTPRequestHandler):
     def setup(self):

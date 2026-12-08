@@ -63,17 +63,31 @@ pub enum From {
     End,
 }
 
-/// Watch local logs, spot quiet sources and inspect failures with bounded memory.
+/// Shared by the short interactive greeting and the full option reference.
+pub fn start_help() -> String {
+    let browser = if cfg!(feature = "web") {
+        "  tell-tail app.log --open    Open in browser\n"
+    } else {
+        ""
+    };
+    format!(
+        "Watch local logs and inspect failures.
+
+  tell-tail app.log           Follow new lines
+  my-app 2>&1 | tell-tail     Read a pipe
+  tell-tail --demo            Try sample logs
+{browser}
+Use --from start to include existing lines.
+Enter to inspect · Esc to go back
+Space to resume  · q to quit"
+    )
+}
+
 #[derive(Clone, Debug, Parser)]
 #[command(
     version,
-    after_help = "Start with one file or pipe
-  tell-tail app.log                     Watch new lines in the terminal
-  my-app 2>&1 | tell-tail               Watch a stream from stdin
-  tell-tail app.log --output web --open Open Watch in a browser (web build)
-
-In the terminal, press Enter to inspect an error, Esc to return and Space to resume.
-Press a in live Watch to add a second file. In the browser, choose Manage sources.
+    about = start_help(),
+    after_help = "Press a in live Watch to add a file. In a web build, use Manage sources in the browser.
 
 Agent activity
   tell-tail ai --open          Watch supported Codex and Claude Desktop logs

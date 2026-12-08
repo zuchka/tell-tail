@@ -25,7 +25,15 @@ fn run(args: &Args) -> io::Result<i32> {
         && args.path().is_none()
         && io::stdin().is_terminal()
     {
-        Args::command().print_help()?;
+        if io::stdout().is_terminal() && args.output == Output::Auto && args.file.is_none() {
+            writeln!(
+                io::stdout(),
+                "{}\n\nAll options  tell-tail --help",
+                tell_tail::cli::start_help()
+            )?;
+        } else {
+            Args::command().print_help()?;
+        }
         return Ok(0);
     }
     let use_tui = args.output == Output::Tui
