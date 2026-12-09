@@ -334,24 +334,24 @@ cargo test checkout_timeout -- --nocapture</div>
       </div>
       <div class="arch-grid">
         <div class="card">
-          <div class="stat-num tnum">5.89 MiB</div>
+          <div class="stat-num tnum">5.93 MiB</div>
           <h3>Single stripped binary</h3>
-          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, and the embedded Web UI (<code>6,172,400</code> bytes). Zero runtime dependencies.</p>
+          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, and the embedded Web UI (<code>6,222,432</code> bytes). Zero runtime dependencies.</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">6.47 MiB RSS</div>
+          <div class="stat-num tnum">6.52 MiB RSS</div>
           <h3>Flat idle footprint</h3>
           <p><code>25</code> total process FDs at idle; zero open handles on historical session logs under macOS’s <code>ulimit -n 256</code>.</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">6.9 ms</div>
+          <div class="stat-num tnum">5.7 ms</div>
           <h3>Cold FTS5 CLI query</h3>
           <p>Median end-to-end <code>tt query --failed --text upstream --limit 50 --json</code> over 10,000 scrubbed events (<code>5.4 MiB</code> WAL).</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">25.7k rec/s</div>
+          <div class="stat-num tnum">25.8k rec/s</div>
           <h3>Live scrubbed ingest</h3>
-          <p><code>25,741</code> mixed JSON/logfmt/text records/s (<code>2.53 MiB/s</code>) through all 6 scrubbing passes into SQLite WAL + FTS5.</p>
+          <p><code>25,814</code> mixed JSON/logfmt/text records/s (<code>2.54 MiB/s</code>) through all 6 scrubbing passes into SQLite WAL + FTS5.</p>
         </div>
       </div>
 

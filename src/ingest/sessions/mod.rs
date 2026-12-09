@@ -163,16 +163,16 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
     let notify_sig = signal.clone();
     let mut watcher: RecommendedWatcher =
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res {
-                if matches!(
+            if let Ok(ev) = res
+                && matches!(
                     ev.kind,
                     NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-                ) {
-                    let (lock, cvar) = &*notify_sig;
-                    if let Ok(mut st) = lock.lock() {
-                        st.woke = true;
-                        cvar.notify_one();
-                    }
+                )
+            {
+                let (lock, cvar) = &*notify_sig;
+                if let Ok(mut st) = lock.lock() {
+                    st.woke = true;
+                    cvar.notify_one();
                 }
             }
         })
@@ -277,10 +277,10 @@ fn scan_and_drain_roots<P: SessionParser>(
         }
     }
     for (_, file_path) in &candidates {
-        if let Some(parent) = file_path.parent() {
-            if desired_dirs.len() < limits.max_watched_dirs {
-                desired_dirs.insert(parent.to_path_buf());
-            }
+        if let Some(parent) = file_path.parent()
+            && desired_dirs.len() < limits.max_watched_dirs
+        {
+            desired_dirs.insert(parent.to_path_buf());
         }
     }
     recent_dirs.sort_by(|a, b| b.0.cmp(&a.0));

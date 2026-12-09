@@ -101,10 +101,10 @@ impl DesktopCodeManifestIndex {
 
     fn lookup(&mut self, session_id: Option<&str>, cwd: Option<&str>) -> Option<DesktopCodeMeta> {
         self.refresh_if_stale();
-        if let Some(sid) = session_id {
-            if let Some(meta) = self.by_session_id.get(sid) {
-                return Some(meta.clone());
-            }
+        if let Some(sid) = session_id
+            && let Some(meta) = self.by_session_id.get(sid)
+        {
+            return Some(meta.clone());
         }
         if let Some(c) = cwd {
             if let Some(meta) = self.by_worktree_path.get(c) {
@@ -199,15 +199,14 @@ fn lookup_desktop_code_session_in(
             if cwd.is_some_and(|c| c == wt) {
                 return Some(meta);
             }
-            if let Some(cc) = canon_cwd.as_deref() {
-                if wt == cc
+            if let Some(cc) = canon_cwd.as_deref()
+                && (wt == cc
                     || Path::new(wt)
                         .canonicalize()
                         .ok()
-                        .is_some_and(|p| p.to_string_lossy() == cc)
-                {
-                    return Some(meta);
-                }
+                        .is_some_and(|p| p.to_string_lossy() == cc))
+            {
+                return Some(meta);
             }
         }
     }
@@ -392,11 +391,11 @@ impl SessionParser for ClaudeParser {
         if let Some(aid) = doc.get("agentId").and_then(Value::as_str) {
             state.agent_id = Some(aid.to_string());
         }
-        if let Some(cwd) = doc.get("cwd").and_then(Value::as_str) {
-            if state.cwd.as_deref() != Some(cwd) {
-                state.cwd = Some(cwd.to_string());
-                state.scope = ProjectScope::from_cwd(Path::new(cwd));
-            }
+        if let Some(cwd) = doc.get("cwd").and_then(Value::as_str)
+            && state.cwd.as_deref() != Some(cwd)
+        {
+            state.cwd = Some(cwd.to_string());
+            state.scope = ProjectScope::from_cwd(Path::new(cwd));
         }
     }
 
@@ -435,12 +434,12 @@ impl SessionParser for ClaudeParser {
         if let Some(aid) = doc.get("agentId").and_then(Value::as_str) {
             state.agent_id = Some(aid.to_string());
         }
-        if let Some(cwd) = doc.get("cwd").and_then(Value::as_str) {
-            if state.cwd.as_deref() != Some(cwd) {
-                state.cwd = Some(cwd.to_string());
-                state.merged_origin_repo = None;
-                state.scope = ProjectScope::from_cwd(Path::new(cwd));
-            }
+        if let Some(cwd) = doc.get("cwd").and_then(Value::as_str)
+            && state.cwd.as_deref() != Some(cwd)
+        {
+            state.cwd = Some(cwd.to_string());
+            state.merged_origin_repo = None;
+            state.scope = ProjectScope::from_cwd(Path::new(cwd));
         }
 
         let session_id = state
@@ -455,20 +454,18 @@ impl SessionParser for ClaudeParser {
         // `.claude/worktrees/` or already-deleted worktree dirs) onto the manifest's `originCwd`
         // while keeping any existing worktree ProjectId in `state.scope.ids`.
         // Cached per file/repo so we never repeat `canonicalize` + `.git` walks on every line.
-        if let Some(meta) = desktop_meta.as_ref() {
-            if let Some(repo) = meta.repo_path.as_deref() {
-                if (state.scope.primary_id().is_none() || meta.worktree_path.is_some())
-                    && state.merged_origin_repo.as_deref() != Some(repo)
-                {
-                    let wt_name = meta
-                        .worktree_path
-                        .as_deref()
-                        .and_then(|p| Path::new(p).file_name())
-                        .map(|n| n.to_string_lossy().into_owned());
-                    state.scope.merge_origin_repo(Path::new(repo), wt_name);
-                    state.merged_origin_repo = Some(repo.to_string());
-                }
-            }
+        if let Some(meta) = desktop_meta.as_ref()
+            && let Some(repo) = meta.repo_path.as_deref()
+            && (state.scope.primary_id().is_none() || meta.worktree_path.is_some())
+            && state.merged_origin_repo.as_deref() != Some(repo)
+        {
+            let wt_name = meta
+                .worktree_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| n.to_string_lossy().into_owned());
+            state.scope.merge_origin_repo(Path::new(repo), wt_name);
+            state.merged_origin_repo = Some(repo.to_string());
         }
 
         if self.project_filter.is_some()
@@ -762,10 +759,10 @@ pub(crate) fn extract_claude_result_text(
     tool_use_result: Option<&Value>,
 ) -> String {
     if let Some(res) = tool_use_result {
-        if let Some(s) = res.as_str() {
-            if !s.is_empty() {
-                return s.to_string();
-            }
+        if let Some(s) = res.as_str()
+            && !s.is_empty()
+        {
+            return s.to_string();
         }
         let stdout = res.get("stdout").and_then(Value::as_str).unwrap_or("");
         let stderr = res.get("stderr").and_then(Value::as_str).unwrap_or("");
@@ -808,12 +805,11 @@ pub(crate) fn extract_claude_exit_code(text: &str, tool_use_result: Option<&Valu
             "Command exited with non-zero status code ",
             "exit status ",
         ] {
-            if let Some(rest) = t.strip_prefix(prefix) {
-                if let Some(tok) = rest.split_whitespace().next() {
-                    if let Ok(code) = tok.trim_end_matches([':', '.']).parse::<i32>() {
-                        return Some(code);
-                    }
-                }
+            if let Some(rest) = t.strip_prefix(prefix)
+                && let Some(tok) = rest.split_whitespace().next()
+                && let Ok(code) = tok.trim_end_matches([':', '.']).parse::<i32>()
+            {
+                return Some(code);
             }
         }
     }

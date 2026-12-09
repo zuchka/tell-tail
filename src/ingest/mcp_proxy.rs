@@ -357,10 +357,10 @@ fn extract_mcp_result_text(result: &Value) -> Option<String> {
     let items = result.get("content")?.as_array()?;
     let mut parts = Vec::new();
     for item in items {
-        if item.get("type").and_then(Value::as_str) == Some("text") {
-            if let Some(t) = item.get("text").and_then(Value::as_str) {
-                parts.push(t);
-            }
+        if item.get("type").and_then(Value::as_str) == Some("text")
+            && let Some(t) = item.get("text").and_then(Value::as_str)
+        {
+            parts.push(t);
         }
     }
     if parts.is_empty() {
@@ -591,17 +591,17 @@ where
             }
         }
     }
-    if let Some(rec) = grouper.flush() {
-        if rec.severity.is_failure() || rec.severity == Severity::Warn {
-            emit(stderr_record_event(
-                server_name,
-                session_id,
-                project_id,
-                rec.severity,
-                rec.headline,
-                rec.body,
-            ));
-        }
+    if let Some(rec) = grouper.flush()
+        && (rec.severity.is_failure() || rec.severity == Severity::Warn)
+    {
+        emit(stderr_record_event(
+            server_name,
+            session_id,
+            project_id,
+            rec.severity,
+            rec.headline,
+            rec.body,
+        ));
     }
     tail
 }

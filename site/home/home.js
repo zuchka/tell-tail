@@ -63,7 +63,7 @@ const installMethods = {
   },
   cargo: {
     cmd: "cargo install tell-tail --locked\ntt .",
-    note: "Rust 1.86+ · add --no-default-features for headless TUI/CLI only",
+    note: "Rust 1.89+ · add --no-default-features for headless TUI/CLI only",
   },
   demo: {
     cmd: "tt demo --web --open",

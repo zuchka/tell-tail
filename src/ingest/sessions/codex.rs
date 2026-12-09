@@ -89,11 +89,11 @@ impl SessionParser for CodexParser {
                 }
             }
             "turn_context" => {
-                if let Some(cwd) = payload.get("cwd").and_then(Value::as_str) {
-                    if state.cwd.as_deref() != Some(cwd) {
-                        state.cwd = Some(cwd.to_string());
-                        state.scope = ProjectScope::from_cwd(Path::new(cwd));
-                    }
+                if let Some(cwd) = payload.get("cwd").and_then(Value::as_str)
+                    && state.cwd.as_deref() != Some(cwd)
+                {
+                    state.cwd = Some(cwd.to_string());
+                    state.scope = ProjectScope::from_cwd(Path::new(cwd));
                 }
             }
             _ => {}
@@ -146,11 +146,11 @@ impl SessionParser for CodexParser {
             return Vec::new();
         }
         if record_type == "turn_context" {
-            if let Some(cwd) = payload.get("cwd").and_then(Value::as_str) {
-                if state.cwd.as_deref() != Some(cwd) {
-                    state.cwd = Some(cwd.to_string());
-                    state.scope = ProjectScope::from_cwd(Path::new(cwd));
-                }
+            if let Some(cwd) = payload.get("cwd").and_then(Value::as_str)
+                && state.cwd.as_deref() != Some(cwd)
+            {
+                state.cwd = Some(cwd.to_string());
+                state.scope = ProjectScope::from_cwd(Path::new(cwd));
             }
             return Vec::new();
         }
@@ -290,10 +290,10 @@ fn handle_response_item(
                 || output_text.contains("apply_patch verification failed")
                 || exit_code.is_some_and(|c| c != 0);
 
-            if !summary.is_empty() {
-                if let Some(code) = exit_code.filter(|&c| c != 0) {
-                    summary.push_str(&format!(" (exit {code})"));
-                }
+            if !summary.is_empty()
+                && let Some(code) = exit_code.filter(|&c| c != 0)
+            {
+                summary.push_str(&format!(" (exit {code})"));
             }
 
             vec![NewEvent {
@@ -648,21 +648,21 @@ fn format_codex_input(tool_name: &str, raw: &str) -> (Option<RawBlob>, String) {
 
 /// Codex `function_call_output.output` is often a JSON string `{"output":"...","metadata":{"exit_code":1,"duration_seconds":0.42}}`.
 fn unpack_codex_output(raw: &str) -> (String, Option<i32>, Option<i64>) {
-    if let Ok(val) = serde_json::from_str::<Value>(raw) {
-        if let Some(obj) = val.as_object() {
-            let exit = obj
-                .get("metadata")
-                .and_then(|m| m.get("exit_code"))
-                .and_then(Value::as_i64)
-                .map(|n| n as i32);
-            let dur = obj
-                .get("metadata")
-                .and_then(|m| m.get("duration_seconds"))
-                .and_then(Value::as_f64)
-                .map(|s| (s * 1000.0).round() as i64);
-            if let Some(out) = obj.get("output").and_then(Value::as_str) {
-                return (out.to_string(), exit, dur);
-            }
+    if let Ok(val) = serde_json::from_str::<Value>(raw)
+        && let Some(obj) = val.as_object()
+    {
+        let exit = obj
+            .get("metadata")
+            .and_then(|m| m.get("exit_code"))
+            .and_then(Value::as_i64)
+            .map(|n| n as i32);
+        let dur = obj
+            .get("metadata")
+            .and_then(|m| m.get("duration_seconds"))
+            .and_then(Value::as_f64)
+            .map(|s| (s * 1000.0).round() as i64);
+        if let Some(out) = obj.get("output").and_then(Value::as_str) {
+            return (out.to_string(), exit, dur);
         }
     }
     (raw.to_string(), None, None)
@@ -896,10 +896,10 @@ fn handle_mcp_tool_call_end(
 /// Extract exit code from Codex shell tool output (`Process exited with code N`).
 pub fn parse_codex_exit_code(output: &str) -> Option<i32> {
     for line in output.lines().take(12) {
-        if let Some(rest) = line.trim().strip_prefix("Process exited with code ") {
-            if let Ok(code) = rest.trim().parse::<i32>() {
-                return Some(code);
-            }
+        if let Some(rest) = line.trim().strip_prefix("Process exited with code ")
+            && let Ok(code) = rest.trim().parse::<i32>()
+        {
+            return Some(code);
         }
     }
     None

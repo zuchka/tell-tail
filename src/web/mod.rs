@@ -280,10 +280,10 @@ fn cookie_header_matches(headers: &axum::http::HeaderMap, expected: &str) -> boo
         if let Ok(s) = hdr.to_str() {
             for part in s.split(';') {
                 let part = part.trim();
-                if let Some(val) = part.strip_prefix("tt_session=") {
-                    if ct_eq(val.as_bytes(), expected.as_bytes()) {
-                        return true;
-                    }
+                if let Some(val) = part.strip_prefix("tt_session=")
+                    && ct_eq(val.as_bytes(), expected.as_bytes())
+                {
+                    return true;
                 }
             }
         }

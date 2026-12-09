@@ -103,11 +103,11 @@ impl AppState {
     }
 
     pub fn select_seq_or_clamp(&mut self, prev_seq: Option<u64>) {
-        if let Some(seq) = prev_seq {
-            if let Some(pos) = self.events.iter().position(|e| e.seq == seq) {
-                self.selected_idx = pos;
-                return;
-            }
+        if let Some(seq) = prev_seq
+            && let Some(pos) = self.events.iter().position(|e| e.seq == seq)
+        {
+            self.selected_idx = pos;
+            return;
         }
         if self.selected_idx >= self.events.len() {
             self.selected_idx = self.events.len().saturating_sub(1);
@@ -500,28 +500,28 @@ pub fn build_inspector_lines(
     lines.push(Line::from(Span::styled(meta, p.muted())));
     lines.push(Line::from(Span::styled(ev.summary.clone(), p.text())));
 
-    if matches!(tab, InspectorTab::All | InspectorTab::Input) {
-        if let Some(inp) = &detail.input {
-            lines.push(Line::from(""));
-            lines.push(section_header(
-                &format!("INPUT ({})", inp.kind.as_str()),
-                inp.truncated,
-                p,
-            ));
-            render_blob_lines(inp, p, &mut lines);
-        }
+    if matches!(tab, InspectorTab::All | InspectorTab::Input)
+        && let Some(inp) = &detail.input
+    {
+        lines.push(Line::from(""));
+        lines.push(section_header(
+            &format!("INPUT ({})", inp.kind.as_str()),
+            inp.truncated,
+            p,
+        ));
+        render_blob_lines(inp, p, &mut lines);
     }
 
-    if matches!(tab, InspectorTab::All | InspectorTab::Output) {
-        if let Some(out) = &detail.output {
-            lines.push(Line::from(""));
-            lines.push(section_header(
-                &format!("OUTPUT ({})", out.kind.as_str()),
-                out.truncated,
-                p,
-            ));
-            render_blob_lines(out, p, &mut lines);
-        }
+    if matches!(tab, InspectorTab::All | InspectorTab::Output)
+        && let Some(out) = &detail.output
+    {
+        lines.push(Line::from(""));
+        lines.push(section_header(
+            &format!("OUTPUT ({})", out.kind.as_str()),
+            out.truncated,
+            p,
+        ));
+        render_blob_lines(out, p, &mut lines);
     }
 
     lines
@@ -630,18 +630,18 @@ fn local_utc_offset_secs() -> i64 {
     *OFFSET.get_or_init(|| {
         #[cfg(unix)]
         {
-            if let Ok(out) = std::process::Command::new("date").arg("+%z").output() {
-                if let Ok(s) = std::str::from_utf8(&out.stdout) {
-                    let s = s.trim();
-                    if s.len() == 5 {
-                        let sign = match &s[0..1] {
-                            "+" => 1i64,
-                            "-" => -1i64,
-                            _ => return 0,
-                        };
-                        if let (Ok(hh), Ok(mm)) = (s[1..3].parse::<i64>(), s[3..5].parse::<i64>()) {
-                            return sign * (hh * 3600 + mm * 60);
-                        }
+            if let Ok(out) = std::process::Command::new("date").arg("+%z").output()
+                && let Ok(s) = std::str::from_utf8(&out.stdout)
+            {
+                let s = s.trim();
+                if s.len() == 5 {
+                    let sign = match &s[0..1] {
+                        "+" => 1i64,
+                        "-" => -1i64,
+                        _ => return 0,
+                    };
+                    if let (Ok(hh), Ok(mm)) = (s[1..3].parse::<i64>(), s[3..5].parse::<i64>()) {
+                        return sign * (hh * 3600 + mm * 60);
                     }
                 }
             }

@@ -206,14 +206,13 @@ impl AntigravityParser {
         {
             return true;
         }
-        if let Ok(canon) = path.canonicalize() {
-            if self
+        if let Ok(canon) = path.canonicalize()
+            && self
                 .ignored_prefixes
                 .iter()
                 .any(|pref| canon.starts_with(pref))
-            {
-                return true;
-            }
+        {
+            return true;
         }
         false
     }
@@ -267,13 +266,12 @@ impl AntigravityParser {
             .get("cwd")
             .and_then(Value::as_str)
             .or_else(|| doc.pointer("/workspacePaths/0").and_then(Value::as_str))
+            && state.cwd.as_deref() != Some(cwd)
         {
-            if state.cwd.as_deref() != Some(cwd) {
-                let scope = ProjectScope::from_cwd(Path::new(cwd));
-                if scope.primary_id().is_some() {
-                    state.cwd = Some(cwd.to_string());
-                    state.scope = scope;
-                }
+            let scope = ProjectScope::from_cwd(Path::new(cwd));
+            if scope.primary_id().is_some() {
+                state.cwd = Some(cwd.to_string());
+                state.scope = scope;
             }
         }
         if state.scope.has_git_root() {
@@ -415,10 +413,9 @@ impl SessionParser for AntigravityParser {
                     let status_s = doc.get("status").and_then(Value::as_str).unwrap_or("DONE");
                     if !pending.suppressed
                         && matches!(status_s, "RUNNING" | "PENDING" | "IN_PROGRESS")
+                        && let Some(tid) = extract_background_task_id(&body)
                     {
-                        if let Some(tid) = extract_background_task_id(&body) {
-                            record_bg_task(&mut state.bg_tasks, tid, pending);
-                        }
+                        record_bg_task(&mut state.bg_tasks, tid, pending);
                     }
                 }
                 if let Some(cancelled_tid) = extract_cancelled_task_id(&body) {
@@ -547,106 +544,106 @@ impl SessionParser for AntigravityParser {
             "GENERIC" => {
                 let raw_content = doc.get("content").and_then(Value::as_str).unwrap_or("");
                 let (body, hdr_dur_ms) = strip_timestamp_headers(raw_content);
-                if let Some(pending) = state.pending_queue.pop_front() {
-                    if !pending.suppressed {
-                        let exit_code = extract_antigravity_exit_code(&body);
-                        let status_s = doc.get("status").and_then(Value::as_str).unwrap_or("DONE");
-                        let host_status = match status_s {
-                            "RUNNING" | "PENDING" | "IN_PROGRESS" => HostStatus::Running,
-                            "ERROR" | "FAILED" => HostStatus::Failed,
-                            "CANCELLED" | "CANCELED" => HostStatus::Cancelled,
-                            "DENIED" | "REJECTED" => HostStatus::Denied,
-                            _ => HostStatus::Completed,
-                        };
-                        if host_status == HostStatus::Running {
-                            if let Some(tid) = extract_background_task_id(&body) {
-                                record_bg_task(&mut state.bg_tasks, tid, pending.clone());
-                            }
-                        }
-                        let explicit_err = matches!(host_status, HostStatus::Failed)
-                            || exit_code.is_some_and(|c| c != 0)
-                            || looks_like_tool_error(&body);
-
-                        let (tool_error, duration_ms) = if host_status == HostStatus::Running {
-                            (None, None)
-                        } else {
-                            let dur = hdr_dur_ms.or_else(|| {
-                                Some(ts_ms.saturating_sub(pending.started_ms))
-                                    .filter(|&d| (0..=3_600_000).contains(&d))
-                            });
-                            (Some(explicit_err), dur)
-                        };
-
-                        let mut summary = pending.summary;
-                        if let Some(code) = exit_code.filter(|&c| c != 0) {
-                            summary.push_str(&format!(" (exit {code})"));
-                        } else if explicit_err && host_status == HostStatus::Completed {
-                            summary.push_str(" (error)");
-                        }
-
-                        events.push(NewEvent {
-                            ts_ms,
-                            project_id: project_id.clone(),
-                            source_kind: SourceKind::Agent,
-                            source_name: "antigravity".into(),
-                            session_id: session_id.clone(),
-                            call_id: Some(pending.call_id),
-                            parent_call_id: None,
-                            event_kind: EventKind::ToolCall,
-                            tool_name: Some(pending.tool_name),
-                            host_status: Some(host_status),
-                            tool_error,
-                            exit_code,
-                            duration_ms,
-                            severity: None,
-                            summary: sanitize_summary(&summary),
-                            input: pending.input,
-                            output: (!body.is_empty())
-                                .then(|| RawBlob::new(BlobKind::Output, body.clone())),
-                            metadata: Some(serde_json::json!({
-                                "transport": "transcript-jsonl",
-                                "surface": surface.as_str(),
-                                "model": state.model,
-                                "subagent": pending.subagent,
-                                "cwd": state.cwd,
-                            })),
-                        });
+                if let Some(pending) = state.pending_queue.pop_front()
+                    && !pending.suppressed
+                {
+                    let exit_code = extract_antigravity_exit_code(&body);
+                    let status_s = doc.get("status").and_then(Value::as_str).unwrap_or("DONE");
+                    let host_status = match status_s {
+                        "RUNNING" | "PENDING" | "IN_PROGRESS" => HostStatus::Running,
+                        "ERROR" | "FAILED" => HostStatus::Failed,
+                        "CANCELLED" | "CANCELED" => HostStatus::Cancelled,
+                        "DENIED" | "REJECTED" => HostStatus::Denied,
+                        _ => HostStatus::Completed,
+                    };
+                    if host_status == HostStatus::Running
+                        && let Some(tid) = extract_background_task_id(&body)
+                    {
+                        record_bg_task(&mut state.bg_tasks, tid, pending.clone());
                     }
+                    let explicit_err = matches!(host_status, HostStatus::Failed)
+                        || exit_code.is_some_and(|c| c != 0)
+                        || looks_like_tool_error(&body);
+
+                    let (tool_error, duration_ms) = if host_status == HostStatus::Running {
+                        (None, None)
+                    } else {
+                        let dur = hdr_dur_ms.or_else(|| {
+                            Some(ts_ms.saturating_sub(pending.started_ms))
+                                .filter(|&d| (0..=3_600_000).contains(&d))
+                        });
+                        (Some(explicit_err), dur)
+                    };
+
+                    let mut summary = pending.summary;
+                    if let Some(code) = exit_code.filter(|&c| c != 0) {
+                        summary.push_str(&format!(" (exit {code})"));
+                    } else if explicit_err && host_status == HostStatus::Completed {
+                        summary.push_str(" (error)");
+                    }
+
+                    events.push(NewEvent {
+                        ts_ms,
+                        project_id: project_id.clone(),
+                        source_kind: SourceKind::Agent,
+                        source_name: "antigravity".into(),
+                        session_id: session_id.clone(),
+                        call_id: Some(pending.call_id),
+                        parent_call_id: None,
+                        event_kind: EventKind::ToolCall,
+                        tool_name: Some(pending.tool_name),
+                        host_status: Some(host_status),
+                        tool_error,
+                        exit_code,
+                        duration_ms,
+                        severity: None,
+                        summary: sanitize_summary(&summary),
+                        input: pending.input,
+                        output: (!body.is_empty())
+                            .then(|| RawBlob::new(BlobKind::Output, body.clone())),
+                        metadata: Some(serde_json::json!({
+                            "transport": "transcript-jsonl",
+                            "surface": surface.as_str(),
+                            "model": state.model,
+                            "subagent": pending.subagent,
+                            "cwd": state.cwd,
+                        })),
+                    });
                 }
                 // If `manage_task` killed/cancelled a previously backgrounded command, transition
                 // the original background call from `Running` -> `Cancelled`.
-                if let Some(cancelled_tid) = extract_cancelled_task_id(&body) {
-                    if let Some(bg) = state.bg_tasks.remove(&cancelled_tid) {
-                        let dur = Some(ts_ms.saturating_sub(bg.started_ms))
-                            .filter(|&d| (0..=3_600_000).contains(&d));
-                        events.push(NewEvent {
-                            ts_ms,
-                            project_id: project_id.clone(),
-                            source_kind: SourceKind::Agent,
-                            source_name: "antigravity".into(),
-                            session_id: session_id.clone(),
-                            call_id: Some(bg.call_id),
-                            parent_call_id: None,
-                            event_kind: EventKind::ToolCall,
-                            tool_name: Some(bg.tool_name),
-                            host_status: Some(HostStatus::Cancelled),
-                            tool_error: Some(false),
-                            exit_code: None,
-                            duration_ms: dur,
-                            severity: None,
-                            summary: sanitize_summary(&bg.summary),
-                            input: bg.input,
-                            output: Some(RawBlob::new(BlobKind::Output, body)),
-                            metadata: Some(serde_json::json!({
-                                "transport": "transcript-jsonl",
-                                "surface": surface.as_str(),
-                                "model": state.model,
-                                "subagent": bg.subagent,
-                                "task_id": cancelled_tid,
-                                "cwd": state.cwd,
-                            })),
-                        });
-                    }
+                if let Some(cancelled_tid) = extract_cancelled_task_id(&body)
+                    && let Some(bg) = state.bg_tasks.remove(&cancelled_tid)
+                {
+                    let dur = Some(ts_ms.saturating_sub(bg.started_ms))
+                        .filter(|&d| (0..=3_600_000).contains(&d));
+                    events.push(NewEvent {
+                        ts_ms,
+                        project_id: project_id.clone(),
+                        source_kind: SourceKind::Agent,
+                        source_name: "antigravity".into(),
+                        session_id: session_id.clone(),
+                        call_id: Some(bg.call_id),
+                        parent_call_id: None,
+                        event_kind: EventKind::ToolCall,
+                        tool_name: Some(bg.tool_name),
+                        host_status: Some(HostStatus::Cancelled),
+                        tool_error: Some(false),
+                        exit_code: None,
+                        duration_ms: dur,
+                        severity: None,
+                        summary: sanitize_summary(&bg.summary),
+                        input: bg.input,
+                        output: Some(RawBlob::new(BlobKind::Output, body)),
+                        metadata: Some(serde_json::json!({
+                            "transport": "transcript-jsonl",
+                            "surface": surface.as_str(),
+                            "model": state.model,
+                            "subagent": bg.subagent,
+                            "task_id": cancelled_tid,
+                            "cwd": state.cwd,
+                        })),
+                    });
                 }
             }
             "SYSTEM_MESSAGE" => {
@@ -779,10 +776,11 @@ fn record_bg_task(
     tid: String,
     pending: PendingAgCall,
 ) {
-    if bg_tasks.len() >= MAX_BG_TASKS_PER_FILE && !bg_tasks.contains_key(&tid) {
-        if let Some(first) = bg_tasks.keys().next().cloned() {
-            bg_tasks.remove(&first);
-        }
+    if bg_tasks.len() >= MAX_BG_TASKS_PER_FILE
+        && !bg_tasks.contains_key(&tid)
+        && let Some(first) = bg_tasks.keys().next().cloned()
+    {
+        bg_tasks.remove(&first);
     }
     bg_tasks.insert(tid, pending);
 }
@@ -805,16 +803,16 @@ fn extract_background_task_id(body: &str) -> Option<String> {
 fn extract_cancelled_task_id(body: &str) -> Option<String> {
     for line in body.lines().take(5) {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("Task \"") {
-            if let Some((tid, after)) = rest.split_once('"') {
-                let after_low = after.trim().to_ascii_lowercase();
-                if (after_low.starts_with("cancelled")
-                    || after_low.starts_with("canceled")
-                    || after_low.starts_with("killed"))
-                    && !tid.is_empty()
-                {
-                    return Some(tid.to_string());
-                }
+        if let Some(rest) = t.strip_prefix("Task \"")
+            && let Some((tid, after)) = rest.split_once('"')
+        {
+            let after_low = after.trim().to_ascii_lowercase();
+            if (after_low.starts_with("cancelled")
+                || after_low.starts_with("canceled")
+                || after_low.starts_with("killed"))
+                && !tid.is_empty()
+            {
+                return Some(tid.to_string());
             }
         }
     }
@@ -909,14 +907,14 @@ fn parse_system_task_notifications(content: &str) -> Vec<SystemTaskNotification>
             }
         }
 
-        if let Some(tid) = sender {
-            if !matched_tids.contains(&tid) {
-                out.push(SystemTaskNotification {
-                    task_id: tid,
-                    kind: SysTaskKind::SenderPrompt,
-                    body: raw_body.to_string(),
-                });
-            }
+        if let Some(tid) = sender
+            && !matched_tids.contains(&tid)
+        {
+            out.push(SystemTaskNotification {
+                task_id: tid,
+                kind: SysTaskKind::SenderPrompt,
+                body: raw_body.to_string(),
+            });
         }
     }
 
@@ -970,11 +968,11 @@ fn parse_antigravity_duration_ms(body: &str) -> Option<i64> {
                     total_ms += (v * 1000.0).round() as i64;
                     matched = true;
                 }
-            } else if let Some(m_s) = tok.strip_suffix('m') {
-                if let Ok(v) = m_s.parse::<i64>() {
-                    total_ms += v * 60_000;
-                    matched = true;
-                }
+            } else if let Some(m_s) = tok.strip_suffix('m')
+                && let Ok(v) = m_s.parse::<i64>()
+            {
+                total_ms += v * 60_000;
+                matched = true;
             }
         }
         if matched && (0..=3_600_000).contains(&total_ms) {
@@ -1043,10 +1041,12 @@ fn is_subagent_tool(name: &str) -> bool {
 fn unwrap_arg_str(val: &Value) -> Option<String> {
     match val {
         Value::String(s) => {
-            if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
-                if let Ok(unquoted) = serde_json::from_str::<String>(s) {
-                    return Some(unquoted);
-                }
+            if s.len() >= 2
+                && s.starts_with('"')
+                && s.ends_with('"')
+                && let Ok(unquoted) = serde_json::from_str::<String>(s)
+            {
+                return Some(unquoted);
             }
             Some(s.clone())
         }
@@ -1267,12 +1267,11 @@ fn split_first_line(s: &str) -> Option<(&str, &str)> {
 fn extract_antigravity_exit_code(body: &str) -> Option<i32> {
     for line in body.lines().take(10) {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("Command exited with code ") {
-            if let Some(tok) = rest.split_whitespace().next() {
-                if let Ok(code) = tok.trim_end_matches(['.', ':']).parse::<i32>() {
-                    return Some(code);
-                }
-            }
+        if let Some(rest) = t.strip_prefix("Command exited with code ")
+            && let Some(tok) = rest.split_whitespace().next()
+            && let Ok(code) = tok.trim_end_matches(['.', ':']).parse::<i32>()
+        {
+            return Some(code);
         }
     }
     None

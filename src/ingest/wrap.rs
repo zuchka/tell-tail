@@ -356,34 +356,34 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
     for ev in eof_batch {
         ipc::deliver_event_best_effort(ev, Some(&store));
     }
-    if let Some(rec) = grouper.flush() {
-        if rec.severity.is_failure() || rec.severity == Severity::Warn {
-            ipc::deliver_event_best_effort(
-                NewEvent {
-                    ts_ms: now_ms(),
-                    project_id,
-                    source_kind: SourceKind::Process,
-                    source_name: source_name.to_string(),
-                    session_id: None,
-                    call_id: None,
-                    parent_call_id: None,
-                    event_kind: EventKind::ProcessOutput,
-                    tool_name: None,
-                    host_status: None,
-                    tool_error: None,
-                    exit_code: None,
-                    duration_ms: None,
-                    severity: Some(rec.severity),
-                    summary: rec.headline,
-                    input: None,
-                    output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
-                    metadata: Some(serde_json::json!({
-                        "stream": if is_stderr { "stderr" } else { "stdout" }
-                    })),
-                },
-                Some(&store),
-            );
-        }
+    if let Some(rec) = grouper.flush()
+        && (rec.severity.is_failure() || rec.severity == Severity::Warn)
+    {
+        ipc::deliver_event_best_effort(
+            NewEvent {
+                ts_ms: now_ms(),
+                project_id,
+                source_kind: SourceKind::Process,
+                source_name: source_name.to_string(),
+                session_id: None,
+                call_id: None,
+                parent_call_id: None,
+                event_kind: EventKind::ProcessOutput,
+                tool_name: None,
+                host_status: None,
+                tool_error: None,
+                exit_code: None,
+                duration_ms: None,
+                severity: Some(rec.severity),
+                summary: rec.headline,
+                input: None,
+                output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
+                metadata: Some(serde_json::json!({
+                    "stream": if is_stderr { "stderr" } else { "stdout" }
+                })),
+            },
+            Some(&store),
+        );
     }
 }
 

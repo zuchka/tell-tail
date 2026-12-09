@@ -165,10 +165,9 @@ impl CursorWorkspaceResolver {
             .slug_to_path
             .get(slug)
             .or_else(|| self.slug_to_path.get(norm))
+            && p.is_dir()
         {
-            if p.is_dir() {
-                return Some(p.clone());
-            }
+            return Some(p.clone());
         }
         let resolved = greedy_unmangle_slug(norm)?;
         self.slug_to_path.insert(norm.to_string(), resolved.clone());
@@ -245,12 +244,13 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -330,12 +330,12 @@ fn greedy_unmangle_slug(slug: &str) -> Option<PathBuf> {
                     })
                     .collect();
                 for cand in [name_s.as_ref(), normalized.as_str()] {
-                    if let Some(after) = remaining.strip_prefix(cand) {
-                        if after.is_empty() || after.starts_with('-') {
-                            let matched_len = cand.len();
-                            if best.as_ref().is_none_or(|(b, _)| matched_len > *b) {
-                                best = Some((matched_len, entry.path()));
-                            }
+                    if let Some(after) = remaining.strip_prefix(cand)
+                        && (after.is_empty() || after.starts_with('-'))
+                    {
+                        let matched_len = cand.len();
+                        if best.as_ref().is_none_or(|(b, _)| matched_len > *b) {
+                            best = Some((matched_len, entry.path()));
                         }
                     }
                 }
@@ -398,15 +398,14 @@ impl CursorTranscriptParser {
         if state.session_id.is_none() {
             state.session_id = cursor_session_id_from_path(file);
         }
-        if state.scope.primary_id().is_none() {
-            if let Some(slug) = cursor_slug_from_path(file) {
-                if let Some(resolved) = self.resolver.resolve_slug(&slug) {
-                    let scope = ProjectScope::from_cwd(&resolved);
-                    if scope.primary_id().is_some() {
-                        state.cwd = Some(resolved.to_string_lossy().into_owned());
-                        state.scope = scope;
-                    }
-                }
+        if state.scope.primary_id().is_none()
+            && let Some(slug) = cursor_slug_from_path(file)
+            && let Some(resolved) = self.resolver.resolve_slug(&slug)
+        {
+            let scope = ProjectScope::from_cwd(&resolved);
+            if scope.primary_id().is_some() {
+                state.cwd = Some(resolved.to_string_lossy().into_owned());
+                state.scope = scope;
             }
         }
     }
@@ -774,10 +773,10 @@ pub(crate) fn infer_scope_from_cursor_args(args: &Value) -> Option<(String, Proj
         "target_file",
         "relative_workspace_path",
     ] {
-        if let Some(raw) = args.get(key).and_then(Value::as_str) {
-            if let Some(found) = scope_from_abs_path(raw) {
-                return Some(found);
-            }
+        if let Some(raw) = args.get(key).and_then(Value::as_str)
+            && let Some(found) = scope_from_abs_path(raw)
+        {
+            return Some(found);
         }
     }
     None
@@ -785,10 +784,10 @@ pub(crate) fn infer_scope_from_cursor_args(args: &Value) -> Option<(String, Proj
 
 pub(crate) fn infer_scope_from_cursor_result(result: &Value) -> Option<(String, ProjectScope)> {
     for key in ["resultingWorkingDirectory", "cwd", "workingDirectory"] {
-        if let Some(raw) = result.get(key).and_then(Value::as_str) {
-            if let Some(found) = scope_from_abs_path(raw) {
-                return Some(found);
-            }
+        if let Some(raw) = result.get(key).and_then(Value::as_str)
+            && let Some(found) = scope_from_abs_path(raw)
+        {
+            return Some(found);
         }
     }
     None
@@ -828,10 +827,10 @@ fn cursor_session_id_from_path(path: &Path) -> Option<String> {
         .collect();
     if let Some(sub_idx) = comps.iter().position(|c| c == "subagents") {
         // `<session-uuid>/subagents/<subagent-id>.jsonl` -> parent `<session-uuid>`
-        if let Some(parent_idx) = sub_idx.checked_sub(1) {
-            if comps[parent_idx] != "agent-transcripts" {
-                return Some(comps[parent_idx].clone());
-            }
+        if let Some(parent_idx) = sub_idx.checked_sub(1)
+            && comps[parent_idx] != "agent-transcripts"
+        {
+            return Some(comps[parent_idx].clone());
         }
     }
     path.file_stem().map(|s| s.to_string_lossy().into_owned())
@@ -1038,10 +1037,10 @@ pub(crate) fn extract_cursor_result_blob(val: Option<&Value>) -> Option<RawBlob>
                 return None;
             }
             // Cursor `toolFormerData.result` is often a JSON-encoded string!
-            if trimmed.starts_with('{') || trimmed.starts_with('[') {
-                if let Ok(inner) = serde_json::from_str::<Value>(trimmed) {
-                    return extract_cursor_result_value(&inner);
-                }
+            if (trimmed.starts_with('{') || trimmed.starts_with('['))
+                && let Ok(inner) = serde_json::from_str::<Value>(trimmed)
+            {
+                return extract_cursor_result_value(&inner);
             }
             Some(RawBlob::new(BlobKind::Output, s.clone()))
         }
@@ -1118,12 +1117,12 @@ pub(crate) fn extract_cursor_error_text(val: Option<&Value>) -> String {
     };
     match v {
         Value::String(s) => {
-            if s.trim_start().starts_with('{') {
-                if let Ok(inner) = serde_json::from_str::<Value>(s) {
-                    let extracted = extract_cursor_error_object(&inner);
-                    if !extracted.is_empty() {
-                        return extracted;
-                    }
+            if s.trim_start().starts_with('{')
+                && let Ok(inner) = serde_json::from_str::<Value>(s)
+            {
+                let extracted = extract_cursor_error_object(&inner);
+                if !extracted.is_empty() {
+                    return extracted;
                 }
             }
             s.clone()
@@ -1165,23 +1164,22 @@ fn extract_cursor_result_object(obj: &Value) -> String {
         .or_else(|| obj.get("aggregatedOutput"))
         .or_else(|| obj.get("result"))
         .and_then(Value::as_str)
+        && !out.is_empty()
     {
-        if !out.is_empty() {
-            return out.to_string();
-        }
+        return out.to_string();
     }
-    if let Some(diff_s) = obj.get("diff").and_then(Value::as_str) {
-        if !diff_s.is_empty() {
-            return diff_s.to_string();
-        }
+    if let Some(diff_s) = obj.get("diff").and_then(Value::as_str)
+        && !diff_s.is_empty()
+    {
+        return diff_s.to_string();
     }
     if let Some(diff_chunks) = extract_cursor_diff_chunks(obj) {
         return diff_chunks;
     }
-    if let Some(contents) = obj.get("contents").and_then(Value::as_str) {
-        if !contents.is_empty() {
-            return contents.to_string();
-        }
+    if let Some(contents) = obj.get("contents").and_then(Value::as_str)
+        && !contents.is_empty()
+    {
+        return contents.to_string();
     }
     if let Some(files) = obj.get("files").and_then(Value::as_array) {
         let names: Vec<String> = files
@@ -1281,18 +1279,15 @@ pub(crate) fn extract_cursor_exit_code(text: &str, obj: Option<&Value>) -> Optio
         {
             return Some(code as i32);
         }
-        if let Some(res_s) = v.get("result").and_then(Value::as_str) {
-            if res_s.trim_start().starts_with('{') {
-                if let Ok(inner) = serde_json::from_str::<Value>(res_s) {
-                    if let Some(code) = inner
-                        .get("exitCode")
-                        .or_else(|| inner.get("exit_code"))
-                        .and_then(Value::as_i64)
-                    {
-                        return Some(code as i32);
-                    }
-                }
-            }
+        if let Some(res_s) = v.get("result").and_then(Value::as_str)
+            && res_s.trim_start().starts_with('{')
+            && let Ok(inner) = serde_json::from_str::<Value>(res_s)
+            && let Some(code) = inner
+                .get("exitCode")
+                .or_else(|| inner.get("exit_code"))
+                .and_then(Value::as_i64)
+        {
+            return Some(code as i32);
         }
     }
     for line in text.lines().take(10) {
@@ -1303,12 +1298,11 @@ pub(crate) fn extract_cursor_exit_code(text: &str, obj: Option<&Value>) -> Optio
             "exit status ",
             "Process exited with code ",
         ] {
-            if let Some(rest) = t.strip_prefix(prefix) {
-                if let Some(tok) = rest.split_whitespace().next() {
-                    if let Ok(code) = tok.trim_end_matches(['.', ':']).parse::<i32>() {
-                        return Some(code);
-                    }
-                }
+            if let Some(rest) = t.strip_prefix(prefix)
+                && let Some(tok) = rest.split_whitespace().next()
+                && let Ok(code) = tok.trim_end_matches(['.', ':']).parse::<i32>()
+            {
+                return Some(code);
             }
         }
     }

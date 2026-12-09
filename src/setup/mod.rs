@@ -150,11 +150,10 @@ pub fn enable_claude_hooks(settings_path: &Path, tt_binary: &str) -> io::Result<
                         if is_ours
                             && h.get("command").and_then(Value::as_str)
                                 != Some(command_str.as_str())
+                            && let Some(obj) = h.as_object_mut()
                         {
-                            if let Some(obj) = h.as_object_mut() {
-                                obj.insert("command".into(), Value::String(command_str.clone()));
-                                changed = true;
-                            }
+                            obj.insert("command".into(), Value::String(command_str.clone()));
+                            changed = true;
                         }
                     }
                 }
@@ -253,22 +252,22 @@ pub fn inspect_claude_hooks(settings_path: &Path) -> ClaudeHookHealth {
             for entry in arr {
                 if let Some(list) = entry.get("hooks").and_then(Value::as_array) {
                     for h in list {
-                        if let Some(cmd) = h.get("command").and_then(Value::as_str) {
-                            if let Some(prefix) = cmd.strip_suffix(HOOK_MARKER) {
-                                let bin = prefix
-                                    .trim()
-                                    .trim_matches('"')
-                                    .replace("\\\"", "\"")
-                                    .replace("\\\\", "\\");
-                                let binary_exists = Path::new(&bin).is_file();
-                                let binary_volatile = is_volatile_build_path(&bin);
-                                return ClaudeHookHealth {
-                                    installed: true,
-                                    binary_path: Some(bin),
-                                    binary_exists,
-                                    binary_volatile,
-                                };
-                            }
+                        if let Some(cmd) = h.get("command").and_then(Value::as_str)
+                            && let Some(prefix) = cmd.strip_suffix(HOOK_MARKER)
+                        {
+                            let bin = prefix
+                                .trim()
+                                .trim_matches('"')
+                                .replace("\\\"", "\"")
+                                .replace("\\\\", "\\");
+                            let binary_exists = Path::new(&bin).is_file();
+                            let binary_volatile = is_volatile_build_path(&bin);
+                            return ClaudeHookHealth {
+                                installed: true,
+                                binary_path: Some(bin),
+                                binary_exists,
+                                binary_volatile,
+                            };
                         }
                     }
                 }
@@ -333,17 +332,16 @@ pub fn parse_claude_hook_payload(raw: &[u8]) -> Option<NewEvent> {
     let mut scope = cwd
         .map(|p| ProjectScope::from_cwd(Path::new(p)))
         .unwrap_or_default();
-    if let Some(meta) = desktop_meta.as_ref() {
-        if let Some(repo) = meta.repo_path.as_deref() {
-            if scope.primary_id().is_none() || meta.worktree_path.is_some() {
-                let wt_name = meta
-                    .worktree_path
-                    .as_deref()
-                    .and_then(|p| Path::new(p).file_name())
-                    .map(|n| n.to_string_lossy().into_owned());
-                scope.merge_origin_repo(Path::new(repo), wt_name);
-            }
-        }
+    if let Some(meta) = desktop_meta.as_ref()
+        && let Some(repo) = meta.repo_path.as_deref()
+        && (scope.primary_id().is_none() || meta.worktree_path.is_some())
+    {
+        let wt_name = meta
+            .worktree_path
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().into_owned());
+        scope.merge_origin_repo(Path::new(repo), wt_name);
     }
     let project_id = scope.primary_id();
     let source_name = if desktop_meta.is_some() {
@@ -727,19 +725,17 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
         }
     }
 
-    if let Ok(toml_path) = codex_config_path() {
-        if toml_path.is_file() {
-            if let Some((total, wrapped)) = inspect_codex_toml_mcp(&toml_path) {
-                if total > 0 {
-                    out.push(McpConfigStatus {
-                        label: "Codex".to_string(),
-                        path: toml_path.display().to_string(),
-                        servers_total: total,
-                        servers_wrapped: wrapped,
-                    });
-                }
-            }
-        }
+    if let Ok(toml_path) = codex_config_path()
+        && toml_path.is_file()
+        && let Some((total, wrapped)) = inspect_codex_toml_mcp(&toml_path)
+        && total > 0
+    {
+        out.push(McpConfigStatus {
+            label: "Codex".to_string(),
+            path: toml_path.display().to_string(),
+            servers_total: total,
+            servers_wrapped: wrapped,
+        });
     }
 
     out
@@ -827,10 +823,10 @@ fn count_jsonl_files(root: &Path) -> usize {
 /// and optionally purges the local SQLite database.
 pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
     let mut actions = Vec::new();
-    if let Ok(settings) = claude_settings_path() {
-        if disable_claude_hooks(&settings)? {
-            actions.push(format!("Removed tt hooks from {}", settings.display()));
-        }
+    if let Ok(settings) = claude_settings_path()
+        && disable_claude_hooks(&settings)?
+    {
+        actions.push(format!("Removed tt hooks from {}", settings.display()));
     }
     if purge_data {
         let dir = platform::data_dir()?;
@@ -846,11 +842,11 @@ pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
                 actions.push(format!("Removed {}", p.display()));
             }
         }
-        if let Ok(sock) = platform::socket_path() {
-            if sock.exists() {
-                std::fs::remove_file(&sock)?;
-                actions.push(format!("Removed {}", sock.display()));
-            }
+        if let Ok(sock) = platform::socket_path()
+            && sock.exists()
+        {
+            std::fs::remove_file(&sock)?;
+            actions.push(format!("Removed {}", sock.display()));
         }
     }
     Ok(actions)

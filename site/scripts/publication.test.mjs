@@ -29,7 +29,7 @@ for (const [path, rawRef] of [["docs/", tellTail.docsRef], ["docs/next/", tellTa
   if (!installText.includes("brew install zuchka/tell-tail/tell-tail")) throw new Error(`Missing Homebrew formula in ${path}install/`);
 
   const benchText = stripTags(readFileSync(new URL(path + "benchmarks/index.html", site), "utf8"));
-  if (!benchText.includes("5.89 MiB") || !benchText.includes("25,741 records/s")) {
+  if (!benchText.includes("5.93 MiB") || !benchText.includes("25,814 records/s")) {
     throw new Error(`Missing verified 0.8.0 benchmark metrics in ${path}benchmarks/`);
   }
 

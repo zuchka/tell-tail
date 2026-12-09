@@ -423,12 +423,11 @@ pub use unix_ipc::{send_ingest_sync, send_request, spawn_ipc_resilient};
 /// back cleanly to writing directly to the local SQLite WAL store.
 /// Ephemeral (`:memory:`) stores never leak events to a persistent host daemon.
 pub fn deliver_event_best_effort(event: NewEvent, fallback_store: Option<&Store>) {
-    if !fallback_store.is_some_and(Store::is_ephemeral) {
-        if let Ok(sock) = platform::socket_path() {
-            if send_ingest_sync(&sock, event.clone()).is_ok() {
-                return;
-            }
-        }
+    if !fallback_store.is_some_and(Store::is_ephemeral)
+        && let Ok(sock) = platform::socket_path()
+        && send_ingest_sync(&sock, event.clone()).is_ok()
+    {
+        return;
     }
     if let Some(store) = fallback_store {
         let _ = store.ingest(event);

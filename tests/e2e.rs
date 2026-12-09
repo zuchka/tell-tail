@@ -715,7 +715,8 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         fs::write(codex_dir.join(format!("rollout-{i:03}.jsonl")), content).unwrap();
     }
 
-    // 2. 99 Claude CLI sessions + 1 newest Claude Desktop Code worktree session + manifest
+    // 2. 99 older Claude CLI sessions + 1 newest Claude Desktop Code worktree session + manifest
+    let older_mtime = std::time::SystemTime::now() - Duration::from_secs(60);
     let claude_proj_cli = home.join(".claude/projects/-unified-app");
     fs::create_dir_all(&claude_proj_cli).unwrap();
     for i in 0..99 {
@@ -736,7 +737,10 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
                 }
             })
         );
-        fs::write(claude_proj_cli.join(format!("cli-{i:03}.jsonl")), content).unwrap();
+        let p = claude_proj_cli.join(format!("cli-{i:03}.jsonl"));
+        let mut f = fs::File::create(&p).unwrap();
+        f.write_all(content.as_bytes()).unwrap();
+        f.set_modified(older_mtime).unwrap();
     }
     let claude_wt = repo.join(".claude/worktrees/desk-wt");
     fs::create_dir_all(&claude_wt).unwrap();
@@ -842,25 +846,25 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     fs::create_dir_all(&cursor_tr_dir).unwrap();
     fs::create_dir_all(home.join(".cursor/projects").join(&slug).join("mcps")).unwrap();
     for i in 0..99 {
-        fs::write(
-            cursor_tr_dir.join(format!("old-{i:03}.jsonl")),
-            format!(
-                "{}\n",
-                serde_json::json!({
-                    "role": "assistant",
-                    "timestamp": "2026-12-08T10:04:00Z",
-                    "message": {
-                        "content": [{
-                            "type": "tool_use",
-                            "id": format!("cur_old_{i}"),
-                            "name": "Shell",
-                            "input": { "command": "echo cursor" }
-                        }]
-                    }
-                })
-            ),
-        )
-        .unwrap();
+        let p = cursor_tr_dir.join(format!("old-{i:03}.jsonl"));
+        let content = format!(
+            "{}\n",
+            serde_json::json!({
+                "role": "assistant",
+                "timestamp": "2026-12-08T10:04:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": format!("cur_old_{i}"),
+                        "name": "Shell",
+                        "input": { "command": "echo cursor" }
+                    }]
+                }
+            })
+        );
+        let mut f = fs::File::create(&p).unwrap();
+        f.write_all(content.as_bytes()).unwrap();
+        f.set_modified(older_mtime).unwrap();
     }
     fs::write(
         cursor_tr_dir.join("sess-cursor-live.jsonl"),

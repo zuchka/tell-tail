@@ -255,10 +255,11 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                     && bytes[pos + 1] == b'"'
                 {
                     pos += 2;
-                } else if let Some(q) = quote_before {
-                    if pos < bytes.len() && bytes[pos] == q {
-                        pos += 1;
-                    }
+                } else if let Some(q) = quote_before
+                    && pos < bytes.len()
+                    && bytes[pos] == q
+                {
+                    pos += 1;
                 }
                 while pos < bytes.len() && bytes[pos] == b' ' {
                     pos += 1;
@@ -487,11 +488,12 @@ fn redact_high_entropy_values(input: &str, stats: &mut ScrubStats) -> String {
             } else {
                 out.push_str(cand);
             }
-            if let Some(q) = quote {
-                if i < bytes.len() && bytes[i] == q {
-                    out.push(q as char);
-                    i += 1;
-                }
+            if let Some(q) = quote
+                && i < bytes.len()
+                && bytes[i] == q
+            {
+                out.push(q as char);
+                i += 1;
             }
         } else {
             let ch = input[i..].chars().next().unwrap();

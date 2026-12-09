@@ -300,10 +300,10 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let deliver_thread = std::thread::spawn(move || {
                 let mut fallback_store: Option<Arc<Store>> = None;
                 while let Ok(ev) = ev_rx.recv() {
-                    if let Ok(sock) = platform::socket_path() {
-                        if ipc::send_ingest_sync(&sock, ev.clone()).is_ok() {
-                            continue;
-                        }
+                    if let Ok(sock) = platform::socket_path()
+                        && ipc::send_ingest_sync(&sock, ev.clone()).is_ok()
+                    {
+                        continue;
                     }
                     if fallback_store.is_none() {
                         fallback_store = Store::open_default(false).ok();
@@ -470,25 +470,25 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let mut handles = Vec::new();
             if paths.is_empty() {
                 // Tail live Codex + Claude (CLI & Desktop Code) + Antigravity + Cursor + UDS events
-                if let Some(dir) = default_codex_sessions_dir() {
-                    if let Ok(h) = spawn_session_watcher(
+                if let Some(dir) = default_codex_sessions_dir()
+                    && let Ok(h) = spawn_session_watcher(
                         dir,
                         CodexParser::new(None),
                         store.clone(),
                         stop_rx.clone(),
-                    ) {
-                        handles.push(h);
-                    }
+                    )
+                {
+                    handles.push(h);
                 }
-                if let Some(dir) = default_claude_projects_dir() {
-                    if let Ok(h) = spawn_session_watcher(
+                if let Some(dir) = default_claude_projects_dir()
+                    && let Ok(h) = spawn_session_watcher(
                         dir,
                         ClaudeParser::new(None),
                         store.clone(),
                         stop_rx.clone(),
-                    ) {
-                        handles.push(h);
-                    }
+                    )
+                {
+                    handles.push(h);
                 }
                 let ag_roots = default_antigravity_roots();
                 if !ag_roots.is_empty() {
@@ -503,8 +503,8 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         handles.push(h);
                     }
                 }
-                if let Some(dir) = default_cursor_projects_dir() {
-                    if let Ok(h) = spawn_multi_root_session_watcher(
+                if let Some(dir) = default_cursor_projects_dir()
+                    && let Ok(h) = spawn_multi_root_session_watcher(
                         vec![dir],
                         CursorTranscriptParser::new(None),
                         SessionWatchLimits {
@@ -513,15 +513,14 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         },
                         store.clone(),
                         stop_rx.clone(),
-                    ) {
-                        handles.push(h);
-                    }
+                    )
+                {
+                    handles.push(h);
                 }
-                if let Some(vscdb) = default_cursor_global_vscdb_path() {
-                    if let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
-                    {
-                        handles.push(h);
-                    }
+                if let Some(vscdb) = default_cursor_global_vscdb_path()
+                    && let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
+                {
+                    handles.push(h);
                 }
                 if let Ok(sock) = platform::socket_path() {
                     handles.push(ipc::spawn_ipc_resilient(
@@ -607,20 +606,20 @@ async fn run(cli: Cli) -> io::Result<i32> {
 
             let mut discovery_notes: Vec<String> = Vec::new();
             if is_dir {
-                if !no_logs {
-                    if let Ok((log_count, h)) = spawn_project_log_watcher(
+                if !no_logs
+                    && let Ok((log_count, h)) = spawn_project_log_watcher(
                         canonical_target.clone(),
                         project_id_str.clone(),
                         from_start,
                         store.clone(),
                         stop_rx.clone(),
-                    ) {
-                        handles.push(h);
-                        discovery_notes.push(format!(
+                    )
+                {
+                    handles.push(h);
+                    discovery_notes.push(format!(
                             "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
                             canonical_target.display()
                         ));
-                    }
                 }
                 if !no_agents {
                     // Ingest all recent (24h) Codex & Claude sessions tagged with each
@@ -696,12 +695,11 @@ async fn run(cli: Cli) -> io::Result<i32> {
                             ));
                         }
                     }
-                    if let Some(vscdb) = default_cursor_global_vscdb_path() {
-                        if let Ok(h) =
+                    if let Some(vscdb) = default_cursor_global_vscdb_path()
+                        && let Ok(h) =
                             spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
-                        {
-                            handles.push(h);
-                        }
+                    {
+                        handles.push(h);
                     }
                     if !agent_parts.is_empty() {
                         discovery_notes.push(format!("Agents: {}", agent_parts.join(" · ")));
@@ -956,10 +954,10 @@ fn matches_tail_filter(
     failed: bool,
     grep: Option<&str>,
 ) -> bool {
-    if let Some(src) = source {
-        if ev.source_name != src {
-            return false;
-        }
+    if let Some(src) = source
+        && ev.source_name != src
+    {
+        return false;
     }
     if failed && !ev.verdict.is_failure() {
         return false;

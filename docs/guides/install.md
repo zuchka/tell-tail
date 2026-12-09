@@ -32,7 +32,7 @@ Upgrade later with `brew upgrade zuchka/tell-tail/tell-tail`.
 
 ## Cargo
 
-Requires Rust 1.86 or later (CI builds with 1.89.0):
+Requires Rust 1.89 or later:
 
 ```sh
 cargo install tell-tail --locked

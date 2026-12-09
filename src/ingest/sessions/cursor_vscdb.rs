@@ -71,16 +71,16 @@ pub fn spawn_cursor_vscdb_watcher(
     let notify_sig = signal.clone();
     let mut watcher: RecommendedWatcher =
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res {
-                if matches!(
+            if let Ok(ev) = res
+                && matches!(
                     ev.kind,
                     NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-                ) {
-                    let (lock, cvar) = &*notify_sig;
-                    if let Ok(mut st) = lock.lock() {
-                        st.woke = true;
-                        cvar.notify_one();
-                    }
+                )
+            {
+                let (lock, cvar) = &*notify_sig;
+                if let Ok(mut st) = lock.lock() {
+                    st.woke = true;
+                    cvar.notify_one();
                 }
             }
         })
@@ -371,25 +371,20 @@ fn drain_vscdb_once(
                 if let Ok(doc) = serde_json::from_slice::<Value>(&val_bytes) {
                     update_composer_hint(composers, composer_id, &doc);
                 }
-            } else if let Some(rest) = key.strip_prefix("bubbleId:") {
-                if let Some((composer_id, bubble_id)) = rest.split_once(':') {
-                    if let Ok(doc) = serde_json::from_slice::<Value>(&val_bytes) {
-                        if doc.get("toolFormerData").is_some_and(Value::is_object) {
-                            // O(log N) unique-key lookup for composer metadata if created before
-                            // our initial `MAX(rowid) - 512` tail window.
-                            if !composers.contains_key(composer_id) {
-                                load_composer_hint_by_key(&conn, composers, composer_id);
-                            }
-                            if let Some(ev) = parse_cursor_bubble(
-                                composer_id,
-                                bubble_id,
-                                &doc,
-                                composers.get(composer_id),
-                            ) {
-                                batch.push(ev);
-                            }
-                        }
-                    }
+            } else if let Some(rest) = key.strip_prefix("bubbleId:")
+                && let Some((composer_id, bubble_id)) = rest.split_once(':')
+                && let Ok(doc) = serde_json::from_slice::<Value>(&val_bytes)
+                && doc.get("toolFormerData").is_some_and(Value::is_object)
+            {
+                // O(log N) unique-key lookup for composer metadata if created before
+                // our initial `MAX(rowid) - 512` tail window.
+                if !composers.contains_key(composer_id) {
+                    load_composer_hint_by_key(&conn, composers, composer_id);
+                }
+                if let Some(ev) =
+                    parse_cursor_bubble(composer_id, bubble_id, &doc, composers.get(composer_id))
+                {
+                    batch.push(ev);
                 }
             }
         }
@@ -436,18 +431,19 @@ fn load_composer_hint_by_key(
             },
         )
         .ok();
-    if let Some(bytes) = bytes_opt.filter(|b| !b.is_empty() && b.len() <= 4 * 1024 * 1024) {
-        if let Ok(doc) = serde_json::from_slice::<Value>(&bytes) {
-            update_composer_hint(composers, composer_id, &doc);
-            return;
-        }
+    if let Some(bytes) = bytes_opt.filter(|b| !b.is_empty() && b.len() <= 4 * 1024 * 1024)
+        && let Ok(doc) = serde_json::from_slice::<Value>(&bytes)
+    {
+        update_composer_hint(composers, composer_id, &doc);
+        return;
     }
     // Insert empty marker (respecting `MAX_COMPOSER_CACHE`) so we don't repeat
     // the lookup for every bubble in the same composer or leak unboundedly on misses.
-    if composers.len() >= MAX_COMPOSER_CACHE && !composers.contains_key(composer_id) {
-        if let Some(first) = composers.keys().next().cloned() {
-            composers.remove(&first);
-        }
+    if composers.len() >= MAX_COMPOSER_CACHE
+        && !composers.contains_key(composer_id)
+        && let Some(first) = composers.keys().next().cloned()
+    {
+        composers.remove(&first);
     }
     composers.entry(composer_id.to_string()).or_default();
 }
@@ -457,10 +453,11 @@ fn update_composer_hint(
     composer_id: &str,
     doc: &Value,
 ) {
-    if composers.len() >= MAX_COMPOSER_CACHE && !composers.contains_key(composer_id) {
-        if let Some(first) = composers.keys().next().cloned() {
-            composers.remove(&first);
-        }
+    if composers.len() >= MAX_COMPOSER_CACHE
+        && !composers.contains_key(composer_id)
+        && let Some(first) = composers.keys().next().cloned()
+    {
+        composers.remove(&first);
     }
     let entry = composers.entry(composer_id.to_string()).or_default();
     if let Some(model) = doc
@@ -581,18 +578,17 @@ fn parse_cursor_bubble(
         "edit_file" | "StrReplace" | "search_replace" | "MultiEdit"
     ) && parsed_args.get("old_string").is_none()
         && parsed_args.get("old_str").is_none()
+        && let Some(chunks_diff) = extract_cursor_diff_chunks(&parsed_result)
     {
-        if let Some(chunks_diff) = extract_cursor_diff_chunks(&parsed_result) {
-            let path = parsed_args
-                .get("path")
-                .or_else(|| parsed_args.get("file_path"))
-                .or_else(|| parsed_args.get("target_file"))
-                .or_else(|| parsed_args.get("relative_workspace_path"))
-                .and_then(Value::as_str)
-                .unwrap_or("file");
-            let unified = format!("--- a/{path}\n+++ b/{path}\n{chunks_diff}");
-            input_blob = Some(RawBlob::new(BlobKind::Diff, unified));
-        }
+        let path = parsed_args
+            .get("path")
+            .or_else(|| parsed_args.get("file_path"))
+            .or_else(|| parsed_args.get("target_file"))
+            .or_else(|| parsed_args.get("relative_workspace_path"))
+            .and_then(Value::as_str)
+            .unwrap_or("file");
+        let unified = format!("--- a/{path}\n+++ b/{path}\n{chunks_diff}");
+        input_blob = Some(RawBlob::new(BlobKind::Diff, unified));
     }
 
     let result_blob = extract_cursor_result_blob(result_val);
@@ -724,10 +720,10 @@ fn parse_bubble_ts_ms(doc: &Value, tf: &Value) -> Option<i64> {
     .into_iter()
     .flatten()
     {
-        if let Some(s) = v.as_str() {
-            if let Some(ms) = parse_rfc3339_ms(s) {
-                return Some(ms);
-            }
+        if let Some(s) = v.as_str()
+            && let Some(ms) = parse_rfc3339_ms(s)
+        {
+            return Some(ms);
         }
         if let Some(n) = v.as_i64() {
             return Some(if n < 10_000_000_000 { n * 1000 } else { n });

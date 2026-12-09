@@ -47,12 +47,11 @@ fn plain_level(line: &[u8]) -> Severity {
         .position(u8::is_ascii_whitespace)
         .unwrap_or(line.len());
     if line.starts_with(b"[") {
-        if let Some(end) = line.iter().take(44).position(|&b| b == b']') {
-            if iso_timestamp(&line[1..end])
-                && line.get(end + 1).is_some_and(u8::is_ascii_whitespace)
-            {
-                line = line[end + 1..].trim_ascii_start();
-            }
+        if let Some(end) = line.iter().take(44).position(|&b| b == b']')
+            && iso_timestamp(&line[1..end])
+            && line.get(end + 1).is_some_and(u8::is_ascii_whitespace)
+        {
+            line = line[end + 1..].trim_ascii_start();
         }
     } else {
         if timestamp_end == 10 && line.get(10) == Some(&b' ') {

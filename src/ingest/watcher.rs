@@ -96,14 +96,14 @@ impl FileFollower {
     }
 
     fn init(&mut self) -> Vec<NewEvent> {
-        if let Ok(file) = self.open_path() {
-            if let Ok(meta) = file.metadata() {
-                self.identity = Some(platform::file_identity(&meta));
-                self.offset = if self.cfg.from_start { 0 } else { meta.len() };
-                drop(file);
-                if self.cfg.from_start {
-                    return self.drain();
-                }
+        if let Ok(file) = self.open_path()
+            && let Ok(meta) = file.metadata()
+        {
+            self.identity = Some(platform::file_identity(&meta));
+            self.offset = if self.cfg.from_start { 0 } else { meta.len() };
+            drop(file);
+            if self.cfg.from_start {
+                return self.drain();
             }
         }
         Vec::new()
@@ -279,19 +279,19 @@ pub fn spawn_log_watcher(
     let notify_sig = signal.clone();
     let mut watcher: RecommendedWatcher =
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res {
-                if matches!(
+            if let Ok(ev) = res
+                && matches!(
                     ev.kind,
                     NotifyEventKind::Modify(_)
                         | NotifyEventKind::Create(_)
                         | NotifyEventKind::Remove(_)
                         | NotifyEventKind::Any
-                ) {
-                    let (lock, cvar) = &*notify_sig;
-                    if let Ok(mut st) = lock.lock() {
-                        st.woke = true;
-                        cvar.notify_one();
-                    }
+                )
+            {
+                let (lock, cvar) = &*notify_sig;
+                if let Ok(mut st) = lock.lock() {
+                    st.woke = true;
+                    cvar.notify_one();
                 }
             }
         })
@@ -383,19 +383,19 @@ pub fn spawn_project_log_watcher(
     let notify_sig = signal.clone();
     let mut watcher: RecommendedWatcher =
         notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res {
-                if matches!(
+            if let Ok(ev) = res
+                && matches!(
                     ev.kind,
                     NotifyEventKind::Modify(_)
                         | NotifyEventKind::Create(_)
                         | NotifyEventKind::Remove(_)
                         | NotifyEventKind::Any
-                ) {
-                    let (lock, cvar) = &*notify_sig;
-                    if let Ok(mut st) = lock.lock() {
-                        st.woke = true;
-                        cvar.notify_one();
-                    }
+                )
+            {
+                let (lock, cvar) = &*notify_sig;
+                if let Ok(mut st) = lock.lock() {
+                    st.woke = true;
+                    cvar.notify_one();
                 }
             }
         })
@@ -799,11 +799,11 @@ mod tests {
         let mut saw_error = None;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < deadline {
-            if let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {
-                if ev.severity == Some(Severity::Error) {
-                    saw_error = Some(ev);
-                    break;
-                }
+            if let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+                && ev.severity == Some(Severity::Error)
+            {
+                saw_error = Some(ev);
+                break;
             }
         }
 
@@ -860,11 +860,12 @@ mod tests {
         let mut saw = false;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < deadline {
-            if let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {
-                if ev.source_name == "dev.log" && ev.summary.contains("freshly created log") {
-                    saw = true;
-                    break;
-                }
+            if let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+                && ev.source_name == "dev.log"
+                && ev.summary.contains("freshly created log")
+            {
+                saw = true;
+                break;
             }
         }
         let _ = stop_tx.send(true);

@@ -93,10 +93,10 @@ impl ProjectScope {
                 }
                 if let Some((main_repo, wt_name)) = resolve_managed_worktree_repo(dir, &dot_git) {
                     worktree_name = Some(wt_name);
-                    if let Some(repo_id) = ProjectId::directory(&main_repo) {
-                        if !ids.contains(&repo_id) {
-                            ids.push(repo_id);
-                        }
+                    if let Some(repo_id) = ProjectId::directory(&main_repo)
+                        && !ids.contains(&repo_id)
+                    {
+                        ids.push(repo_id);
                     }
                     has_git_root = true;
                     break;
