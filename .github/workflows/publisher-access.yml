@@ -1,0 +1,58 @@
+name: Check publishing access
+on:
+  workflow_dispatch:
+    inputs:
+      tap:
+        type: boolean
+        description: Also verify the protected Homebrew dispatch credential
+        default: false
+permissions:
+  contents: read
+jobs:
+  website:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - environment: site-preview
+            worker: tell-tail-site-preview
+            excluded: tell-tail-site
+          - environment: site-production
+            worker: tell-tail-site
+            excluded: tell-tail-site-preview
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    steps:
+      - name: Check deployment visibility and cross-environment isolation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER: ${{ matrix.worker }}
+          EXCLUDED: ${{ matrix.excluded }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.error, urllib.request
+          base = 'https://api.cloudflare.com/client/v4/accounts/b5a19010c0fa72255f749f63b2ec0962/workers/scripts/'
+          def status(worker):
+              req = urllib.request.Request(base + worker + '/deployments',
+                  headers={'Authorization': 'Bearer ' + os.environ['CLOUDFLARE_API_TOKEN']})
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      return response.status
+              except urllib.error.HTTPError as exc:
+                  return exc.code
+          for worker, allowed in [(os.environ['WORKER'], True), (os.environ['EXCLUDED'], False)]:
+              code = status(worker)
+              print(worker, code)
+              if code not in ([200] if allowed else [403, 404]):
+                  raise SystemExit('Unexpected Worker access')
+          PY
+  tap:
+    if: github.ref == 'refs/heads/main' && inputs.tap
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - name: Verify the installed token can run the tap checks without updating a formula
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          gh workflow run tell-tail.yml -R zuchka/homebrew-tell-tail --ref main -f verify_only=true
