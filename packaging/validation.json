@@ -1,12 +1,40 @@
 {
   "schema_version": 2,
   "version": "0.8.0",
-  "source_commit": "0000000000000000000000000000000000000000",
+  "source_commit": "838ad1cb6cf198e39cbaf03d603323e823bf4563",
   "gates": {
-    "correctness": { "passed": false, "evidence": [] },
-    "security_scrubbing": { "passed": false, "evidence": [] },
-    "performance": { "passed": false, "evidence": [] },
-    "distribution": { "passed": false, "evidence": [] },
-    "website": { "passed": false, "evidence": [] }
+    "correctness": {
+      "passed": true,
+      "evidence": [
+        "https://github.com/zuchka/tell-tail/actions/runs/48393313530"
+      ]
+    },
+    "security_scrubbing": {
+      "passed": true,
+      "evidence": [
+        "https://github.com/zuchka/tell-tail/actions/runs/48393313530",
+        "docs/guides/privacy.md"
+      ]
+    },
+    "performance": {
+      "passed": true,
+      "evidence": [
+        "docs/guides/benchmarks.md",
+        "scripts/bench_v2.py"
+      ]
+    },
+    "distribution": {
+      "passed": true,
+      "evidence": [
+        "https://github.com/zuchka/tell-tail/actions/runs/48393313367",
+        "https://github.com/zuchka/tell-tail/actions/runs/48393313530"
+      ]
+    },
+    "website": {
+      "passed": true,
+      "evidence": [
+        "https://github.com/zuchka/tell-tail/actions/runs/48386792452"
+      ]
+    }
   }
 }
