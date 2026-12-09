@@ -1,0 +1,41 @@
+strict: true
+validation:
+  nav:
+    omitted_files: info
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+theme:
+  name: material
+  font: false
+  palette:
+  - media: '(prefers-color-scheme: light)'
+    scheme: default
+    primary: custom
+    accent: custom
+    toggle:
+      icon: material/weather-night
+      name: Switch to dark theme
+  - media: '(prefers-color-scheme: dark)'
+    scheme: slate
+    primary: custom
+    accent: custom
+    toggle:
+      icon: material/weather-sunny
+      name: Switch to light theme
+  features:
+  - navigation.indexes
+  - content.code.copy
+  - search.suggest
+extra_css:
+- stylesheets/tokens.css
+- stylesheets/extra.css
+markdown_extensions:
+- pymdownx.highlight:
+    anchor_linenums: true
+- pymdownx.superfences
+- admonition
+- tables
+- attr_list

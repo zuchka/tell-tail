@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block announce %}
+<div class="ding-channels">
+  <strong class="ding-channels__label">{{ config.extra.channel_label }}</strong>
+  <nav class="ding-channels__links" aria-label="Documentation channels and related sites">
+    {% if config.extra.tell_tail_preview %}<a href="/docs/">Released v{{ config.extra.tell_tail_version }}</a>
+    {% else %}<a href="/docs/next/">Unreleased preview</a>{% endif %}
+    <a href="/">Tell-Tail home ↗</a>
+    <a href="{{ config.extra.repository_url }}">GitHub ↗</a>
+  </nav>
+</div>
+{% endblock %}
+{% block extrahead %}
+{{ super() }}
+{% if config.extra.noindex %}<meta name="robots" content="noindex,follow">{% endif %}
+<meta property="og:title" content="{{ page.title | default(config.site_name, true) }} — {{ config.site_name }} docs">
+<meta property="og:description" content="{{ config.site_description }}">
+<meta property="og:image" content="https://tell-tail.dev/assets/tell-tail/monitor-social.png">
+{% endblock %}
