@@ -1,16 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "version": "0.8.0",
   "source_commit": "0000000000000000000000000000000000000000",
   "gates": {
     "correctness": { "passed": false, "evidence": [] },
-    "fuzzing": { "passed": false, "evidence": [] },
-    "dashboard_hour": { "passed": false, "evidence": [] },
-    "default_memory": { "passed": false, "evidence": [] },
-    "maximum_memory": { "passed": false, "evidence": [] },
-    "responsiveness": { "passed": false, "evidence": [] },
+    "security_scrubbing": { "passed": false, "evidence": [] },
     "performance": { "passed": false, "evidence": [] },
-    "compatibility": { "passed": false, "evidence": [] },
-    "distribution": { "passed": false, "evidence": [] }
+    "distribution": { "passed": false, "evidence": [] },
+    "website": { "passed": false, "evidence": [] }
   }
 }

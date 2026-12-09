@@ -1,5 +1,5 @@
 class TellTail < Formula
-  desc "Local tail -f and flight recorder for coding agents, MCP servers, and app logs"
+  desc "Local tail -f and flight recorder for coding agents, MCP, and app logs"
   homepage "https://tell-tail.dev/"
   version "@VERSION@"
   license "MIT"

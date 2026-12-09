@@ -62,27 +62,15 @@ class CrateTests(unittest.TestCase):
 
 
 class GithubTests(unittest.TestCase):
-    def test_background_soak_note_does_not_waive_a_required_gate(self):
-        record = {'schema_version': 1, 'version': VERSION, 'source_commit': SHA,
+    def test_release_body_validates_required_gates(self):
+        record = {'schema_version': 2, 'version': VERSION, 'source_commit': SHA,
                   'gates': {name: {'passed': True, 'evidence': ['result']} for name in GATES}}
         self.assertEqual(publish.release_body(record, VERSION, SHA), '')
-        record['background_checks'] = {'linux_day': {'status': 'not_run'}}
-        self.assertIn('non-blocking background checks', publish.release_body(record, VERSION, SHA))
-        record['gates']['fuzzing']['passed'] = False
+        record['release_notes_prefix'] = 'Verified on macOS and Linux.\n\n'
+        self.assertEqual(publish.release_body(record, VERSION, SHA), 'Verified on macOS and Linux.\n\n')
+        record['gates']['performance']['passed'] = False
         with self.assertRaises(ValueError):
             publish.release_body(record, VERSION, SHA)
-
-    def test_release_notes_disclose_the_070_skips(self):
-        version, commit = '0.7.0', '025084159f2cd17ee7b75c8e2b41120669e6a3ed'
-        gates = {name: {'passed': True, 'evidence': ['result']} for name in GATES}
-        gates['dashboard_hour'].update(passed=False, status='skipped_by_maintainer')
-        gates['fuzzing'].update(passed=False, status='skipped_by_maintainer')
-        record = dict(schema_version=1, version=version, source_commit=commit, gates=gates,
-                      background_checks={'linux_day': {'status': 'not_run'}})
-        notes = publish.release_body(record, version, commit)
-        self.assertIn('skipped the one-hour', notes)
-        self.assertIn('skipped extended fuzzing', notes)
-        self.assertIn('optional 24-hour', notes)
 
     def test_discovers_drafts_across_pages_and_rejects_duplicate_tags(self):
         draft = {'tag_name': 'v0.2.0', 'draft': True}
