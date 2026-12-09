@@ -6,12 +6,14 @@ import worker from "../worker.mjs";
 
 const preview = process.argv.includes("--preview");
 const host = preview ? release.previewWebsiteUrl : release.websiteUrl;
+const local = process.argv.indexOf("--local");
+const origin = local === -1 ? host : process.argv[local + 1];
 const base = new URL("../dist/", import.meta.url);
 const digest = data => createHash("sha256").update(data).digest("hex");
 const expected = JSON.parse(readFileSync(new URL("build-info.json", base)));
 assert.equal(expected.preview, preview);
 const redirect = "https://www.tell-tail.dev/docs/install/?from=www";
-const moved = preview ? await worker.fetch(new Request(redirect), {})
+const moved = preview || local !== -1 ? await worker.fetch(new Request(redirect), {})
   : await fetch(redirect, { redirect: "manual" });
 assert.equal(moved.status, 301);
 assert.equal(moved.headers.get("location"), release.websiteUrl + "/docs/install/?from=www");
@@ -19,7 +21,7 @@ assert.equal(moved.headers.get("location"), release.websiteUrl + "/docs/install/
 for (const path of ["/", "/privacy", "/install.sh", "/build-info.json", "/sitemap.xml",
   "/robots.txt", "/assets/tell-tail/frames/terminal-watch.png", "/docs/", "/docs/next/",
   "/docs/install/", "/docs/next/install/", "/docs/build-info.json", "/docs/next/build-info.json"]) {
-  const response = await fetch(host + path, { signal: AbortSignal.timeout(20000) });
+  const response = await fetch(origin + path, { signal: AbortSignal.timeout(20000) });
   assert.equal(response.status, 200, path);
   const headers = response.headers;
   if ((preview && path !== "/robots.txt") || path.startsWith("/docs/next/")) assert.match(headers.get("x-robots-tag") || "", /noindex/, path);
@@ -35,12 +37,14 @@ for (const path of ["/", "/privacy", "/install.sh", "/build-info.json", "/sitema
     assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(readFileSync(new URL(path.slice(1), base))), path);
   } else if (path === "/sitemap.xml") {
     assert.ok((await response.text()).includes(`<loc>${host}/</loc>`));
-  } else if (path === "/robots.txt" && preview) {
-    assert.match(await response.text(), /Disallow: \/$/m);
+  } else if (path === "/robots.txt") {
+    assert.match(headers.get("content-type") || "", /^text\/plain(?:;|$)/i, path);
+    const rules = preview ? "User-agent: *\nDisallow: /\n" : readFileSync(new URL("robots.txt", base), "utf8");
+    assert.equal(await response.text(), rules, path);
   } else if (path.endsWith("install/")) {
     assert.ok((await response.text()).includes(host + "/install.sh"), path);
   } else {
     assert.match(headers.get("content-type") || "", /text\/html/, path);
   }
 }
-console.log("Verified", host, expected.source, release.version);
+console.log("Verified", origin, expected.source, release.version);

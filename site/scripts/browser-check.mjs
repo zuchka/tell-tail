@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
-import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import assert from "node:assert/strict";
@@ -20,6 +20,7 @@ async function freePort() {
 }
 async function serve(surface, existing) {
   if (existing) return existing;
+  const { preview } = JSON.parse(await readFile(new URL("dist/build-info.json", root), "utf8"));
   const port = await freePort();
   const cwd = root;
   const child = spawn(
@@ -28,6 +29,7 @@ async function serve(surface, existing) {
       fileURLToPath(new URL("node_modules/wrangler/bin/wrangler.js", root)),
       "dev",
       "--local",
+      "--env", preview ? "preview" : "",
       "--ip",
       "127.0.0.1",
       "--port",
@@ -51,11 +53,16 @@ async function serve(surface, existing) {
     if (child.exitCode !== null)
       throw new Error(`${surface} preview exited: ${logs}`);
     try {
-      if ((await fetch(url)).ok) return url;
+      if ((await fetch(url)).ok) break;
     } catch {}
+    if (i === 119) throw new Error(`${surface} preview did not start: ${logs}`);
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`${surface} preview did not start: ${logs}`);
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL("scripts/check-live.mjs", root)),
+    "--local", url, ...(preview ? ["--preview"] : []),
+  ], { stdio: "inherit" });
+  return url;
 }
 let browser;
 const report = { pages: [], errors: [], checks: [], performance: [] };
