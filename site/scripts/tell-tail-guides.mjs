@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 
 // Exercise the built guides, including Material's search worker and clipboard.
 export async function checkTellTailGuides(browser, origin) {
+  const build = await (await fetch(origin + "/build-info.json")).json();
+  const host = build.preview ? build.tellTail.previewWebsiteUrl : build.tellTail.websiteUrl;
   for (const preview of [false, true]) {
     const base = preview ? "/docs/next/" : "/docs/";
     const context = await browser.newContext({
@@ -70,7 +72,7 @@ export async function checkTellTailGuides(browser, origin) {
       await page.waitForFunction(() => !document.querySelector("article .md-typeset__scrollwrap").hasAttribute("tabindex"));
       await page.setViewportSize({ width: 360, height: 812 });
       await page.goto(origin + base + "install/");
-      assert.equal(await clipboard(0), "source /dev/stdin <<<\"$(curl -fsSL https://tell-tail.dev/install.sh)\"\ntell-tail .");
+      assert.equal(await clipboard(0), "source /dev/stdin <<<\"$(curl -fsSL " + host + "/install.sh)\"\ntell-tail .");
       for (const path of ["#your-first-log-stream", "watch/#tracing", "watch/#practice-with-a-browser-demo", "usage/#webhook-alerts", "servers/#verify-recovery"]) {
         await page.goto(origin + base + path);
         assert.ok(await page.evaluate(() => Boolean(document.getElementById(location.hash.slice(1)))), base + path);

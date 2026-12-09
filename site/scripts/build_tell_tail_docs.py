@@ -118,7 +118,7 @@ def rewrite_links(markdown, source_path, pages, ref):
     return re.sub(r'\]\(([^\s)]+)\)', link, markdown)
 
 
-def build_tell_tail(output, workspace):
+def build_tell_tail(output, workspace, preview_host=False):
     for preview, ref in ((False, PRODUCT['docsRef']), (True, PRODUCT['previewRef'])):
         if not re.fullmatch(r'[0-9a-f]{40}', ref):
             raise ValueError('Tell-Tail docs must pin a full commit SHA')
@@ -152,6 +152,10 @@ def build_tell_tail(output, workspace):
                 markdown = legacy_reference_text(source, markdown, ref)
             (docs / target).write_text(markdown)
         nav, tasks = stage_guides(checkout, docs, ref)
+        if preview_host:
+            for page in docs.glob('*.md'):
+                page.write_text(page.read_text().replace(PRODUCT['websiteUrl'] + '/install.sh',
+                                                        PRODUCT['previewWebsiteUrl'] + '/install.sh'))
         # Keep the worked example on the same pinned adapter and calls as the reference.
         shutil.copy2(checkout / 'tests/fixtures/tool-trace/reliability.ndjson', docs / 'reliability.ndjson')
         shutil.copytree(ROOT / 'assets/tell-tail', docs / 'assets/tell-tail')
@@ -191,7 +195,7 @@ def build_tell_tail(output, workspace):
 if __name__ == '__main__':
     with TemporaryDirectory() as tmp:
         output = Path(tmp) / 'output'
-        build_tell_tail(output, Path(tmp))
+        build_tell_tail(output, Path(tmp), '--preview' in sys.argv)
         dest = ROOT / 'dist/docs'
         if dest.exists():
             shutil.rmtree(dest)

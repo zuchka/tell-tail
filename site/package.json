@@ -5,7 +5,7 @@
     "build": "node scripts/build.mjs && python3 scripts/build_tell_tail_docs.py",
     "test": "node --test scripts/*.test.mjs && python3 -m unittest discover -s scripts && python3 scripts/check_links.py",
     "dev": "wrangler dev",
-    "build:preview": "node scripts/build.mjs --preview && python3 scripts/build_tell_tail_docs.py",
+    "build:preview": "node scripts/build.mjs --preview && python3 scripts/build_tell_tail_docs.py --preview",
     "check:browser": "node scripts/browser-check.mjs"
   },
   "devDependencies": {

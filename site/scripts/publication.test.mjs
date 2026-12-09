@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import tellTail from "../release.json" with { type: "json" };
 const site = new URL("../dist/", import.meta.url);
+const build = JSON.parse(readFileSync(new URL("build-info.json", site)));
+const installer = (build.preview ? tellTail.previewWebsiteUrl : tellTail.websiteUrl) + "/install.sh";
 const tellTailGuides = [
   "install", "watch", "commands", "history", "servers", "reliability", "doctor",
   "incidents", "logs", "metrics", "parsing", "alerts", "privacy", "troubleshooting",
@@ -29,6 +31,7 @@ for (const [path, ref] of [["docs/", tellTail.docsRef], ["docs/next/", tellTail.
   const preview = path === "docs/next/";
   const guides = preview ? [...tellTailGuides, "sources"] : tellTailGuides;
   const install = readFileSync(new URL("install/index.html", channel), "utf8");
+  if (!install.includes(installer)) throw new Error("Installation points to the wrong Worker");
   if (preview && !install.includes(ref)) throw new Error("Preview install instructions must use the pinned revision");
   for (const slug of ["", ...guides]) {
     const file = new URL(slug ? slug + "/index.html" : "index.html", channel);
