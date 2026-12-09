@@ -2,142 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>Tell-Tail · Logs</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tell-Tail — Live Agent &amp; Log Monitor</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/dashboard.css">
-  <script type="module" src="/dashboard.mjs"></script>
-  <link rel="stylesheet" href="/workspace.css">
-  <link rel="stylesheet" href="/log-sources.css">
-  <script type="module" src="/workspace.mjs"></script>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
 </head>
-<body data-collector="logs">
-  <header class="tt-masthead"><a class="brand tt-brand" href="/" aria-label="Tell-Tail home"><img src="/logo.svg" width="32" height="32" alt=""><span>tell-tail</span></a><a class="tt-monitor monitor-link" href="/monitor">Open live monitor</a><span class="tt-local">Local observability</span><button id="theme" class="quiet" aria-label="Appearance: system">System theme</button></header>
-  <div class="shell">
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="/logo.svg" width="32" height="26" alt="">
+      <strong>tell-tail</strong>
+      <span id="live-pill" class="pill live">● LIVE</span>
+    </div>
+    <div class="controls">
+      <input id="search-input" type="search" placeholder="Search commands, diffs, errors (FTS5)…" aria-label="Search events">
+      <button id="all-projects-btn" type="button" class="btn">All projects</button>
+      <button id="failed-btn" type="button" class="btn">Failed only</button>
+      <button id="freeze-btn" type="button" class="btn">Freeze</button>
+      <button id="theme-btn" type="button" class="btn" title="Toggle light/dark">Theme</button>
+    </div>
+  </header>
 
-    <main>
+  <main class="workspace">
+    <aside class="rail" aria-label="Sources">
+      <div class="rail-header">Sources</div>
+      <ul id="source-list" class="source-list"></ul>
+    </aside>
 
-      <div class="heading">
-        <div><p class="eyebrow">LOG OBSERVABILITY</p><h1>Logs</h1><p class="tt-intro">Throughput, severity, and the details behind your log stream.</p></div>
-        <div class="controls">
-          <button id="freeze" type="button" aria-pressed="false" disabled>Freeze display</button>
-          <button class="primary" id="retry" type="button" hidden>Retry connection</button>
-        </div>
+    <section class="stream-pane" aria-label="Live event stream">
+      <div class="pane-header">
+        <span>Stream</span>
+        <span id="stream-count" class="muted">0 events</span>
       </div>
-      <section id="log-source-toolbar" hidden aria-label="Log source selection"></section>
-      <div class="connection" id="connection" data-tone="neutral" role="status" aria-live="polite" aria-atomic="true">Connecting to local monitor…</div>
-      <p class="display-note" id="display-note">Waiting for the first snapshot.</p>
-      <p class="desktop-log-note">Complete records from the desktop logs already followed by this collector. Rates include imported history at receipt time; bytes count record contents, excluding line endings. Oversized and partial records are excluded. Raw previews are disabled here. Source limits are available in <a href="/activity">AI Activity → Sources</a>.</p>
-      <section class="source-panel" aria-label="Input and session">
-        <div class="source"><span class="label">SOURCE</span><span id="source">—</span></div>
-        <dl class="session-meta">
-          <div><dt>Input state</dt><dd id="input-state">—</dd></div>
-          <div><dt>Elapsed</dt><dd id="elapsed">—</dd></div>
-          <div><dt>Session entries</dt><dd id="total-records">—</dd></div>
-          <div><dt>Session bytes</dt><dd id="total-bytes">—</dd></div>
-        </dl>
-        <dl class="activity-meta">
-          <div><dt>Last record</dt><dd id="last-record">—</dd></div>
-          <div><dt>Last error or fatal</dt><dd id="last-error">—</dd></div>
-        </dl>
-        <p class="subtle" id="activity-note">Ages are measured at the displayed snapshot.</p>
-      </section>
-      <section aria-labelledby="rolling-title">
-        <div class="section-heading"><h2 id="rolling-title">Rolling window</h2><p id="window-note">—</p></div>
-        <div class="metrics-grid">
-          <article class="metric"><h3>Entries / second</h3><p class="metric-value accent" id="record-rate">—</p><p>All severity levels</p></article>
-          <article class="metric"><h3>MiB / second</h3><p class="metric-value" id="byte-rate">—</p><p>Bytes read from input</p></article>
-          <article class="metric"><h3>Warning ratio</h3><p class="metric-value" id="warning-ratio">—</p><p>Warn / all entries</p></article>
-          <article class="metric"><h3>Error + fatal ratio</h3><p class="metric-value" id="error-ratio">—</p><p>(Error + fatal) / all entries</p></article>
-        </div>
-      </section>
-      <section class="parsing-note" aria-label="Parsing coverage">
-        <p id="parsing-hint"></p>
-        <p id="parsing-coverage">Waiting for records to measure severity coverage.</p>
-        <details id="parsing-help">
-          <summary>Understand parsing coverage</summary>
-          <p id="parsing-breakdown"></p>
-          <p id="parsing-rules"></p>
-          <p>Coverage measures recognized severity, not application health. Unknown records remain in all ratio denominators. They may be valid logs without a supported level.</p>
-          <p>JSON recognizes common severity fields, and logfmt reads <code>level=warn</code>. Use <code>--level-field</code> for an exact key or <code>--level-path /log/level</code> for nested JSON. Numeric JSON conventions require <code>--profile pino</code>, <code>python</code>, or <code>otel</code>; compact Serilog uses <code>--profile serilog</code>. Text accepts leading levels, Python prefixes, timestamps, and ANSI colors. Message keywords never set severity.</p>
-        </details>
-      </section>
-      <div class="detail-grid">
-        <section class="panel chart-panel" aria-labelledby="throughput-title">
-          <div class="section-heading"><h2 id="throughput-title">Throughput</h2><span class="label">ENTRIES / SECOND</span></div>
-          <p class="subtle">Last 60 completed seconds · session elapsed time</p>
-          <figure>
-            <div class="chart-surface">
-            <svg id="chart" viewBox="0 0 760 224" role="img" aria-labelledby="chart-title chart-description">
-              <title id="chart-title">Entries in each completed second</title>
-              <desc id="chart-description">Waiting for completed seconds.</desc>
-              <g class="chart-grid"><path d="M60 20H748 M60 99H748 M60 178H748"/></g>
-              <g class="chart-labels"><text id="chart-max" x="50" y="24" text-anchor="end">0</text><text x="50" y="182" text-anchor="end">0</text><text id="chart-start" x="60" y="210">—</text><text id="chart-end" x="748" y="210" text-anchor="end">—</text></g>
-              <text class="chart-empty" id="chart-empty" x="404" y="99" text-anchor="middle">Waiting for the first completed second</text>
-            </svg>
-            <div class="chart-viewport">
-              <div id="chart-motion">
-              <svg viewBox="0 0 760 224" aria-hidden="true" focusable="false">
-              <path class="chart-area" id="chart-area"/>
-              <path class="chart-line" id="chart-line"/>
-              <g id="chart-dots" class="chart-dots"></g>
-              </svg>
-              </div>
-            </div>
-            </div>
-            <figcaption id="chart-caption">No completed seconds yet.</figcaption>
-          </figure>
-          <details class="chart-data"><summary>View exact chart values</summary><div class="table-scroll"><table><thead><tr><th scope="col">Elapsed interval</th><th scope="col">Entries</th></tr></thead><tbody id="chart-values"></tbody></table></div></details>
-          <div class="severity-history">
-            <h3>Warnings and errors / second</h3>
-            <p class="subtle"><span class="warning-key">Warnings</span> · <span class="error-key">Errors + fatal</span> · shared scale</p>
-            <svg id="severity-chart" viewBox="0 0 760 130" role="img" aria-labelledby="severity-chart-title severity-chart-description">
-              <title id="severity-chart-title">Severity in the last 60 completed seconds</title>
-              <desc id="severity-chart-description">Waiting for completed seconds.</desc>
-              <g class="chart-grid"><path d="M60 20H748 M60 100H748"/></g>
-              <g class="chart-labels"><text id="severity-max" x="50" y="24" text-anchor="end">0</text><text x="50" y="104" text-anchor="end">0</text></g>
-              <path id="warning-line" class="warning-line"/>
-              <path id="error-line" class="error-line"/>
-            </svg>
-            <p class="subtle" id="severity-caption">Waiting for completed seconds.</p>
-            <p class="subtle" id="severity-comparison">Comparison needs 60 completed seconds.</p>
-            <details class="severity-data"><summary>View exact severity values</summary><div class="table-scroll"><table><thead><tr><th>Elapsed interval</th><th>Warnings</th><th>Errors + fatal</th></tr></thead><tbody id="severity-values"></tbody></table></div></details>
-          </div>
-        </section>
-        <section class="panel severity-panel" aria-labelledby="severity-title">
-          <div class="section-heading"><h2 id="severity-title">Severity</h2><span class="label">SESSION TOTALS</span></div>
-          <p class="subtle">Distribution across all entries</p>
-          <table class="severity-table"><thead><tr><th scope="col">Level</th><th scope="col">Entries</th><th scope="col">Share</th></tr></thead><tbody id="severity"></tbody></table>
-          <p class="subtle" id="session-ratios">Warning — · Error + fatal —</p>
-        </section>
+      <ul id="event-list" class="event-list"></ul>
+    </section>
+
+    <section class="inspect-pane" aria-label="Event inspector">
+      <div class="pane-header">
+        <span id="inspect-title">Inspector</span>
+        <button id="copy-btn" type="button" class="btn small" hidden>Copy scrubbed report</button>
       </div>
-      <section class="panel recent-panel" aria-labelledby="recent-title">
-        <div class="section-heading">
-          <h2 id="recent-title">Recent errors <span class="subtle" id="recent-errors-count">0 retained</span></h2>
-          <button id="fatal-only" type="button" aria-pressed="false">Fatal only</button>
-        </div>
-        <p class="subtle">Latest 20 error and fatal previews · newest first · freeze the display to review</p>
-        <p class="recent-empty" id="recent-empty">No errors or fatal records captured.</p>
-        <ol class="recent-errors" id="recent-errors" aria-label="Recent log previews" tabindex="0" hidden></ol>
-      </section>
-      <details class="panel diagnostics">
-        <summary>Ingestion diagnostics <span>Session totals and current buffers</span></summary>
-        <dl class="diagnostic-grid">
-          <div><dt>Parse failures</dt><dd id="parse-failures">—</dd></div>
-          <div><dt>Oversized records</dt><dd id="oversized">—</dd></div>
-          <div><dt>Skipped bytes</dt><dd id="skipped">—</dd></div>
-          <div><dt>Discarded partial records</dt><dd id="discarded">—</dd></div>
-          <div><dt>Pending bytes</dt><dd id="pending">—</dd></div>
-          <div><dt>File backlog bytes</dt><dd id="backlog">—</dd></div>
-          <div><dt>Rolling entries</dt><dd id="window-records">—</dd></div>
-          <div><dt>Rolling bytes</dt><dd id="window-bytes">—</dd></div>
-        </dl>
-        <p class="subtle">Unavailable values appear as —. Counters are exact; chart positions are approximate.</p>
-      </details>
-    </main>
-    <footer><span>Metrics + recent error previews · kept in memory</span><span>Close this tab freely. Stop the monitor with Ctrl+C.</span></footer>
-    <noscript>This dashboard requires JavaScript. Current metrics are available at <a href="/api/snapshot">/api/snapshot</a>.</noscript>
-  </div>
+      <div id="inspect-body" class="inspect-body">
+        <p class="muted">Select an event to inspect commands, colored diffs, MCP JSON arguments, or stack traces.</p>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

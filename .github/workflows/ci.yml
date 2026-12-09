@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -26,62 +26,17 @@ jobs:
       - run: cargo test --locked
       - run: cargo clippy --all-targets --no-default-features --locked -- -D warnings
       - run: cargo test --no-default-features --locked
-      - run: cargo clippy --all-targets --no-default-features --features snapshot-notifications --locked -- -D warnings
-      - run: cargo test --no-default-features --features snapshot-notifications --locked
-      - run: cargo build --locked
-      - run: python3 scripts/check_output.py
-      - run: python3 scripts/check_terminal.py
-      - run: python3 scripts/check_terminal.py --alerts
-      - run: python3 scripts/check_terminal_stall.py
-      - run: python3 scripts/check_backpressure.py
-      - run: python3 scripts/check_metrics_failure.py
-      - run: |
-          python3 -m venv work/validation-venv
-          work/validation-venv/bin/pip install -r scripts/requirements-validation.txt
-          work/validation-venv/bin/python scripts/check_terminal.py --monitor --alerts
-          work/validation-venv/bin/python scripts/check_multi_terminal.py
-          work/validation-venv/bin/python scripts/check_attached_terminal.py
-          work/validation-venv/bin/python scripts/check_project_terminal.py
-          work/validation-venv/bin/python scripts/check_freshness.py > work/freshness.json
-      - run: |
-          python3 scripts/install_promtool.py
-          work/tools/promtool check metrics < tests/fixtures/output/empty.prom
-          target/debug/tell-tail --output prometheus < /dev/null | work/tools/promtool check metrics
       - run: cargo build --release --locked
-      - run: python3 scripts/test_soak_support.py
-      - run: python3 scripts/test_soak_webhooks.py
-      - run: python3 scripts/test_watch_docker_soak.py
-      - run: python3 scripts/soak.py --seconds 3 --profile mixed --report work/stdin.json
-      - run: python3 scripts/soak.py --seconds 3 --profile mixed --tui --report work/tui.json
-      - run: python3 scripts/soak.py --seconds 4 --input file --output prometheus --profile rotation --max-record-bytes 1024 --rotate-bytes 20000 --file-gib-per-day 1000 --report work/rotation.json
-      - run: python3 scripts/check_package.py > work/package.json
+      - run: mkdir -p work && python3 scripts/check_package.py --allow-dirty > work/package.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: checks-${{ matrix.os }}
           path: work/*.json
           retention-days: 14
-  dashboard:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-      - run: rustup toolchain install 1.89.0 --profile minimal
-      - run: cargo build --locked
-      - run: npm ci --ignore-scripts
-        working-directory: browser-tests
-      - run: npx --no-install playwright install --with-deps chromium
-        working-directory: browser-tests
-      - run: xvfb-run -a env RUN_HEADED_TESTS=1 npm test
-        working-directory: browser-tests
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -94,29 +49,4 @@ jobs:
         with:
           name: dependency-audit
           path: work/audit.json
-          retention-days: 14
-  fuzz-smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [framing, classification, timed_engine]
-    env:
-      ASAN_OPTIONS: quarantine_size_mb=32
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install nightly-2026-10-14 --profile minimal
-      - run: cargo +nightly-2026-10-14 install cargo-fuzz --version 0.13.2 --locked
-      - run: cargo +nightly-2026-10-14 metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
-      - run: cargo +nightly-2026-10-14 test --locked --manifest-path fuzz/Cargo.toml --lib
-      - run: cargo +nightly-2026-10-14 fuzz run ${{ matrix.target }} -- -max_total_time=30 -timeout=5 -rss_limit_mb=512 -max_len=65536
-      - run: git diff --exit-code -- Cargo.lock fuzz/Cargo.lock
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
-        with:
-          name: fuzz-${{ matrix.target }}
-          path: fuzz/artifacts/
           retention-days: 14

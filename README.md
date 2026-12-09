@@ -1,116 +1,86 @@
-# Tell-Tail
+# Tell-Tail (`tt`)
 
-**You tail your logs.<br>Now tail your agents.**
+**You tail your logs. Now tail every agent.**
 
-**`tail -f` for agents.**
+**Real-time `tail -f` and local SQLite flight recorder for Codex, Claude Code, Claude Desktop (Code), Antigravity (`agy` & Desktop/IDE), Cursor IDE, MCP servers, and local app logs.**
 
-See AI tool calls, timing and failures alongside your app logs.
-Inspect a call while new events keep coming in. Tell-Tail runs locally
-in your terminal or browser.
+Built in Rust. Single binary (`tt`). Runs locally with zero global config mutations, zero open TCP ports by default, and deterministic 6-pass secret scrubbing before any byte hits disk or your clipboard.
 
-<a id="install-and-try-it"></a>
+## Install
 
-## Watch a project
-
-Paste both lines into zsh or Bash in your project directory on an Apple
-Silicon Mac (macOS 14+) or x86_64 or ARM64 Linux. On Mac, the installer
-also saves the PATH change in your shell startup file when needed.
+On Apple Silicon macOS (14+) or Linux (`x86_64` / `ARM64`):
 
 ```sh
-source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
-tell-tail .
+curl -fsSL https://tell-tail.dev/install.sh | bash
+~/.local/bin/tt .
 ```
 
-Already installed? Run `tell-tail .`. Use **↑/↓** and **Space** to choose
-logs and agents. Press **Enter** to remember them. Review any Mac-wide
-changes and press **y** to apply. Reload the named client if prompted.
-
-<img src="docs/guides/screens/agent-watch.png" width="544" alt="A 48 × 14 terminal showing two logs, Codex and an MCP server. Codex has eight tool calls and one failure. The selected process exited with code 1.">
-
-*Eight calls. One failed. Synthetic data in Tell-Tail 0.7.0.*
-
-Press **Enter** on Codex. In this example the host completed the tool call,
-but the test process exited with code 1. **Esc** goes back to the frozen
-minute. **Space** catches up. Press **q** to quit.
-
-<a id="built-in-demo"></a>
-
-Try synthetic agent calls in your browser with `tell-tail ai --demo --open`.
-[Install options and PATH](docs/COMMANDS.md#install-and-try-it) · [Project walkthrough](docs/WORKSPACES.md#watch-a-project) · [Troubleshooting](docs/OPERATIONS.md)
-
-The next `tell-tail .` resumes your selection. **s** in live Watch
-rescans or changes the list. New sources start unchecked. Press **w** in
-the picker to try a list once with current capture settings. Your project
-remembers its sources even with activity history off. If you enabled
-inspection and **Private input available** appears, press **i** in Inspect
-to show or hide the selected command.
-
-### What needs setup?
-
-| What you want | Choose in the picker |
-| --- | --- |
-| Project logs | Select files, or press **a** to add a relative path. Works offline on macOS and Linux. |
-| Codex CLI and Desktop | On macOS, **Monitor tool calls and timing** covers all chats sharing the exporter. **Show Codex tools here** controls visibility. |
-| Claude Code CLI | Select **Claude Code · All projects** on macOS and restart Claude Code after confirming. Delivery from the Desktop Code tab is unverified. |
-| Pi | Select **Pi · This project** for saved results. On macOS, turn on **Pi · live extension and timing** for unsaved sessions and reload Pi. |
-| OpenCode | Select **OpenCode · This project** to attach to an existing authenticated local service. Tested with 2.4.6. Press **i** to allow command previews. |
-| Cursor editor or Grok Build terminal | Experimental macOS user hooks have fixture coverage only. Actual client delivery is unverified. |
-| MCP server starts and failures | Select **Codex Desktop MCP** or **Claude Desktop MCP** when those logs are available on macOS. These are separate from tool results. |
-| Tool and MCP summaries across restarts | **Remember activity for 7 days** saves collector summaries locally, capped at 100 MiB by default. |
-
-[Discovery and scope](docs/WORKSPACES.md#what-is-discovered) · [Client versions and limits](docs/PLUGIN-TRACING.md#development-client-checks) · [Verification record](docs/VALIDATION-AGENTS.md)
-
-## Watch one file
-
-<a id="watch-your-own-logs"></a>
+Or install with Homebrew or Cargo:
 
 ```sh
-tell-tail app.log
+brew install zuchka/tell-tail/tell-tail
+cargo install tell-tail --locked
 ```
 
-Replace `app.log` with your file. Tell-Tail waits for new lines. Add
-`--from start` to include existing ones. No log handy? Try `tell-tail --demo`.
+Try synthetic Codex, Claude Code/Desktop, Antigravity, Cursor, MCP, and API stack-trace data in RAM (`:memory:`) with zero disk writes:
 
-<img src="docs/guides/screens/terminal.png" width="480" alt="A 48 × 14 terminal following api.log. Three error marks line up with three HTTP 504 timeouts.">
+```sh
+tt demo
+tt demo --web --open
+```
 
-*Tell-Tail 0.7.0 in a 48 × 14 terminal with synthetic API traffic.*
+## Quick Start
 
-Use ↑/↓ to select an error. **Enter** freezes the view for inspection while
-collection continues. **Esc** goes back. **Space** catches up. Press **q** to quit.
+```sh
+# Watch the current project (Codex, Claude Code/Desktop, Antigravity, Cursor, MCP, and .log files)
+# Bare `tt` and `tt .` default to `tt watch .`. Press `a` in the TUI to toggle All Projects live.
+tt
+tt .
+tt . --all-projects
 
-<a id="everyday-workflows"></a>
-<a id="inputs-and-output"></a>
-<a id="local-web-dashboard"></a>
+# Stream failures live to stdout (or pipe NDJSON to jq)
+tt tail --failed
+my-app 2>&1 | tt tail - --failed --json | jq .
 
-| To watch | Run |
-| --- | --- |
-| A command’s output | `my-app 2>&1 \| tell-tail` |
-| Two files together | `tell-tail app.log --add-source worker.log` |
-| The same file in a browser | `tell-tail app.log --open` |
+# Query the 7-day scrubbed SQLite WAL + FTS5 archive
+tt query --since 15m --failed --text "ECONNREFUSED"
+tt query --exit-nonzero --json
+tt inspect 42
 
-A pipe supplies records for measurement.
-Tell-Tail writes reports to stdout. [Read the monitor](docs/README.md)
+# Transparently tap stdio OR local Streamable-HTTP (`http://`) MCP servers
+tt mcp-proxy --name github -- npx -y @modelcontextprotocol/server-github
+tt mcp-proxy --name local-api --url http://127.0.0.1:8080/mcp
+tt mcp-wrap --config ~/.codex/config.toml --server github
+tt mcp-wrap --config ~/.codex/config.toml --server github --unwrap
 
-[Install Tell-Tail](https://tell-tail.dev/docs/install/) · [Read the guides](https://tell-tail.dev/docs/) · [Build from source](docs/DEVELOPMENT.md#build-and-test)
+# Wrap any CLI command or dev server transparently (streams live output every 250ms)
+tt wrap -- cargo test --lib
 
-## Performance
+# Optional key-scoped Claude Code live hooks (reversible; survives unrelated settings.json edits)
+tt setup claude
+tt setup claude --disable
 
-Built in Rust. The macOS arm64 binary is 9.6 MB, including the browser UI.
-On an Apple M3 the terminal monitor processed a median of 21 million
-200-byte text logs/s and 8.9 million mixed records/s over five runs.
-[Benchmarks and reproduction steps](https://tell-tail.dev/docs/benchmarks/)
+# Strictly read-only health check
+tt doctor
+```
 
-## Go further
+## Key Architectural Principles
 
-<a id="desktop-system-logs"></a><a id="ai-activity"></a><a id="tool-call-tracing"></a><a id="mcp-diagnostics"></a><a id="investigate-a-failure"></a>
+- **1 Store, Not 9:** A single SQLite `WAL` + `FTS5` database (`0600` in `0700` `tell-tail-v2` dir, 7-day / 256 MiB freelist-driven incremental-vacuum retention, or `--ephemeral` `:memory:`) with 2 pooled WAL connections (up to 6 FDs total), indexed 3-column call lookups + bounded `UNION ALL` project/MCP queries, persisted session byte-offset checkpoints (safe against mid-line restarts), and one `tokio::sync::broadcast` push hub.
+- **Scrub, Don't Amputate:** Captures real multiline shell commands, colored unified diffs (`apply_patch`, Claude `Edit`/`MultiEdit`/`Write`, Antigravity `edit_file`/`write_file`, Cursor `StrReplace`/`Write`), MCP JSON-RPC arguments/responses/latency, exit codes, live streaming `tt wrap` output, and multiline stack traces—while running a deterministic 6-pass secret + Base64/Shannon high-entropy scrubber before any byte hits disk or clipboard.
+- **Zero-Mutation First & FD-Safe:** Codex (`~/.codex/sessions/`), Claude Code & Claude Desktop Code (`~/.claude/projects/` including `subagents/*.jsonl`, Claude-managed + manifest `originCwd` worktree resolution, and `claude-code-sessions/*/*/local_*.json`), Antigravity Desktop/IDE/`agy` CLI (`~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/`), Cursor IDE (`~/.cursor/projects/*/agent-transcripts/` + strictly read-only `O(log N)` `state.vscdb` enrichment with direct DB/WAL file watches), and unified project `.log` discovery all share strictly bounded `kqueue` watches (well under stock macOS `ulimit -n 256`, `0` idle open session/DB file handles), with instant `a` toggling between This Project and All Projects.
+- **Real Local Security:** IPC uses a `0600` Unix domain socket (shared across multiple `tt watch` windows via UDS subscribe with automatic primary promotion; zero open loopback TCP ports by default). `--web` binds ephemeral `127.0.0.1:0`, enforces a 30s single-use `/auth?t=...` token exchanged via same-origin `200` meta-refresh into an `HttpOnly; SameSite=Strict` cookie (launched via a `0600` ephemeral HTML file cleaned up on use, TTL expiry, or exit—and failing closed rather than passing `?t=` in argv), enforces exact `Host`/`Origin` + strict CSP, pushes live updates over SSE (with a 20s keepalive heartbeat), and exposes zero mutating or file-adding HTTP endpoints.
+- **Event-Driven Responsive TUI:** True async `select!` event loop (`0` idle PTY redraws), uses 100% of available width (including `160×20` IDE bottom terminals), matches local browser time on Unix, renders real newlines and colored unified diffs, and copies scrubbed Markdown reports with `y`.
 
-- [Add another file](docs/WORKSPACES.md) or watch [system logs](docs/WORKSPACES.md#input-boundaries), [tool calls](docs/PLUGIN-TRACING.md) and [MCP servers](docs/MCP.md).
-- [Investigate a failure](docs/DESKTOP-ACTIVITY.md#investigate-reliability) or [troubleshoot missing logs](docs/OPERATIONS.md).
+## Known Scope Boundaries (Honest Limits)
 
-<a id="log-formats-with-minimal-setup"></a><a id="what-is-counted"></a><a id="webhook-alerts"></a><a id="operational-behavior"></a>
+- **Claude Desktop scope:** Covers Claude Desktop's **Code** channel (`claude-desktop`) via `~/.claude/projects/`, Claude-managed worktree resolution, and `claude-code-sessions/*/*/local_*.json` manifests. Claude Desktop Chat and Cowork (`local-agent-mode-sessions/`) are deliberately ignored (non-Code stdio MCP servers can still be tapped via `tt mcp-wrap`).
+- **Antigravity passive project scoping:** Antigravity's `transcript_full.jsonl` does not emit an explicit `cwd` field on `USER_INPUT`, so workspace scoping is inferred deterministically from absolute workspace file paths in tool arguments (ignoring `~/.gemini/`, `~/.agents/`, `~/.claude/`, `~/.codex/`, OS roots, and non-git `/tmp` scratch paths, while upgrading non-git fallback paths once a real Git repository is touched). Conversations that run only relative shell commands or web searches without touching a workspace path appear under `--all-projects` (press `a` in TUI).
+- **Cursor IDE Layer 1 / Layer 2 & CLI scope:** Cursor IDE Layer 2 (`state.vscdb`, strictly read-only `O(log N)` `rowid` tailing) is verified against real multi-hundred-MB Cursor databases (`result.diff.chunks`, `error` JSON, `resultingWorkingDirectory`, `composerData`), while Layer 1 (`agent-transcripts/**/*.jsonl`) is schema-defensive and fixture-verified until exercised on a Cursor install emitting JSONL transcripts. Cursor CLI (`~/.cursor/chats/*/*/store.db`, Layer 3) is intentionally deferred for a future pass.
+- `tt mcp-proxy --url` currently proxies local/LAN `http://` Streamable-HTTP MCP servers (no TLS client is bundled in order to keep the stripped binary minimal and dependency graph lean) and strips `Accept-Encoding` so JSON/SSE frames can be tapped cleanly.
+- Project log auto-discovery watches the `<= 16` newest `.log` files up to depth 4 (plus newly created `.log` files in root/`logs`/`log`/`tmp`/`var/log`) and deliberately skips `.jsonl`/`.ndjson` repo data fixtures unless explicitly passed via `--add`.
 
-[Commands and output](docs/COMMANDS.md) · [Parsing](docs/LOG-FORMATS.md) · [Counting rules](docs/COMMANDS.md#what-is-counted) · [Webhook alerts](docs/COMMANDS.md#webhook-alerts) · [Limits](docs/COMMANDS.md#operational-behavior)
+## Documentation & License
 
-<a id="development"></a><a id="license"></a>
-
-[Build and test](docs/DEVELOPMENT.md#build-and-test) · [MIT license](LICENSE) · Created and maintained by [Matt Abrams](https://github.com/zuchka).
+- [Website & live workbench](https://tell-tail.dev/) · [Guides](https://tell-tail.dev/docs/) · [Benchmarks](docs/guides/benchmarks.md) · [Privacy & Scrubbing](docs/guides/privacy.md)
+- [MIT License](LICENSE) · Created and maintained by [Matt Abrams](https://github.com/zuchka).

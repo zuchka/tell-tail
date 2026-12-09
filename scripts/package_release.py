@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a tested native binary, licenses and build identity; never publish."""
+"""Package a tested native tt binary, licenses and build identity; never publish."""
 import argparse
 import json
 import os
@@ -91,13 +91,15 @@ def main():
     package = tomllib.loads((ROOT / 'Cargo.toml').read_text())['package']
     version, binary = package['version'], args.binary.resolve()
     check_binary(args.target, compiler, binary)
-    if run(str(binary), '--version') != f'tell-tail {version}':
+    if run(str(binary), '--version') != f'tt {version}':
         parser.error('binary version does not match Cargo.toml')
-    output = subprocess.check_output([str(binary), '--output', 'json'],
-                                     input=b'INFO first\nWARN second\nERROR third\n{bad}\n', timeout=5)
-    snapshot = json.loads(output)
-    if (snapshot['totals']['records'] != 4 or snapshot['totals']['parse_failures'] != 1
-            or snapshot['totals']['levels']['warn'] != 1 or snapshot['totals']['levels']['error'] != 1):
+    output = subprocess.check_output(
+        [str(binary), 'tail', '-', '--json', '--ephemeral'],
+        input=b'INFO first\nWARN second\nERROR third\n',
+        timeout=5,
+    )
+    events = [json.loads(line) for line in output.splitlines() if line.strip()]
+    if len(events) != 3 or events[1]['verdict'] != 'warn' or events[2]['verdict'] != 'failed':
         parser.error('native binary fixture failed')
     metadata = json.loads(run('cargo', 'metadata', '--locked', '--format-version', '1', '--filter-platform', args.target))
     files, index = licenses(metadata)
@@ -114,7 +116,7 @@ def main():
              'target': args.target, 'compiler': compiler, 'build_platform': platform.platform(),
              'linkage': 'static-musl' if args.target.endswith('-linux-musl') else 'system'}
     files['BUILD.json'] = ((json.dumps(build, indent=2) + '\n').encode(), False)
-    files['tell-tail'] = (binary.read_bytes(), True)
+    files['tt'] = (binary.read_bytes(), True)
     for name in ('LICENSE', 'README.md', 'CHANGELOG.md'):
         files[name] = ((ROOT / name).read_bytes(), False)
     name = archive_name(version, args.target)

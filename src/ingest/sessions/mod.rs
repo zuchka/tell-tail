@@ -1,0 +1,804 @@
+//! Zero-mutation, FD-bounded passive session parsers for Codex (CLI & Desktop),
+//! Claude Code CLI & Claude Desktop Code (including nested subagents),
+//! Antigravity (Desktop 2.0, IDE & `agy` CLI), and Cursor IDE.
+//!
+//! Key guarantees:
+//! - NEVER calls `RecursiveMode::Recursive` on `macos_kqueue` (prevents `EMFILE`
+//!   FD exhaustion when `~/.codex/sessions` or `~/.claude/projects` has hundreds
+//!   of historical files under macOS's default `ulimit -n 256`).
+//! - Holds ZERO open `File` descriptors when idle (open -> seek -> drain -> close).
+//! - Persists `(dev, ino, offset)` checkpoints in SQLite so restarts never
+//!   duplicate history, while priming `session_meta`/`cwd` from file headers.
+//! - Runs filesystem walks on a dedicated blocking thread, never stalling Tokio.
+
+pub mod antigravity;
+pub mod claude;
+pub mod codex;
+pub mod cursor;
+pub mod cursor_vscdb;
+
+use crate::{
+    event::NewEvent,
+    ingest::framing::Framer,
+    platform,
+    scope::ProjectId,
+    store::{SessionCheckpoint, Store},
+};
+use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    sync::{Arc, Condvar, Mutex},
+    time::{Duration, SystemTime},
+};
+use time::format_description::well_known::Rfc3339;
+use tokio::sync::watch;
+
+const MAX_JSONL_LINE_BYTES: usize = 4 * 1024 * 1024;
+const READ_BUF: usize = 64 * 1024;
+const PRIME_HEAD_BYTES: u64 = 64 * 1024;
+const PRIME_TAIL_BYTES: u64 = 2 * 1024 * 1024;
+/// Only track session files modified within the last 24h (enforced on EVERY scan,
+/// never bypassed on periodic ticks).
+const RECENT_FILE_WINDOW: Duration = Duration::from_secs(24 * 3600);
+/// Default per-watcher FD ceilings sized so Codex + Claude + Antigravity + Cursor
+/// (plus macOS `notify` kqueue FDs and project `.log` discovery) all coexist
+/// comfortably under stock macOS `ulimit -n 256`.
+pub const DEFAULT_MAX_WATCHED_FILES: usize = 12;
+pub const DEFAULT_MAX_WATCHED_DIRS: usize = 10;
+
+#[derive(Clone, Copy, Debug)]
+pub struct SessionWatchLimits {
+    pub max_watched_files: usize,
+    pub max_watched_dirs: usize,
+}
+
+impl Default for SessionWatchLimits {
+    fn default() -> Self {
+        Self {
+            max_watched_files: DEFAULT_MAX_WATCHED_FILES,
+            max_watched_dirs: DEFAULT_MAX_WATCHED_DIRS,
+        }
+    }
+}
+
+pub trait SessionParser: Send + 'static {
+    fn is_session_file(&self, path: &Path) -> bool;
+    fn parse_line(&mut self, file: &Path, line: &[u8]) -> Vec<NewEvent>;
+
+    /// Return `false` to skip recursing into noisy or irrelevant subdirectories
+    /// (e.g. Antigravity `steps/` / `chunks/` or Cursor `mcps/` / `terminals/`).
+    fn should_descend(&self, _dir: &Path, _depth: usize) -> bool {
+        true
+    }
+
+    /// Optional pre-truncation filter over recent candidate files (e.g. preferring
+    /// `transcript_full.jsonl` over sibling `transcript.jsonl` to prevent duplicates).
+    fn select_active_files(
+        &self,
+        candidates: Vec<(SystemTime, PathBuf)>,
+    ) -> Vec<(SystemTime, PathBuf)> {
+        candidates
+    }
+
+    /// Prime parser metadata (e.g. `session_meta` / `cwd`) when resuming a file
+    /// from a persisted byte offset without emitting historical events.
+    fn prime_line(&mut self, file: &Path, line: &[u8]) {
+        let _ = self.parse_line(file, line);
+    }
+
+    /// Return `true` if this parser keeps cross-line in-flight turn state (such as a
+    /// positional FIFO queue) that must be rebuilt from the trailing bytes before
+    /// `offset` when resuming a checkpointed file after restart.
+    fn needs_tail_prime(&self) -> bool {
+        false
+    }
+
+    /// Replay a historical line from the trailing window before a resumed byte offset
+    /// purely to rebuild in-flight turn state without emitting historical events.
+    fn prime_tail_line(&mut self, _file: &Path, _line: &[u8]) {}
+
+    /// Restore persisted `(session_id, cwd)` from SQLite checkpoints so restarts
+    /// never lose project scoping even when `cwd` appeared deep inside the rollout.
+    fn restore_meta(&mut self, _file: &Path, _session_id: Option<String>, _cwd: Option<String>) {}
+
+    /// Export current `(session_id, cwd)` to persist alongside the byte offset.
+    fn current_meta(&self, _file: &Path) -> (Option<String>, Option<String>) {
+        (None, None)
+    }
+
+    /// Drop cached per-file state when a session file ages out of the active set.
+    fn evict(&mut self, _file: &Path) {}
+}
+
+struct TrackedState {
+    offset: u64,
+    identity: (u64, u64),
+    framer: Framer,
+    primed: bool,
+    tail_primed: bool,
+}
+
+#[derive(Default)]
+struct WakeState {
+    woke: bool,
+    stopped: bool,
+}
+
+pub fn parse_rfc3339_ms(s: &str) -> Option<i64> {
+    let dt = time::OffsetDateTime::parse(s.trim(), &Rfc3339).ok()?;
+    Some((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+}
+
+/// Spawn a cross-platform, FD-bounded passive watcher over a single session root directory.
+pub fn spawn_session_watcher<P: SessionParser>(
+    root: PathBuf,
+    parser: P,
+    store: Arc<Store>,
+    shutdown: watch::Receiver<bool>,
+) -> io::Result<tokio::task::JoinHandle<()>> {
+    spawn_multi_root_session_watcher(
+        vec![root],
+        parser,
+        SessionWatchLimits::default(),
+        store,
+        shutdown,
+    )
+}
+
+/// Spawn a cross-platform, FD-bounded passive watcher sharing ONE `kqueue`/`inotify`
+/// instance and ONE combined FD budget across multiple root directories.
+pub fn spawn_multi_root_session_watcher<P: SessionParser>(
+    roots: Vec<PathBuf>,
+    mut parser: P,
+    limits: SessionWatchLimits,
+    store: Arc<Store>,
+    mut shutdown: watch::Receiver<bool>,
+) -> io::Result<tokio::task::JoinHandle<()>> {
+    // Condvar + Mutex wake/stop pair: guaranteed non-blocking shutdown even under
+    // arbitrary filesystem notify bursts (never fills or drops a stop signal!).
+    let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
+
+    let notify_sig = signal.clone();
+    let mut watcher: RecommendedWatcher =
+        notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res {
+                if matches!(
+                    ev.kind,
+                    NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
+                ) {
+                    let (lock, cvar) = &*notify_sig;
+                    if let Ok(mut st) = lock.lock() {
+                        st.woke = true;
+                        cvar.notify_one();
+                    }
+                }
+            }
+        })
+        .map_err(|e| io::Error::other(format!("session watcher init failed: {e}")))?;
+
+    // Bridge async shutdown signal into the blocking watcher thread immediately.
+    let stop_sig = signal.clone();
+    tokio::spawn(async move {
+        if !*shutdown.borrow() {
+            while shutdown.changed().await.is_ok() {
+                if *shutdown.borrow() {
+                    break;
+                }
+            }
+        }
+        let (lock, cvar) = &*stop_sig;
+        if let Ok(mut st) = lock.lock() {
+            st.stopped = true;
+            cvar.notify_all();
+        }
+    });
+
+    Ok(tokio::task::spawn_blocking(move || {
+        let mut tracked: HashMap<PathBuf, TrackedState> = HashMap::new();
+        let mut watched_files: HashSet<PathBuf> = HashSet::new();
+        let mut watched_dirs: HashSet<PathBuf> = HashSet::new();
+
+        scan_and_drain_roots(
+            &roots,
+            limits,
+            &mut parser,
+            &mut tracked,
+            &mut watcher,
+            &mut watched_files,
+            &mut watched_dirs,
+            &store,
+        );
+
+        let (lock, cvar) = &*signal;
+        loop {
+            let should_stop = {
+                let guard = lock.lock().unwrap();
+                let (mut st, _) = cvar
+                    .wait_timeout_while(guard, Duration::from_secs(5), |s| !s.woke && !s.stopped)
+                    .unwrap();
+                let stopped = st.stopped;
+                st.woke = false;
+                stopped
+            };
+            if should_stop {
+                break;
+            }
+            scan_and_drain_roots(
+                &roots,
+                limits,
+                &mut parser,
+                &mut tracked,
+                &mut watcher,
+                &mut watched_files,
+                &mut watched_dirs,
+                &store,
+            );
+        }
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_and_drain_roots<P: SessionParser>(
+    roots: &[PathBuf],
+    limits: SessionWatchLimits,
+    parser: &mut P,
+    tracked: &mut HashMap<PathBuf, TrackedState>,
+    watcher: &mut RecommendedWatcher,
+    watched_files: &mut HashSet<PathBuf>,
+    watched_dirs: &mut HashSet<PathBuf>,
+    store: &Store,
+) {
+    let now = SystemTime::now();
+    let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
+    let mut recent_dirs: Vec<(SystemTime, PathBuf)> = Vec::new();
+    let mut existing_roots: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if root.exists() {
+            existing_roots.push(root.clone());
+            collect_recent(root, 0, now, parser, &mut candidates, &mut recent_dirs);
+        }
+    }
+
+    // Allow parser-specific deduplication (e.g. preferring `transcript_full.jsonl`
+    // over sibling `transcript.jsonl`) before enforcing the active file ceiling.
+    candidates = parser.select_active_files(candidates);
+
+    // Keep ONLY the top `max_watched_files` active recent files.
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.truncate(limits.max_watched_files);
+
+    // Build bounded desired directory watch set: existing roots + newest active dirs.
+    let mut desired_dirs: HashSet<PathBuf> = HashSet::new();
+    for root in existing_roots {
+        if desired_dirs.len() < limits.max_watched_dirs {
+            desired_dirs.insert(root);
+        }
+    }
+    for (_, file_path) in &candidates {
+        if let Some(parent) = file_path.parent() {
+            if desired_dirs.len() < limits.max_watched_dirs {
+                desired_dirs.insert(parent.to_path_buf());
+            }
+        }
+    }
+    recent_dirs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, dir_path) in recent_dirs {
+        if desired_dirs.len() >= limits.max_watched_dirs {
+            break;
+        }
+        desired_dirs.insert(dir_path);
+    }
+    sync_watches(watcher, watched_dirs, &desired_dirs);
+
+    let desired_files: HashSet<PathBuf> = candidates.iter().map(|(_, p)| p.clone()).collect();
+    sync_watches(watcher, watched_files, &desired_files);
+
+    // Evict tracked & parser state for files that aged out of the active set.
+    let aged_out: Vec<PathBuf> = tracked
+        .keys()
+        .filter(|p| !desired_files.contains(*p))
+        .cloned()
+        .collect();
+    for p in aged_out {
+        tracked.remove(&p);
+        parser.evict(&p);
+    }
+
+    for (_, path) in candidates {
+        drain_one_file(&path, parser, tracked, store);
+    }
+}
+
+fn sync_watches(
+    watcher: &mut RecommendedWatcher,
+    current: &mut HashSet<PathBuf>,
+    desired: &HashSet<PathBuf>,
+) {
+    let to_remove: Vec<PathBuf> = current.difference(desired).cloned().collect();
+    for p in to_remove {
+        let _ = watcher.unwatch(&p);
+        current.remove(&p);
+    }
+    for p in desired {
+        if !current.contains(p)
+            && p.exists()
+            && watcher.watch(p, RecursiveMode::NonRecursive).is_ok()
+        {
+            current.insert(p.clone());
+        }
+    }
+}
+
+fn drain_one_file<P: SessionParser>(
+    path: &Path,
+    parser: &mut P,
+    tracked: &mut HashMap<PathBuf, TrackedState>,
+    store: &Store,
+) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    let identity = platform::file_identity(&meta);
+    let file_len = meta.len();
+
+    // Initialize state (restoring persisted SQLite checkpoint + metadata if inode matches).
+    let state = tracked.entry(path.to_path_buf()).or_insert_with(|| {
+        let loaded = store
+            .load_checkpoint(path)
+            .ok()
+            .flatten()
+            .filter(|cp| (cp.dev, cp.ino) == identity && cp.offset <= file_len);
+        let resumed_offset = loaded.as_ref().map(|cp| cp.offset).unwrap_or(0);
+        let mut has_saved_cwd = false;
+        if let Some(cp) = loaded {
+            has_saved_cwd = cp.cwd.is_some();
+            parser.restore_meta(path, cp.session_id, cp.cwd);
+        }
+        TrackedState {
+            offset: resumed_offset,
+            identity,
+            framer: Framer::new(MAX_JSONL_LINE_BYTES),
+            primed: resumed_offset == 0 || has_saved_cwd,
+            tail_primed: resumed_offset == 0 || !parser.needs_tail_prime(),
+        }
+    });
+
+    // Handle inode rotation or copytruncate shrinkage.
+    if state.identity != identity || file_len < state.offset {
+        parser.evict(path);
+        state.identity = identity;
+        state.offset = 0;
+        state.framer.clear();
+        state.primed = true;
+        state.tail_primed = true;
+    }
+
+    // Fast path: nothing new to read (0 file opens!).
+    if file_len == state.offset && state.primed {
+        return;
+    }
+
+    let Ok(mut file) = platform::open_regular(path) else {
+        return;
+    };
+
+    // If resuming mid-file after restart, prime parser metadata from the head of
+    // the file without re-emitting historical events.
+    if !state.primed && state.offset > 0 {
+        let mut head = Vec::new();
+        if (&mut file)
+            .take(PRIME_HEAD_BYTES.min(state.offset))
+            .read_to_end(&mut head)
+            .is_ok()
+        {
+            for line in head.split(|&b| b == b'\n').take(16) {
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                if !line.is_empty() {
+                    parser.prime_line(path, line);
+                }
+            }
+        }
+        state.primed = true;
+    }
+
+    if file_len == state.offset {
+        return;
+    }
+
+    // Lazily rebuild cross-line in-flight turn state (e.g. Antigravity FIFO queue)
+    // right before draining newly appended bytes after a restart or eviction.
+    if !state.tail_primed && state.offset > 0 {
+        let start = state.offset.saturating_sub(PRIME_TAIL_BYTES);
+        let to_read = state.offset - start;
+        if file.seek(SeekFrom::Start(start)).is_ok() {
+            let mut tail = Vec::new();
+            if (&mut file).take(to_read).read_to_end(&mut tail).is_ok() {
+                let slice = if start > 0 {
+                    match tail.iter().position(|&b| b == b'\n') {
+                        Some(pos) => &tail[pos + 1..],
+                        None => &[],
+                    }
+                } else {
+                    tail.as_slice()
+                };
+                for line in slice.split(|&b| b == b'\n') {
+                    let line = line.strip_suffix(b"\r").unwrap_or(line);
+                    if !line.is_empty() {
+                        parser.prime_tail_line(path, line);
+                    }
+                }
+            }
+        }
+        state.tail_primed = true;
+    }
+
+    if file.seek(SeekFrom::Start(state.offset)).is_err() {
+        return;
+    }
+
+    let mut batch = Vec::new();
+    let mut buf = [0u8; READ_BUF];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                state.offset += n as u64;
+                state.framer.feed(&buf[..n], |line, oversized| {
+                    if !oversized && !line.is_empty() {
+                        batch.extend(parser.parse_line(path, line));
+                    }
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    // File handle drops here immediately — 0 idle FDs held!
+    drop(file);
+
+    if !batch.is_empty() {
+        let _ = store.ingest_batch(batch);
+    }
+    // Persist ONLY up to the last complete `\n`-terminated line so restarting
+    // mid-write never skips over an incomplete line prefix!
+    let safe_offset = state.offset.saturating_sub(state.framer.pending_bytes());
+    let (session_id, cwd) = parser.current_meta(path);
+    let _ = store.save_checkpoint(
+        path,
+        &SessionCheckpoint {
+            dev: identity.0,
+            ino: identity.1,
+            offset: safe_offset,
+            session_id,
+            cwd,
+        },
+    );
+}
+
+fn collect_recent<P: SessionParser>(
+    dir: &Path,
+    depth: usize,
+    now: SystemTime,
+    parser: &P,
+    files_out: &mut Vec<(SystemTime, PathBuf)>,
+    dirs_out: &mut Vec<(SystemTime, PathBuf)>,
+) {
+    if depth > 6 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        if ft.is_dir() {
+            if !parser.should_descend(&path, depth) {
+                continue;
+            }
+            if now.duration_since(mtime).unwrap_or_default() <= RECENT_FILE_WINDOW || depth <= 2 {
+                dirs_out.push((mtime, path.clone()));
+            }
+            collect_recent(&path, depth + 1, now, parser, files_out, dirs_out);
+        } else if ft.is_file()
+            && parser.is_session_file(&path)
+            && now.duration_since(mtime).unwrap_or_default() <= RECENT_FILE_WINDOW
+        {
+            files_out.push((mtime, path));
+        }
+    }
+}
+
+/// Helper for checking optional project filter.
+pub(crate) fn matches_project(
+    filter: Option<&ProjectId>,
+    scope: &crate::scope::ProjectScope,
+) -> bool {
+    match filter {
+        None => true,
+        Some(target) => scope.matches(target),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct PruningTestParser;
+
+    impl SessionParser for PruningTestParser {
+        fn is_session_file(&self, path: &Path) -> bool {
+            matches!(
+                path.file_name().and_then(|n| n.to_str()),
+                Some("transcript_full.jsonl" | "transcript.jsonl")
+            )
+        }
+
+        fn should_descend(&self, dir: &Path, _depth: usize) -> bool {
+            !matches!(
+                dir.file_name().and_then(|n| n.to_str()),
+                Some("steps" | "chunks" | "scratch")
+            )
+        }
+
+        fn select_active_files(
+            &self,
+            candidates: Vec<(SystemTime, PathBuf)>,
+        ) -> Vec<(SystemTime, PathBuf)> {
+            let full_parents: HashSet<PathBuf> = candidates
+                .iter()
+                .filter(|(_, p)| {
+                    p.file_name().and_then(|n| n.to_str()) == Some("transcript_full.jsonl")
+                })
+                .filter_map(|(_, p)| p.parent().map(Path::to_path_buf))
+                .collect();
+            candidates
+                .into_iter()
+                .filter(|(_, p)| {
+                    if p.file_name().and_then(|n| n.to_str()) == Some("transcript.jsonl") {
+                        !p.parent()
+                            .is_some_and(|parent| full_parents.contains(parent))
+                    } else {
+                        true
+                    }
+                })
+                .collect()
+        }
+
+        fn parse_line(&mut self, _file: &Path, _line: &[u8]) -> Vec<NewEvent> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn collect_recent_respects_should_descend_and_select_active_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let logs = tmp.path().join("conv-1/.system_generated/logs");
+        let chunks = logs.join("chunks");
+        let steps = tmp.path().join("conv-1/.system_generated/steps/1");
+        std::fs::create_dir_all(&chunks).unwrap();
+        std::fs::create_dir_all(&steps).unwrap();
+        std::fs::write(logs.join("transcript.jsonl"), "{}\n").unwrap();
+        std::fs::write(logs.join("transcript_full.jsonl"), "{}\n").unwrap();
+        std::fs::write(chunks.join("transcript_full.jsonl"), "{}\n").unwrap();
+        std::fs::write(steps.join("transcript.jsonl"), "{}\n").unwrap();
+
+        let parser = PruningTestParser;
+        let mut files = Vec::new();
+        let mut dirs = Vec::new();
+        collect_recent(
+            tmp.path(),
+            0,
+            SystemTime::now(),
+            &parser,
+            &mut files,
+            &mut dirs,
+        );
+
+        assert_eq!(files.len(), 2);
+        let selected = parser.select_active_files(files);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(
+            selected[0].1.file_name().and_then(|n| n.to_str()),
+            Some("transcript_full.jsonl")
+        );
+    }
+
+    #[test]
+    fn antigravity_mid_turn_restart_rebuilds_fifo_queue_and_captures_exit_failure() {
+        use crate::event::{HostStatus, Verdict};
+        use crate::ingest::sessions::antigravity::{AntigravityParser, AntigravitySurface};
+        use crate::store::QueryFilter;
+        use std::io::Write;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("my-repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let main_rs = repo.join("src/main.rs");
+        std::fs::create_dir_all(main_rs.parent().unwrap()).unwrap();
+        std::fs::write(&main_rs, "fn main() {}\n").unwrap();
+
+        let brain = tmp.path().join("antigravity/brain");
+        let transcript = brain.join("conv-restart/.system_generated/logs/transcript_full.jsonl");
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+
+        let planner_line = serde_json::json!({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:00:00Z",
+            "tool_calls": [
+                { "name": "read_file", "args": { "Path": main_rs.display().to_string() } },
+                { "name": "run_command", "args": { "CommandLine": "cargo test --lib" } }
+            ]
+        });
+        std::fs::write(&transcript, format!("{planner_line}\n")).unwrap();
+
+        let store = Store::ephemeral().unwrap();
+
+        // Run 1: ingest PLANNER_RESPONSE and persist byte-offset checkpoint.
+        {
+            let mut parser = AntigravityParser::with_roots(
+                None,
+                vec![(AntigravitySurface::Desktop, brain.clone())],
+            );
+            let mut tracked = HashMap::new();
+            drain_one_file(&transcript, &mut parser, &mut tracked, &store);
+        }
+
+        let before = store.query(&QueryFilter::default()).unwrap();
+        assert_eq!(before.len(), 2);
+        assert!(before.iter().all(|e| e.verdict == Verdict::Running));
+
+        // Append GENERIC outputs while daemon is stopped (simulating crash/restart mid-turn).
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&transcript)
+                .unwrap();
+            let g1 = serde_json::json!({
+                "step_index": 2,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-09T09:00:01Z",
+                "content": "Created At: 2026-12-09T09:00:00Z\nCompleted At: 2026-12-09T09:00:01Z\nfn main() {}"
+            });
+            let g2 = serde_json::json!({
+                "step_index": 3,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-09T09:00:03Z",
+                "content": "Created At: 2026-12-09T09:00:01Z\nCompleted At: 2026-12-09T09:00:03Z\nCommand exited with code 101.\n\nFAILED critical_test"
+            });
+            writeln!(f, "{g1}").unwrap();
+            writeln!(f, "{g2}").unwrap();
+        }
+
+        // Run 2: completely fresh parser + fresh tracked map resuming from SQLite checkpoint.
+        {
+            let mut parser =
+                AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+            let mut tracked = HashMap::new();
+            drain_one_file(&transcript, &mut parser, &mut tracked, &store);
+        }
+
+        let after = store.query(&QueryFilter::default()).unwrap();
+        assert_eq!(
+            after.len(),
+            2,
+            "must update existing rows in place without duplicates"
+        );
+        let cmd = after
+            .iter()
+            .find(|e| e.tool_name.as_deref() == Some("run_command"))
+            .unwrap();
+        assert_eq!(cmd.verdict, Verdict::Failed);
+        assert_eq!(cmd.host_status, Some(HostStatus::Completed));
+        assert_eq!(cmd.exit_code, Some(101));
+        assert_eq!(cmd.duration_ms, Some(2000));
+        let detail = store.detail(cmd.seq).unwrap().unwrap();
+        assert!(
+            detail
+                .output
+                .unwrap()
+                .content
+                .contains("FAILED critical_test")
+        );
+
+        let rf = after
+            .iter()
+            .find(|e| e.tool_name.as_deref() == Some("read_file"))
+            .unwrap();
+        assert_eq!(rf.verdict, Verdict::Ok);
+        assert_eq!(rf.host_status, Some(HostStatus::Completed));
+    }
+
+    #[test]
+    fn antigravity_restart_mid_background_task_correlates_system_message_completion() {
+        use crate::event::Verdict;
+        use crate::ingest::sessions::antigravity::{AntigravityParser, AntigravitySurface};
+        use std::io::Write;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let brain = tmp.path().join("antigravity/brain");
+        let transcript = brain.join("conv-bg-restart/.system_generated/logs/transcript_full.jsonl");
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+
+        let p_line = serde_json::json!({
+            "step_index": 5,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:00:00Z",
+            "tool_calls": [
+                { "name": "run_command", "args": { "CommandLine": "cargo build --release" } }
+            ]
+        });
+        let g_line = serde_json::json!({
+            "step_index": 6,
+            "type": "GENERIC",
+            "status": "RUNNING",
+            "created_at": "2026-12-09T09:00:01Z",
+            "content": "Created At: 2026-12-09T09:00:00Z\nTool is running as a background task with task id: conv-bg-restart/task-6"
+        });
+        std::fs::write(&transcript, format!("{p_line}\n{g_line}\n")).unwrap();
+
+        let store = Store::ephemeral().unwrap();
+        {
+            let mut parser = AntigravityParser::with_roots(
+                None,
+                vec![(AntigravitySurface::Desktop, brain.clone())],
+            );
+            let mut tracked = HashMap::new();
+            drain_one_file(&transcript, &mut parser, &mut tracked, &store);
+        }
+        assert_eq!(
+            store
+                .find_by_call_id("ag:5:0")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Running
+        );
+
+        // Append SYSTEM_MESSAGE while daemon is restarted.
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&transcript)
+                .unwrap();
+            let s_line = serde_json::json!({
+                "step_index": 7,
+                "type": "SYSTEM_MESSAGE",
+                "status": "DONE",
+                "created_at": "2026-12-09T09:00:41Z",
+                "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-09T09:00:41Z sender=conv-bg-restart/task-6 priority=MESSAGE_PRIORITY_HIGH content=Task id \"conv-bg-restart/task-6\" finished with result:\nDuration: 40s\nCommand exited with code 101.\n\nerror[E0425]: cannot find value\n</SYSTEM_MESSAGE>"
+            });
+            writeln!(f, "{s_line}").unwrap();
+        }
+
+        // Fresh parser + tracked map after restart must rebuild bg_tasks and complete ag:5:0!
+        {
+            let mut parser =
+                AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+            let mut tracked = HashMap::new();
+            drain_one_file(&transcript, &mut parser, &mut tracked, &store);
+        }
+
+        let done = store.find_by_call_id("ag:5:0").unwrap().unwrap();
+        assert_eq!(done.event.verdict, Verdict::Failed);
+        assert_eq!(done.event.exit_code, Some(101));
+        assert_eq!(done.event.duration_ms, Some(40_000));
+        assert!(done.output.unwrap().content.contains("error[E0425]"));
+    }
+}

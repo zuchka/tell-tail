@@ -98,7 +98,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          python3 scripts/package_release.py --target "$TARGET" --binary "target/$TARGET/release/tell-tail"
+          python3 scripts/package_release.py --target "$TARGET" --binary "target/$TARGET/release/tt"
           python3 scripts/check_release_archive.py dist/*.tar.gz
       - name: Install the candidate through a temporary Homebrew tap
         env:
@@ -232,12 +232,12 @@ jobs:
           sys.path.insert(0, 'scripts')
           from check_package import check_web_install
           root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'registry-install'
-          binary = root / 'bin/tell-tail'
-          assert subprocess.check_output([str(binary), '--version'], text=True).strip() == 'tell-tail ' + os.environ['VERSION']
-          output = subprocess.check_output([str(binary), '--output', 'json'], input=b'INFO first\nWARN second\n')
-          assert json.loads(output.splitlines()[-1])['totals']['records'] == 2
+          binary = root / 'bin/tt'
+          assert subprocess.check_output([str(binary), '--version'], text=True).strip() == 'tt ' + os.environ['VERSION']
+          output = subprocess.check_output([str(binary), 'tail', '-', '--json', '--ephemeral'], input=b'INFO first\nERROR second\n')
+          events = [json.loads(line) for line in output.splitlines() if line.strip()]
+          assert len(events) == 2 and events[-1]['verdict'] == 'failed'
           check_web_install(binary, root)
-          check_web_install(binary, root, mcp=True)
           PYTHON
       - name: Import the stable release into Homebrew and wait for its checks
         id: homebrew

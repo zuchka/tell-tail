@@ -1,92 +1,16 @@
 {
   "schema_version": 1,
-  "version": "0.7.0",
-  "source_commit": "025084159f2cd17ee7b75c8e2b41120669e6a3ed",
+  "version": "0.8.0",
+  "source_commit": "0000000000000000000000000000000000000000",
   "gates": {
-    "correctness": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "fuzzing": {
-      "passed": false,
-      "evidence": [
-        "docs/validation/0.7.0-release/README.md",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182302036",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "docs/validation/0.7.0-release/measurements.json"
-      ],
-      "status": "skipped_by_maintainer"
-    },
-    "dashboard_hour": {
-      "passed": false,
-      "evidence": [
-        "docs/validation/0.7.0-release/README.md",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182302036",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "docs/validation/0.7.0-release/measurements.json"
-      ],
-      "status": "skipped_by_maintainer"
-    },
-    "default_memory": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182302104",
-        "docs/validation/0.7.0-release/README.md",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "maximum_memory": {
-      "passed": true,
-      "evidence": [
-        "docs/validation/0.7.0-release/README.md",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "responsiveness": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182302104",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "performance": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182302104",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "compatibility": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    },
-    "distribution": {
-      "passed": true,
-      "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049558",
-        "https://github.com/zuchka/tell-tail/actions/runs/48182049512",
-        "docs/validation/0.7.0-release/installed-checks.md",
-        "docs/validation/0.7.0-release/dependency-review.md",
-        "docs/validation/0.7.0-release/measurements.json"
-      ]
-    }
-  },
-  "background_checks": {
-    "linux_day": {
-      "status": "not_run",
-      "blocking": false,
-      "reason": "The two 24-hour scenarios are optional background validation.",
-      "evidence": [
-        "AGENTS.md"
-      ]
-    }
+    "correctness": { "passed": false, "evidence": [] },
+    "fuzzing": { "passed": false, "evidence": [] },
+    "dashboard_hour": { "passed": false, "evidence": [] },
+    "default_memory": { "passed": false, "evidence": [] },
+    "maximum_memory": { "passed": false, "evidence": [] },
+    "responsiveness": { "passed": false, "evidence": [] },
+    "performance": { "passed": false, "evidence": [] },
+    "compatibility": { "passed": false, "evidence": [] },
+    "distribution": { "passed": false, "evidence": [] }
   }
 }

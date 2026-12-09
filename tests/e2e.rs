@@ -1,0 +1,1234 @@
+//! End-to-end tests exercising the compiled `tt` binary as a real user would.
+
+use serde_json::Value;
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+
+fn tt_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_tt")
+}
+
+#[test]
+fn doctor_is_strictly_read_only_and_creates_zero_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("fresh-data");
+
+    let out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", tmp.path().join("no.sock"))
+        .output()
+        .unwrap();
+
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["db_exists"], false);
+    assert_eq!(report["daemon_running"], false);
+    assert!(!data.exists(), "doctor must never create TT_DATA_DIR");
+}
+
+#[test]
+fn wrap_query_and_inspect_capture_nonzero_exit_scrub_secrets_and_propagate_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+
+    let out = Command::new(tt_bin())
+        .args([
+            "wrap",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo OPENAI_API_KEY=sk-proj-canarysecret1234567890abcd; echo 'ERROR database refused' >&2; exit 42",
+        ])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        out.status.code(),
+        Some(42),
+        "wrap must preserve exact exit code"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("OPENAI_API_KEY="),
+        "wrap must pass stdout straight through untouched"
+    );
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--exit-nonzero", "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(qdoc["count"], 1);
+    let seq = qdoc["events"][0]["seq"].as_u64().unwrap();
+    assert_eq!(qdoc["events"][0]["exit_code"], 42);
+    assert_eq!(qdoc["events"][0]["verdict"], "failed");
+
+    let insp = Command::new(tt_bin())
+        .args(["inspect", &seq.to_string(), "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(insp.status.success());
+    let detail: Value = serde_json::from_slice(&insp.stdout).unwrap();
+    let input = detail["input"]["content"].as_str().unwrap();
+    assert!(
+        !input.contains("sk-proj-canarysecret1234567890abcd"),
+        "secret canary leaked into persisted SQLite blob!"
+    );
+    assert!(
+        detail["output"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("ERROR database refused")
+    );
+}
+
+#[test]
+fn mcp_proxy_passes_jsonrpc_verbatim_and_records_tool_name_latency_and_stderr() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+
+    // Tiny real stdio MCP server written in Python
+    let server_script = r#"
+import sys, json
+sys.stderr.write("Traceback (most recent call last):\n  File \"srv.py\", line 9\nRuntimeError: token expired\n")
+sys.stderr.flush()
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("method") == "tools/call":
+        resp = {"jsonrpc":"2.0","id":msg["id"],"result":{"isError":True,"content":[{"type":"text","text":"401 unauthorized"}]}}
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+"#;
+
+    let mut child = Command::new(tt_bin())
+        .args([
+            "mcp-proxy",
+            "--name",
+            "billing-mcp",
+            "--",
+            "python3",
+            "-u",
+            "-c",
+            server_script,
+        ])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"refund","arguments":{{"amount":50,"api_key":"sk-live-secret999999999999999"}}}}}}"#
+        )
+        .unwrap();
+    }
+
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let stdout_s = String::from_utf8_lossy(&out.stdout);
+    let resp: Value = serde_json::from_str(stdout_s.trim()).unwrap();
+    assert_eq!(resp["id"], 9);
+    assert_eq!(resp["result"]["isError"], true);
+
+    // Query recorded MCP RPC + stderr stack trace via `tt query`
+    let q = Command::new(tt_bin())
+        .args(["query", "--source", "billing-mcp", "--failed", "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let events = qdoc["events"].as_array().unwrap();
+    let rpc = events
+        .iter()
+        .find(|e| e["tool_name"].as_str() == Some("billing-mcp.refund"))
+        .expect("expected billing-mcp.refund RPC event");
+    assert_eq!(rpc["verdict"], "failed");
+    assert!(rpc["duration_ms"].as_i64().is_some());
+
+    let seq = rpc["seq"].as_u64().unwrap();
+    let insp = Command::new(tt_bin())
+        .args(["inspect", &seq.to_string(), "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let detail: Value = serde_json::from_slice(&insp.stdout).unwrap();
+    let args_s = detail["input"]["content"].as_str().unwrap();
+    assert!(args_s.contains("\"amount\": 50"));
+    assert!(!args_s.contains("sk-live-secret999999999999999"));
+    assert!(
+        detail["output"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("401 unauthorized")
+    );
+
+    // Verify server stderr traceback was also captured!
+    let stderr_ev = events
+        .iter()
+        .find(|e| e["event_kind"].as_str() == Some("mcp_lifecycle"))
+        .expect("expected stderr traceback event");
+    assert!(stderr_ev["summary"].as_str().unwrap().contains("Traceback"));
+}
+
+#[test]
+fn claude_hook_is_fail_open_silent_and_persists_to_wal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+
+    let mut child = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        write!(
+            stdin,
+            r#"{{"hook_event_name":"PostToolUseFailure","session_id":"cs1","tool_use_id":"tu1","tool_name":"Bash","tool_input":{{"command":"npm test"}},"error":"Exit code 1"}}"#
+        )
+        .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty(), "hook must emit empty stdout");
+
+    let insp = Command::new(tt_bin())
+        .args(["inspect", "tu1", "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(insp.status.success());
+    let detail: Value = serde_json::from_slice(&insp.stdout).unwrap();
+    assert_eq!(detail["event"]["verdict"], "failed");
+    assert_eq!(detail["input"]["content"], "npm test");
+}
+
+#[test]
+fn tail_stdin_groups_multiline_traceback_and_demo_scrubs_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+
+    let mut child = Command::new(tt_bin())
+        .args(["tail", "-", "--failed", "--json", "--ephemeral"])
+        .env("TT_DATA_DIR", &data)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, "INFO starting up").unwrap();
+        writeln!(stdin, "Traceback (most recent call last):").unwrap();
+        writeln!(stdin, "  File \"worker.py\", line 14, in run").unwrap();
+        writeln!(stdin, "KeyError: 'session_id'").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let stdout_s = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = stdout_s.lines().collect();
+    assert_eq!(
+        lines.len(),
+        1,
+        "only the grouped error should pass --failed"
+    );
+    let ev: Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(ev["metadata"]["lines"], 3);
+
+    // Demo non-TTY output must scrub its synthetic OpenAI & GitHub tokens
+    let demo = Command::new(tt_bin()).args(["demo"]).output().unwrap();
+    assert!(demo.status.success());
+    let demo_s = String::from_utf8_lossy(&demo.stdout);
+    assert!(demo_s.contains("codex"));
+    assert!(demo_s.contains("claude-code"));
+    assert!(demo_s.contains("github.create_pull_request"));
+    assert!(!demo_s.contains("sk-proj-demo"));
+    assert!(!demo_s.contains("ghp_1234567890"));
+}
+
+#[cfg(unix)]
+#[test]
+fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_256() {
+    use std::{fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+    // Deliberately a plain non-git directory (regression for ProjectScope walking up to `/`).
+    let project = tmp.path().join("plain-project");
+    fs::create_dir_all(&project).unwrap();
+
+    let codex_dir = home.join(".codex/sessions/2026/12/08");
+    fs::create_dir_all(&codex_dir).unwrap();
+    for i in 0..300 {
+        let content = format!(
+            "{}\n{}\n{}\n",
+            serde_json::json!({
+                "timestamp": "2026-12-08T01:00:00Z",
+                "type": "session_meta",
+                "payload": { "id": format!("s{i}"), "cwd": project.display().to_string() }
+            }),
+            serde_json::json!({
+                "timestamp": "2026-12-08T01:00:01Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": format!("c{i}"),
+                    "arguments": "{\"cmd\":\"echo ok\"}"
+                }
+            }),
+            serde_json::json!({
+                "timestamp": "2026-12-08T01:00:02Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": format!("c{i}"),
+                    "output": "{\"output\":\"ok\\n\",\"metadata\":{\"exit_code\":0}}"
+                }
+            })
+        );
+        fs::write(
+            codex_dir.join(format!("rollout-2026-12-08-{i:04}.jsonl")),
+            content,
+        )
+        .unwrap();
+    }
+
+    let run_tail_under_nofile_256 = || {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        // Must still be alive (no EMFILE sqlite crash!).
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "tt tail exited early under RLIMIT_NOFILE=256!"
+        );
+        let _ = child.kill();
+        let out = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !err.contains("unable to open database file"),
+            "EMFILE sqlite error regressed: {err}"
+        );
+    };
+
+    // Run 1: ingests bounded active sessions under RLIMIT_NOFILE=256 and matches non-git project.
+    run_tail_under_nofile_256();
+    let q1 = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            project.to_str().unwrap(),
+            "--limit",
+            "100",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q1.status.success());
+    let doc1: Value = serde_json::from_slice(&q1.stdout).unwrap();
+    let count1 = doc1["count"].as_u64().unwrap();
+    assert!(
+        (1..=16).contains(&count1),
+        "expected bounded active sessions in non-git project, got {count1}"
+    );
+
+    // Run 2: restarting MUST NOT duplicate already-checkpointed events!
+    run_tail_under_nofile_256();
+    let q2 = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            project.to_str().unwrap(),
+            "--limit",
+            "100",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let doc2: Value = serde_json::from_slice(&q2.stdout).unwrap();
+    assert_eq!(
+        doc2["count"].as_u64().unwrap(),
+        count1,
+        "restart duplicated already-checkpointed session events!"
+    );
+
+    // Run 3: appending a brand-new call to the newest rollout adds exactly +1 event.
+    let newest = codex_dir.join("rollout-2026-12-08-0299.jsonl");
+    {
+        let mut f = fs::OpenOptions::new().append(true).open(&newest).unwrap();
+        writeln!(
+            f,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2026-12-08T01:05:00Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": "call_new_after_restart",
+                    "arguments": "{\"cmd\":\"echo appended\"}"
+                }
+            })
+        )
+        .unwrap();
+        writeln!(
+            f,
+            "{}",
+            serde_json::json!({
+                "timestamp": "2026-12-08T01:05:01Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "call_new_after_restart",
+                    "output": "{\"output\":\"appended\\n\",\"metadata\":{\"exit_code\":0}}"
+                }
+            })
+        )
+        .unwrap();
+    }
+    run_tail_under_nofile_256();
+    let q3 = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            project.to_str().unwrap(),
+            "--limit",
+            "100",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let doc3: Value = serde_json::from_slice(&q3.stdout).unwrap();
+    assert_eq!(
+        doc3["count"].as_u64().unwrap(),
+        count1 + 1,
+        "expected exactly +1 newly appended call after checkpoint resume"
+    );
+}
+
+#[cfg(feature = "web")]
+#[test]
+fn tcp_demo_web_serves_one_time_auth_cookie_and_query_json() {
+    use std::{
+        io::{BufRead, BufReader, Read},
+        net::TcpStream,
+    };
+
+    let mut child = Command::new(tt_bin())
+        .args(["demo", "--web"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line).unwrap();
+    let url = first_line
+        .trim()
+        .strip_prefix("Tell-Tail Demo Web UI: ")
+        .unwrap_or_else(|| panic!("unexpected demo --web output: {first_line:?}"));
+    let stripped = url.strip_prefix("http://").unwrap();
+    let (host, rest) = stripped.split_once('/').unwrap();
+    let auth_path = format!("/{rest}");
+
+    // 1. First /auth?t=... succeeds with 200 same-origin refresh + HttpOnly cookie (no hyper timer panic!)
+    let mut s1 = TcpStream::connect(host).unwrap();
+    write!(
+        s1,
+        "GET {auth_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp1 = String::new();
+    s1.read_to_string(&mut resp1).unwrap();
+    assert!(
+        resp1.starts_with("HTTP/1.1 200"),
+        "expected 200, got: {resp1}"
+    );
+    assert!(resp1.contains("http-equiv=\"refresh\""));
+    let cookie_line = resp1
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
+        .expect("missing set-cookie header");
+    let cookie_val = cookie_line
+        .split(':')
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+
+    // 2. Reusing the one-time token MUST return 401
+    let mut s2 = TcpStream::connect(host).unwrap();
+    write!(
+        s2,
+        "GET {auth_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp2 = String::new();
+    s2.read_to_string(&mut resp2).unwrap();
+    assert!(
+        resp2.starts_with("HTTP/1.1 401"),
+        "token replay must 401, got: {resp2}"
+    );
+
+    // 3. Authenticated /api/query returns 200 with demo events
+    let mut s3 = TcpStream::connect(host).unwrap();
+    write!(
+        s3,
+        "GET /api/query HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie_val}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp3 = String::new();
+    s3.read_to_string(&mut resp3).unwrap();
+    assert!(
+        resp3.starts_with("HTTP/1.1 200"),
+        "expected 200, got: {resp3}"
+    );
+    assert!(resp3.contains("github.create_pull_request"));
+
+    let _ = child.kill();
+    let out = child.wait_with_output().unwrap();
+    let stderr_s = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr_s.contains("panicked"),
+        "web server panicked on real TCP traffic: {stderr_s}"
+    );
+}
+
+#[test]
+fn round4_regressions_utf8_since_tail_dir_grep_body_and_wrap_eof_spawn_fail() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+
+    // 1. Multi-byte UTF-8 `--since` must exit non-zero cleanly (no Rust panic!).
+    let r_utf8 = Command::new(tt_bin())
+        .args(["query", "--since", "5秒"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!r_utf8.status.success());
+    assert!(
+        !String::from_utf8_lossy(&r_utf8.stderr).contains("panicked"),
+        "UTF-8 --since panicked: {}",
+        String::from_utf8_lossy(&r_utf8.stderr)
+    );
+
+    // 2. `tt tail <directory>` must fail immediately with helpful error (never hang!).
+    let r_dir = Command::new(tt_bin())
+        .args(["tail", tmp.path().to_str().unwrap()])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!r_dir.status.success());
+    assert!(
+        String::from_utf8_lossy(&r_dir.stderr).contains("is a directory"),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&r_dir.stderr)
+    );
+
+    // 3. `tt tail - --grep` must match continuation stacktrace body & handle >1500-line bursts!
+    let mut big_stdin = String::new();
+    for i in 0..1200 {
+        big_stdin.push_str(&format!("2026-12-09T01:00:00Z INFO burst line {i}\n"));
+    }
+    big_stdin.push_str(
+        "2026-12-09T01:00:01Z ERROR payment failed\n    at charge (pay.ts:10)\nCaused by: UNIQUE_STACK_NEEDLE_777\n",
+    );
+    let mut child = Command::new(tt_bin())
+        .args([
+            "tail",
+            "-",
+            "--grep",
+            "UNIQUE_STACK_NEEDLE_777",
+            "--json",
+            "--ephemeral",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(big_stdin.as_bytes())
+        .unwrap();
+    let out_tail = child.wait_with_output().unwrap();
+    assert!(out_tail.status.success());
+    let stdout_tail = String::from_utf8_lossy(&out_tail.stdout);
+    assert!(
+        stdout_tail.contains("payment failed"),
+        "expected --grep to match stacktrace body after 1200-line burst, got: {stdout_tail}"
+    );
+
+    // 4. `tt wrap` captures unterminated final line AND leaves zero ghost Running row on spawn failure!
+    let r_nl = Command::new(tt_bin())
+        .args(["wrap", "--", "printf", "NO_NEWLINE_END_CANARY"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(r_nl.status.success());
+
+    let r_bad = Command::new(tt_bin())
+        .args(["wrap", "--", "/nonexistent-tt-binary-xyz-999"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!r_bad.status.success());
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json", "--limit", "10"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let evs = doc["events"].as_array().unwrap();
+    assert_eq!(
+        evs.len(),
+        1,
+        "spawn failure must NOT leave a ghost Running row: {evs:?}"
+    );
+    let seq = evs[0]["seq"].as_u64().unwrap();
+    let ins = Command::new(tt_bin())
+        .args(["inspect", &seq.to_string(), "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let det: Value = serde_json::from_slice(&ins.stdout).unwrap();
+    assert!(
+        det["output"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .contains("NO_NEWLINE_END_CANARY"),
+        "tt wrap dropped unterminated final line: {det:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
+    use rusqlite::{Connection, params};
+    use std::{collections::HashSet, fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+    let repo = tmp.path().join("unified-app");
+    fs::create_dir_all(repo.join(".git/worktrees/desk-wt")).unwrap();
+    fs::create_dir_all(repo.join("src")).unwrap();
+    let lib_rs = repo.join("src/lib.rs");
+    fs::write(&lib_rs, "pub fn ok() {}\n").unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+
+    // 1. 100 Codex sessions
+    let codex_dir = home.join(".codex/sessions/2026/12/08");
+    fs::create_dir_all(&codex_dir).unwrap();
+    for i in 0..100 {
+        let content = format!(
+            "{}\n{}\n{}\n",
+            serde_json::json!({
+                "timestamp": "2026-12-08T10:00:00Z",
+                "type": "session_meta",
+                "payload": { "id": format!("codex-{i}"), "cwd": canon_repo.display().to_string() }
+            }),
+            serde_json::json!({
+                "timestamp": "2026-12-08T10:00:01Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "exec_command",
+                    "call_id": format!("cx_{i}"),
+                    "arguments": "{\"cmd\":\"echo codex\"}"
+                }
+            }),
+            serde_json::json!({
+                "timestamp": "2026-12-08T10:00:02Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": format!("cx_{i}"),
+                    "output": "{\"output\":\"codex\\n\",\"metadata\":{\"exit_code\":0}}"
+                }
+            })
+        );
+        fs::write(codex_dir.join(format!("rollout-{i:03}.jsonl")), content).unwrap();
+    }
+
+    // 2. 99 Claude CLI sessions + 1 newest Claude Desktop Code worktree session + manifest
+    let claude_proj_cli = home.join(".claude/projects/-unified-app");
+    fs::create_dir_all(&claude_proj_cli).unwrap();
+    for i in 0..99 {
+        let content = format!(
+            "{}\n",
+            serde_json::json!({
+                "type": "assistant",
+                "sessionId": format!("cli-sess-{i}"),
+                "cwd": canon_repo.display().to_string(),
+                "timestamp": "2026-12-08T10:01:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": format!("tu_cli_{i}"),
+                        "name": "Bash",
+                        "input": { "command": "echo claude-cli" }
+                    }]
+                }
+            })
+        );
+        fs::write(claude_proj_cli.join(format!("cli-{i:03}.jsonl")), content).unwrap();
+    }
+    let claude_wt = repo.join(".claude/worktrees/desk-wt");
+    fs::create_dir_all(&claude_wt).unwrap();
+    fs::write(
+        claude_wt.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            canon_repo.join(".git/worktrees/desk-wt").display()
+        ),
+    )
+    .unwrap();
+    let desktop_manifests = tmp.path().join("claude-code-sessions/acct1/org1");
+    fs::create_dir_all(&desktop_manifests).unwrap();
+    fs::write(
+        desktop_manifests.join("local_desk_99.json"),
+        serde_json::json!({
+            "cliSessionId": "desk-sess-1",
+            "originCwd": canon_repo.display().to_string(),
+            "worktreePath": claude_wt.display().to_string(),
+            "gitBranch": "feat/desktop-e2e"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let claude_proj_wt = home.join(".claude/projects/-unified-app--claude-worktrees-desk-wt");
+    fs::create_dir_all(&claude_proj_wt).unwrap();
+    fs::write(
+        claude_proj_wt.join("desk-sess-1.jsonl"),
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "type": "assistant",
+                "sessionId": "desk-sess-1",
+                "cwd": claude_wt.display().to_string(),
+                "timestamp": "2026-12-08T10:02:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tu_desk_1",
+                        "name": "Bash",
+                        "input": { "command": "cargo test --lib" }
+                    }]
+                }
+            })
+        ),
+    )
+    .unwrap();
+
+    // 3. 50 Antigravity Desktop + 50 `agy` CLI sessions (with steps/, chunks/, and sibling compact transcripts)
+    let ag_desk_brain = home.join(".gemini/antigravity/brain");
+    let ag_cli_brain = home.join(".gemini/antigravity-cli/brain");
+    for i in 0..50 {
+        for (brain, tag) in [(&ag_desk_brain, "desk"), (&ag_cli_brain, "cli")] {
+            let conv = brain.join(format!("conv-{tag}-{i:03}"));
+            let logs = conv.join(".system_generated/logs");
+            let chunks = logs.join("chunks");
+            let step1 = conv.join(".system_generated/steps/1");
+            fs::create_dir_all(&chunks).unwrap();
+            fs::create_dir_all(&step1).unwrap();
+            let tr = format!(
+                "{}\n{}\n{}\n",
+                serde_json::json!({
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-08T10:03:00Z",
+                    "tool_calls": [
+                        { "name": "read_file", "args": { "Path": lib_rs.display().to_string() } },
+                        { "name": "run_command", "args": { "CommandLine": format!("echo ag-{tag}-{i}") } }
+                    ]
+                }),
+                serde_json::json!({
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "created_at": "2026-12-08T10:03:01Z",
+                    "content": "Created At: 2026-12-08T10:03:00Z\nCompleted At: 2026-12-08T10:03:01Z\npub fn ok() {}"
+                }),
+                serde_json::json!({
+                    "step_index": 3,
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "created_at": "2026-12-08T10:03:02Z",
+                    "content": "Created At: 2026-12-08T10:03:01Z\nCompleted At: 2026-12-08T10:03:02Z\nCommand exited with code 0.\nok"
+                })
+            );
+            fs::write(logs.join("transcript_full.jsonl"), &tr).unwrap();
+            // Sibling compact transcript + chunk file must NOT cause duplicate events!
+            fs::write(logs.join("transcript.jsonl"), &tr).unwrap();
+            fs::write(chunks.join("transcript_full.jsonl"), &tr).unwrap();
+            fs::write(step1.join("output.txt"), "noise").unwrap();
+        }
+    }
+
+    // 4. 100 Cursor IDE transcripts + 2,000-row synthetic `state.vscdb` enriching `tc_merge_1`
+    let slug = canon_repo
+        .to_string_lossy()
+        .trim_start_matches('/')
+        .replace('/', "-");
+    let cursor_tr_dir = home
+        .join(".cursor/projects")
+        .join(&slug)
+        .join("agent-transcripts");
+    fs::create_dir_all(&cursor_tr_dir).unwrap();
+    fs::create_dir_all(home.join(".cursor/projects").join(&slug).join("mcps")).unwrap();
+    for i in 0..99 {
+        fs::write(
+            cursor_tr_dir.join(format!("old-{i:03}.jsonl")),
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "role": "assistant",
+                    "timestamp": "2026-12-08T10:04:00Z",
+                    "message": {
+                        "content": [{
+                            "type": "tool_use",
+                            "id": format!("cur_old_{i}"),
+                            "name": "Shell",
+                            "input": { "command": "echo cursor" }
+                        }]
+                    }
+                })
+            ),
+        )
+        .unwrap();
+    }
+    fs::write(
+        cursor_tr_dir.join("sess-cursor-live.jsonl"),
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "role": "assistant",
+                "timestamp": "2026-12-08T10:05:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tc_merge_1",
+                        "name": "Shell",
+                        "input": { "command": "pytest -q" }
+                    }]
+                }
+            })
+        ),
+    )
+    .unwrap();
+
+    let vscdb_dir = tmp.path().join("cursor-global");
+    fs::create_dir_all(&vscdb_dir).unwrap();
+    let vscdb_path = vscdb_dir.join("state.vscdb");
+    {
+        let conn = Connection::open(&vscdb_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);",
+        )
+        .unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 0..2000 {
+            tx.execute(
+                "INSERT INTO cursorDiskKV (key, value) VALUES (?1, ?2)",
+                params![
+                    format!("bubbleId:ancient:b{i}"),
+                    r#"{"type":2,"text":"old"}"#
+                ],
+            )
+            .unwrap();
+        }
+        tx.execute(
+            "INSERT INTO cursorDiskKV (key, value) VALUES (?1, ?2)",
+            params![
+                "composerData:sess-cursor-live",
+                serde_json::json!({
+                    "composerId": "sess-cursor-live",
+                    "workspacePath": canon_repo.display().to_string()
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO cursorDiskKV (key, value) VALUES (?1, ?2)",
+            params![
+                "bubbleId:sess-cursor-live:b1",
+                serde_json::json!({
+                    "type": 2,
+                    "toolFormerData": {
+                        "toolCallId": "tc_merge_1",
+                        "name": "Shell",
+                        "status": "completed",
+                        "rawArgs": "{\"command\":\"pytest -q\"}",
+                        "result": "{\"exitCode\":2,\"stderr\":\"AssertionError: cursor fail\"}"
+                    }
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    let vscdb_before = fs::read(&vscdb_path).unwrap();
+
+    let run_tail_under_256 = || {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_manifests)
+            .env("CURSOR_STATE_DB", &vscdb_path)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "tt tail crashed under ulimit -n 256 with all 5 agent suites!"
+        );
+        let _ = child.kill();
+        let out = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !err.contains("unable to open database file") && !err.contains("Too many open files"),
+            "EMFILE regression under ulimit -n 256: {err}"
+        );
+    };
+
+    // Run 1: All 5 agent sources ingest cleanly under ulimit -n 256
+    run_tail_under_256();
+    assert_eq!(
+        fs::read(&vscdb_path).unwrap(),
+        vscdb_before,
+        "tt must NEVER mutate Cursor state.vscdb"
+    );
+
+    let q1 = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--limit",
+            "500",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q1.status.success());
+    let doc1: Value = serde_json::from_slice(&q1.stdout).unwrap();
+    let evs1 = doc1["events"].as_array().unwrap();
+    let count1 = evs1.len();
+    let sources: HashSet<&str> = evs1
+        .iter()
+        .filter_map(|e| e["source_name"].as_str())
+        .collect();
+    for expected in [
+        "codex",
+        "claude-code",
+        "claude-desktop",
+        "antigravity",
+        "cursor",
+    ] {
+        assert!(
+            sources.contains(expected),
+            "missing expected source '{expected}' in project query; saw: {sources:?}"
+        );
+    }
+
+    // Verify Cursor Layer 1 + Layer 2 merged `tc_merge_1` into 1 failed event with exit_code=2!
+    let cursor_merged: Vec<&Value> = evs1
+        .iter()
+        .filter(|e| e["call_id"].as_str() == Some("tc_merge_1"))
+        .collect();
+    assert_eq!(
+        cursor_merged.len(),
+        1,
+        "Layer 1 + Layer 2 must merge without duplicating"
+    );
+    assert_eq!(cursor_merged[0]["verdict"], "failed");
+    assert_eq!(cursor_merged[0]["exit_code"], 2);
+
+    // Run 2: Restart MUST produce zero duplicates!
+    run_tail_under_256();
+    let q2 = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--limit",
+            "500",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let doc2: Value = serde_json::from_slice(&q2.stdout).unwrap();
+    assert_eq!(
+        doc2["events"].as_array().unwrap().len(),
+        count1,
+        "restart duplicated already-checkpointed multi-agent events!"
+    );
+
+    // Verify `tt doctor --json` reports all 5 agents cleanly and remains read-only
+    let fresh_data = tmp.path().join("doctor-fresh");
+    let doc_out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &fresh_data)
+        .env("TT_SOCKET", tmp.path().join("no.sock"))
+        .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_manifests)
+        .env("CURSOR_STATE_DB", &vscdb_path)
+        .output()
+        .unwrap();
+    assert!(doc_out.status.success());
+    let rep: Value = serde_json::from_slice(&doc_out.stdout).unwrap();
+    assert_eq!(rep["codex_sessions_found"], 100);
+    assert_eq!(rep["claude_sessions_found"], 100);
+    assert_eq!(rep["claude_desktop_code_sessions_found"], 1);
+    assert_eq!(rep["antigravity_desktop_sessions_found"], 50);
+    assert_eq!(rep["antigravity_cli_sessions_found"], 50);
+    assert_eq!(rep["cursor_transcripts_found"], 100);
+    assert!(rep["cursor_vscdb_bytes"].as_u64().unwrap() > 0);
+    assert!(
+        !fresh_data.exists(),
+        "tt doctor must remain strictly read-only"
+    );
+}
+
+#[test]
+fn claude_hook_and_passive_desktop_worktree_merge_without_downgrade() {
+    use std::{fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+    let repo = tmp.path().join("main-repo");
+    fs::create_dir_all(repo.join(".git/worktrees/wt-hook")).unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+    let wt = repo.join(".claude/worktrees/wt-hook");
+    fs::create_dir_all(&wt).unwrap();
+    fs::write(
+        wt.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            canon_repo.join(".git/worktrees/wt-hook").display()
+        ),
+    )
+    .unwrap();
+
+    // 1. Fire `tt hook claude` BEFORE Desktop manifest exists on disk (worst-case race!)
+    let mut hook_child = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env(
+            "CLAUDE_DESKTOP_CODE_SESSIONS_DIR",
+            tmp.path().join("no-manifests-yet"),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = hook_child.stdin.take().unwrap();
+        write!(
+            stdin,
+            "{}",
+            serde_json::json!({
+                "hook_event_name": "PostToolUse",
+                "session_id": "sess-race-1",
+                "tool_use_id": "tu_race_1",
+                "cwd": wt.display().to_string(),
+                "tool_name": "Edit",
+                "tool_input": {
+                    "file_path": "/src/api.rs",
+                    "old_string": "let v = 1;",
+                    "new_string": "let v = 2;"
+                },
+                "tool_response": "ok"
+            })
+        )
+        .unwrap();
+    }
+    assert!(hook_child.wait().unwrap().success());
+
+    // 2. Now Claude Desktop Code manifest + passive JSONL with error/exitCode arrive!
+    let manifests = tmp.path().join("desktop-manifests/a/o");
+    fs::create_dir_all(&manifests).unwrap();
+    fs::write(
+        manifests.join("local_race.json"),
+        serde_json::json!({
+            "cliSessionId": "sess-race-1",
+            "originCwd": canon_repo.display().to_string(),
+            "worktreePath": wt.display().to_string(),
+            "gitBranch": "feat/race"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let proj_dir = home.join(".claude/projects/-main-repo-wt");
+    fs::create_dir_all(&proj_dir).unwrap();
+    fs::write(
+        proj_dir.join("sess-race-1.jsonl"),
+        format!(
+            "{}\n{}\n",
+            serde_json::json!({
+                "type": "assistant",
+                "sessionId": "sess-race-1",
+                "cwd": wt.display().to_string(),
+                "timestamp": "2026-12-08T15:00:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "tu_race_1",
+                        "name": "Edit",
+                        "input": {
+                            "file_path": "/src/api.rs",
+                            "old_string": "let v = 1;",
+                            "new_string": "let v = 2;"
+                        }
+                    }]
+                }
+            }),
+            serde_json::json!({
+                "type": "user",
+                "sessionId": "sess-race-1",
+                "cwd": wt.display().to_string(),
+                "timestamp": "2026-12-08T15:00:01Z",
+                "toolUseResult": { "stderr": "edit failed", "exitCode": 1 },
+                "message": {
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "tu_race_1",
+                        "is_error": true,
+                        "content": "Exit code 1\nedit failed"
+                    }]
+                }
+            })
+        ),
+    )
+    .unwrap();
+
+    let mut tail_child = Command::new(tt_bin())
+        .args(["tail", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", tmp.path().join("tail.sock"))
+        .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &manifests)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let _ = tail_child.kill();
+    let _ = tail_child.wait_with_output().unwrap();
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--project", canon_repo.to_str().unwrap(), "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let evs = doc["events"].as_array().unwrap();
+    assert_eq!(
+        evs.len(),
+        1,
+        "hook + passive Desktop Code event must merge into 1 row: {evs:?}"
+    );
+    assert_eq!(evs[0]["source_name"], "claude-desktop");
+    assert_eq!(evs[0]["verdict"], "failed");
+    assert_eq!(evs[0]["exit_code"], 1);
+
+    let ins = Command::new(tt_bin())
+        .args(["inspect", "tu_race_1", "--json"])
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let det: Value = serde_json::from_slice(&ins.stdout).unwrap();
+    assert_eq!(
+        det["input"]["kind"], "diff",
+        "Diff input must survive hook + passive merge"
+    );
+    assert!(
+        det["input"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("+let v = 2;")
+    );
+}

@@ -1,32 +1,52 @@
-//! OS-specific operations live here so the parser and statistics remain portable.
+//! Cross-platform file opening and security primitives.
+//! Salvaged from Tell-Tail v0.7 (MIT) and extended with Windows support.
+
+use std::{
+    fs::{File, Metadata},
+    io,
+    path::{Path, PathBuf},
+};
+
 #[cfg(unix)]
-mod unix {
-    use rustix::{
-        event::{PollFd, PollFlags, Timespec, poll},
-        fs::{Mode, OFlags},
-    };
-    use std::{
-        fs::{File, Metadata},
-        io::{self, Read},
-        os::unix::fs::{FileTypeExt, MetadataExt},
-        path::Path,
-    };
-    pub fn same_file(a: &Metadata, b: &Metadata) -> bool {
-        a.dev() == b.dev() && a.ino() == b.ino()
+mod imp {
+    use super::*;
+    use rustix::fs::{Mode, OFlags};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    pub fn file_identity(meta: &Metadata) -> (u64, u64) {
+        (meta.dev(), meta.ino())
     }
-    // A project may be untrusted and the log may rotate. Walk from the root
-    // with directory handles so no path component can switch to a symlink
-    // between validation and opening the file.
-    pub(crate) fn open_project_file(path: &Path) -> io::Result<File> {
+
+    /// Walk relative components strictly inside `root` with `openat(..., O_NOFOLLOW | O_DIRECTORY)`
+    /// so an untrusted repo cannot swap a symlink between discovery and open, while still working
+    /// when ancestor directories above `root` (like `/private` or `0711` `/home`) are execute-only.
+    pub fn open_under_root(root: &Path, path: &Path) -> io::Result<File> {
         use std::path::Component;
-        let mut parts = path.components().peekable();
-        if parts.next() != Some(Component::RootDir) {
-            return Err(io::Error::other("Expected an absolute project path"));
+        let rel = path.strip_prefix(root).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "target path escapes project root",
+            )
+        })?;
+        let mut parts = rel.components().peekable();
+        if parts.peek().is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a file inside project root",
+            ));
         }
-        let mut parent = File::open("/")?;
+        let root_fd = rustix::fs::open(
+            root,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let mut parent = File::from(root_fd);
         while let Some(part) = parts.next() {
             let Component::Normal(name) = part else {
-                return Err(io::Error::other("Invalid project path"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid project path component",
+                ));
             };
             let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
             if parts.peek().is_some() {
@@ -34,7 +54,7 @@ mod unix {
             }
             parent = File::from(rustix::fs::openat(&parent, name, flags, Mode::empty())?);
         }
-        regular(parent)
+        ensure_regular(parent)
     }
 
     pub fn open_regular(path: &Path) -> io::Result<File> {
@@ -43,166 +63,168 @@ mod unix {
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         )?;
-        regular(File::from(fd))
+        ensure_regular(File::from(fd))
     }
-    fn regular(file: File) -> io::Result<File> {
-        if !file.metadata()?.is_file() {
+
+    pub fn ensure_private_dir(path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+        Ok(())
+    }
+
+    pub fn set_private_file_mode(path: &Path) -> io::Result<()> {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+
+    pub fn file_identity(meta: &Metadata) -> (u64, u64) {
+        (meta.len(), 0)
+    }
+
+    pub fn open_under_root(root: &Path, path: &Path) -> io::Result<File> {
+        if !path.starts_with(root) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "file input must be a regular file; pipe streams through stdin",
+                "target path escapes project root",
             ));
         }
-        Ok(file)
+        let meta = std::fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "symlinks are not allowed for project files",
+            ));
+        }
+        ensure_regular(File::open(path)?)
     }
-    pub struct Stdin {
-        file: File,
-        polled: bool,
-    }
-    impl Stdin {
-        pub fn open() -> io::Result<Self> {
-            Self::from_file(File::from(rustix::io::fcntl_dupfd_cloexec(
-                std::io::stdin(),
-                3,
-            )?))
-        }
-        fn from_file(file: File) -> io::Result<Self> {
-            let meta = file.metadata()?;
-            let ty = meta.file_type();
-            let polled = if ty.is_file()
-                || (ty.is_char_device() && meta.rdev() == std::fs::metadata("/dev/null")?.rdev())
-            {
-                false
-            } else if ty.is_fifo()
-                || (ty.is_socket()
-                    && rustix::net::sockopt::socket_type(&file)? == rustix::net::SocketType::STREAM)
-            {
-                true
-            } else {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "stdin must be a regular file, pipe, stream socket, or /dev/null",
-                ));
-            };
-            Ok(Self { file, polled })
-        }
-        pub fn readable(&self) -> io::Result<bool> {
-            if !self.polled {
-                return Ok(true);
-            }
-            let ready = readable(&self.file)?;
-            // On macOS poll can miss EOF on a drained named FIFO. Recheck
-            // only after an idle poll, without blocking or changing the
-            // file status flags shared with the process that supplied stdin.
-            #[cfg(target_os = "macos")]
-            if !ready {
-                use rustix::event::{FdSetElement, fd_set_insert, fd_set_num_elements, select};
-                use std::os::fd::AsRawFd;
-                let fd = self.file.as_raw_fd();
-                let mut set = vec![FdSetElement::default(); fd_set_num_elements(1, fd + 1)];
-                fd_set_insert(&mut set, fd);
-                // SAFETY: the only descriptor in the set is owned by the
-                // borrowed File, which stays open throughout the call.
-                let result = unsafe {
-                    select(
-                        fd + 1,
-                        Some(&mut set),
-                        None,
-                        None,
-                        Some(&Timespec::default()),
-                    )
-                };
-                return match result {
-                    Ok(n) => Ok(n > 0),
-                    Err(rustix::io::Errno::INTR) => Ok(false),
-                    Err(e) => Err(e.into()),
-                };
-            }
-            Ok(ready)
-        }
-    }
-    impl Read for Stdin {
-        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-            self.file.read(bytes)
-        }
-    }
-    pub(crate) fn readable(file: &impl std::os::fd::AsFd) -> io::Result<bool> {
-        let mut fds = [PollFd::new(file, PollFlags::IN)];
-        match poll(
-            &mut fds,
-            Some(&Timespec {
-                tv_sec: 0,
-                tv_nsec: 100_000_000,
-            }),
-        ) {
-            Ok(n) => Ok(n > 0),
-            Err(rustix::io::Errno::INTR) => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    }
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use std::{
-            io::Write,
-            os::{
-                fd::OwnedFd,
-                unix::net::{UnixDatagram, UnixStream},
-            },
-        };
-        #[test]
-        fn redirected_fifo_is_readable_at_eof_after_the_last_record_was_drained() {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("stdin");
-            assert!(
-                std::process::Command::new("mkfifo")
-                    .arg(&path)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            let fd =
-                rustix::fs::open(&path, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty()).unwrap();
-            let mut input = Stdin::from_file(File::from(fd)).unwrap();
-            let mut writer = File::options().write(true).open(path).unwrap();
-            writer.write_all(b"one\n").unwrap();
-            let mut bytes = [0; 4];
-            assert!(input.readable().unwrap());
-            input.read_exact(&mut bytes).unwrap();
-            assert_eq!(&bytes, b"one\n");
-            assert!(!input.readable().unwrap());
-            drop(writer);
-            assert!(input.readable().unwrap());
-            assert_eq!(input.read(&mut bytes).unwrap(), 0);
-        }
 
-        #[test]
-        fn stdin_types_and_readiness_are_explicit() {
-            let mut null = Stdin::from_file(File::open("/dev/null").unwrap()).unwrap();
-            assert!(null.readable().unwrap());
-            assert_eq!(null.read(&mut [0; 1]).unwrap(), 0);
-            assert!(Stdin::from_file(File::open("/dev/zero").unwrap()).is_err());
-            let (socket, mut peer) = UnixStream::pair().unwrap();
-            let mut input = Stdin::from_file(File::from(OwnedFd::from(socket))).unwrap();
-            assert!(!input.readable().unwrap());
-            peer.write_all(b"INFO\n").unwrap();
-            assert!(input.readable().unwrap());
-            let mut bytes = [0; 5];
-            assert_eq!(input.read(&mut bytes).unwrap(), 5);
-            assert_eq!(&bytes, b"INFO\n");
-            drop(peer);
-            assert!(input.readable().unwrap());
-            assert_eq!(input.read(&mut bytes).unwrap(), 0);
-            let (datagram, _peer) = UnixDatagram::pair().unwrap();
-            assert!(Stdin::from_file(File::from(OwnedFd::from(datagram))).is_err());
-            let file = tempfile::tempfile().unwrap();
-            let regular = Stdin::from_file(file).unwrap();
-            assert!(!regular.polled);
+    pub fn open_regular(path: &Path) -> io::Result<File> {
+        ensure_regular(File::open(path)?)
+    }
+
+    pub fn ensure_private_dir(path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+
+    pub fn set_private_file_mode(_path: &Path) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn ensure_regular(file: File) -> io::Result<File> {
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "file input must be a regular file; pipe streams through stdin",
+        ));
+    }
+    Ok(file)
+}
+
+pub use imp::{
+    ensure_private_dir, file_identity, open_regular, open_under_root, set_private_file_mode,
+};
+
+/// Strictly open a regular file strictly inside `root` with `O_NOFOLLOW` on every
+/// relative component and read at most `max_bytes` bytes (rejecting symlinks,
+/// FIFOs, directories, or oversized files).
+pub fn read_regular_under_root(root: &Path, path: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
+    use io::Read;
+    let file = open_under_root(root, path)?;
+    let mut buf = Vec::new();
+    file.take((max_bytes + 1) as u64).read_to_end(&mut buf)?;
+    if buf.len() > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file exceeds bounded metadata read limit",
+        ));
+    }
+    Ok(buf)
+}
+
+/// Resolve the private per-user data directory for Tell-Tail v2 (`tt`).
+/// Respects `TT_DATA_DIR` for isolated testing, then OS-standard private paths.
+pub fn data_dir() -> io::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("TT_DATA_DIR").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = home_dir()?;
+        Ok(home.join("Library/Application Support/tell-tail-v2"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(xdg).join("tell-tail-v2"));
+        }
+        Ok(home_dir()?.join(".local/share/tell-tail-v2"))
+    }
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(local).join("tell-tail-v2"));
+        }
+        Ok(home_dir()?.join(".tell-tail-v2"))
+    }
+}
+
+pub fn home_dir() -> io::Result<PathBuf> {
+    #[cfg(unix)]
+    let key = "HOME";
+    #[cfg(windows)]
+    let key = "USERPROFILE";
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "home directory not set"))
+}
+
+pub fn socket_path() -> io::Result<PathBuf> {
+    if let Some(path) = std::env::var_os("TT_SOCKET").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(path));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(xdg) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(xdg).join("tell-tail-v2/run.sock"));
+    }
+    Ok(data_dir()?.join("run.sock"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_regular_under_root_bounds_size_and_rejects_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("meta");
+        let sub = root.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+
+        let ok_file = sub.join("ok.json");
+        std::fs::write(&ok_file, b"{\"ok\":true}").unwrap();
+        let bytes = read_regular_under_root(&root, &ok_file, 64).unwrap();
+        assert_eq!(bytes, b"{\"ok\":true}");
+
+        let big_file = sub.join("big.json");
+        std::fs::write(&big_file, vec![b'x'; 128]).unwrap();
+        assert!(read_regular_under_root(&root, &big_file, 64).is_err());
+
+        #[cfg(unix)]
+        {
+            let outside = tmp.path().join("secret.txt");
+            std::fs::write(&outside, b"top-secret").unwrap();
+            let link = sub.join("link.json");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(
+                read_regular_under_root(&root, &link, 64).is_err(),
+                "must reject symlinked metadata files under root"
+            );
         }
     }
 }
-#[cfg(unix)]
-pub use unix::*;
-#[cfg(not(unix))]
-compile_error!("Tell-Tail currently supports macOS and Linux; a Windows input adapter is planned.");
-
-pub use crate::writer::StdoutWriter;

@@ -1,0 +1,1540 @@
+//! Single unified store: SQLite WAL + FTS5 + persistent read-only WAL reader + push broadcast hub.
+//! Replaces Tell-Tail v0.7's 9 fragmented stores and 6-hop translation chain.
+
+use crate::{
+    event::{
+        Blob, BlobKind, Event, EventDetail, EventKind, HostStatus, NewEvent, Severity, SourceKind,
+        Verdict, compute_verdict, now_ms, sanitize_summary,
+    },
+    platform,
+    scrub::{scrub_and_hash_blob, scrub_text},
+};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+use tokio::sync::broadcast;
+
+const SCHEMA_SQL: &str = include_str!("schema.sql");
+const BROADCAST_CAPACITY: usize = 1024;
+pub const DEFAULT_RETENTION_DAYS: u64 = 7;
+pub const DEFAULT_MAX_DB_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct QueryFilter {
+    pub project_id: Option<String>,
+    /// When scoped to a project, also include global/Desktop MCP events (`project_id IS NULL`).
+    #[serde(default)]
+    pub include_unscoped_mcp: bool,
+    pub source_name: Option<String>,
+    pub tool_name: Option<String>,
+    pub failed_only: bool,
+    pub exit_nonzero: bool,
+    pub since_ms: Option<i64>,
+    pub after_seq: Option<u64>,
+    pub text: Option<String>,
+    pub limit: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceSummary {
+    pub source_kind: SourceKind,
+    pub source_name: String,
+    pub total_events: u64,
+    pub failed_events: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StoreHealth {
+    pub ephemeral: bool,
+    pub db_path: Option<String>,
+    pub db_bytes: u64,
+    pub total_events: u64,
+    pub total_blobs: u64,
+    pub latest_seq: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionCheckpoint {
+    pub dev: u64,
+    pub ino: u64,
+    pub offset: u64,
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+}
+
+pub struct Store {
+    writer: Mutex<Connection>,
+    /// Persistent read-only WAL connection so queries never open fresh file
+    /// descriptors on every read (eliminates EMFILE / connection-churn crashes).
+    reader: Option<Mutex<Connection>>,
+    db_path: Option<PathBuf>,
+    latest_seq: AtomicU64,
+    tx: broadcast::Sender<Event>,
+}
+
+impl Store {
+    /// Open (or create) the persistent scrubbed SQLite WAL + FTS5 database.
+    pub fn open(path: impl AsRef<Path>) -> io::Result<Arc<Self>> {
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            platform::ensure_private_dir(parent)?;
+        }
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(sqlite_err)?;
+        let _ = platform::set_private_file_mode(&path);
+        init_connection(&conn, false)?;
+        let latest_seq = query_latest_seq(&conn)?;
+
+        let read_conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(sqlite_err)?;
+        let _ = read_conn.busy_timeout(std::time::Duration::from_millis(5000));
+        let _ = read_conn.execute_batch("PRAGMA query_only = ON;");
+
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        Ok(Arc::new(Self {
+            writer: Mutex::new(conn),
+            reader: Some(Mutex::new(read_conn)),
+            db_path: Some(path),
+            latest_seq: AtomicU64::new(latest_seq),
+            tx,
+        }))
+    }
+
+    /// Open a pure RAM-only `:memory:` SQLite database (`--ephemeral`).
+    pub fn ephemeral() -> io::Result<Arc<Self>> {
+        let conn = Connection::open_in_memory().map_err(sqlite_err)?;
+        init_connection(&conn, true)?;
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        Ok(Arc::new(Self {
+            writer: Mutex::new(conn),
+            reader: None,
+            db_path: None,
+            latest_seq: AtomicU64::new(0),
+            tx,
+        }))
+    }
+
+    /// Default path under the OS-standard private data directory.
+    pub fn open_default(ephemeral: bool) -> io::Result<Arc<Self>> {
+        if ephemeral {
+            Self::ephemeral()
+        } else {
+            let dir = platform::data_dir()?;
+            Self::open(dir.join("events.sqlite3"))
+        }
+    }
+
+    /// Subscribe to real-time push events (zero polling!).
+    pub fn is_ephemeral(&self) -> bool {
+        self.db_path.is_none()
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.tx.subscribe()
+    }
+
+    /// Forward an event already persisted by the primary UDS daemon into this
+    /// secondary window's local broadcast subscribers without duplicating writes.
+    pub fn notify_external(&self, event: Event) {
+        self.latest_seq.fetch_max(event.seq, Ordering::Relaxed);
+        let _ = self.tx.send(event);
+    }
+
+    fn read_conn<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> io::Result<T> {
+        if let Some(reader) = &self.reader {
+            let guard = reader.lock().unwrap();
+            f(&guard).map_err(sqlite_err)
+        } else {
+            let guard = self.writer.lock().unwrap();
+            f(&guard).map_err(sqlite_err)
+        }
+    }
+
+    /// Load persisted byte-offset & metadata checkpoint for a passive session file.
+    pub fn load_checkpoint(&self, path: &Path) -> io::Result<Option<SessionCheckpoint>> {
+        let key = path.to_string_lossy();
+        self.read_conn(|conn| {
+            conn.query_row(
+                "SELECT dev, ino, offset, session_id, cwd FROM session_checkpoints WHERE path = ?1",
+                params![key.as_ref()],
+                |r| {
+                    Ok(SessionCheckpoint {
+                        dev: r.get::<_, i64>(0)? as u64,
+                        ino: r.get::<_, i64>(1)? as u64,
+                        offset: r.get::<_, i64>(2)? as u64,
+                        session_id: r.get(3)?,
+                        cwd: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+        })
+    }
+
+    /// Persist byte-offset & metadata checkpoint for a passive session file so restarts resume cleanly.
+    pub fn save_checkpoint(&self, path: &Path, cp: &SessionCheckpoint) -> io::Result<()> {
+        let key = path.to_string_lossy();
+        let guard = self.writer.lock().unwrap();
+        guard
+            .execute(
+                "INSERT INTO session_checkpoints (path, dev, ino, offset, session_id, cwd, updated_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(path) DO UPDATE SET
+                    dev = excluded.dev,
+                    ino = excluded.ino,
+                    offset = excluded.offset,
+                    session_id = COALESCE(excluded.session_id, session_checkpoints.session_id),
+                    cwd = COALESCE(excluded.cwd, session_checkpoints.cwd),
+                    updated_ms = excluded.updated_ms",
+                params![
+                    key.as_ref(),
+                    cp.dev as i64,
+                    cp.ino as i64,
+                    cp.offset as i64,
+                    cp.session_id.as_deref(),
+                    cp.cwd.as_deref(),
+                    now_ms(),
+                ],
+            )
+            .map_err(sqlite_err)?;
+        Ok(())
+    }
+
+    /// Scrub, persist (upserting matching in-flight `Running` tool calls), update ring, and push.
+    pub fn ingest(&self, raw: NewEvent) -> io::Result<Event> {
+        let mut batch = self.ingest_batch(vec![raw])?;
+        Ok(batch.pop().expect("single event ingested"))
+    }
+
+    pub fn ingest_batch(&self, items: Vec<NewEvent>) -> io::Result<Vec<Event>> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Scrub outside the DB lock so CPU work never stalls SQLite commits.
+        let prepared: Vec<_> = items
+            .into_iter()
+            .map(|item| {
+                let received_ms = now_ms();
+                let (scrubbed_summary, _) = scrub_text(&item.summary);
+                let summary = sanitize_summary(&scrubbed_summary);
+                let input_blob = item.input.as_ref().map(|b| scrub_and_hash_blob(b).0);
+                let output_blob = item.output.as_ref().map(|b| scrub_and_hash_blob(b).0);
+                let verdict = compute_verdict(
+                    item.host_status,
+                    item.tool_error,
+                    item.exit_code,
+                    item.severity,
+                );
+                let metadata_str = item
+                    .metadata
+                    .as_ref()
+                    .and_then(|v| serde_json::to_string(v).ok())
+                    .map(|s| scrub_text(&s).0);
+                (
+                    item,
+                    received_ms,
+                    summary,
+                    input_blob,
+                    output_blob,
+                    verdict,
+                    metadata_str,
+                )
+            })
+            .collect();
+
+        let mut committed = Vec::with_capacity(prepared.len());
+        let mut to_broadcast = Vec::with_capacity(prepared.len());
+        {
+            let mut conn = self.writer.lock().unwrap();
+            let tx = conn.transaction().map_err(sqlite_err)?;
+            for (item, received_ms, summary, input_blob, output_blob, verdict, metadata_str) in
+                prepared
+            {
+                if let Some(blob) = &input_blob {
+                    upsert_blob(&tx, blob, received_ms)?;
+                }
+                if let Some(blob) = &output_blob {
+                    upsert_blob(&tx, blob, received_ms)?;
+                }
+
+                // Look up any existing call with the same (source_name, session_id, call_id).
+                // For the Claude family (`claude-code` <-> `claude-desktop`), match across both
+                // surface names on the same `(session_id, call_id)` so a fast hook firing before
+                // a Claude Desktop Code manifest flushes never creates a duplicate row.
+                let existing_row: Option<Event> = if let Some(call_id) = &item.call_id {
+                    let is_claude_family =
+                        matches!(item.source_name.as_str(), "claude-code" | "claude-desktop");
+                    let seq_opt: Option<i64> = if is_claude_family && item.session_id.is_some() {
+                        tx.query_row(
+                            "SELECT seq FROM events
+                             WHERE source_name IN ('claude-code', 'claude-desktop')
+                               AND session_id IS ?1
+                               AND call_id = ?2
+                             ORDER BY seq DESC LIMIT 1",
+                            params![item.session_id, call_id],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .optional()
+                        .map_err(sqlite_err)?
+                    } else {
+                        tx.query_row(
+                            "SELECT seq FROM events
+                             WHERE source_name = ?1
+                               AND session_id IS ?2
+                               AND call_id = ?3
+                             ORDER BY seq DESC LIMIT 1",
+                            params![item.source_name, item.session_id, call_id],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .optional()
+                        .map_err(sqlite_err)?
+                    };
+                    match seq_opt {
+                        Some(s) => fetch_event_by_seq(&tx, s as u64).map_err(sqlite_err)?,
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+
+                let input_id = input_blob.as_ref().map(|b| b.id.clone());
+                let output_id = output_blob.as_ref().map(|b| b.id.clone());
+                let body_for_fts = build_fts_body(input_blob.as_ref(), output_blob.as_ref());
+
+                if let Some(existing) = existing_row {
+                    let seq_i64 = existing.seq as i64;
+                    let existing_input_kind = match &existing.input_blob_id {
+                        Some(id) => fetch_blob_kind(&tx, id).map_err(sqlite_err)?,
+                        None => None,
+                    };
+                    let incoming_input_kind = input_blob.as_ref().map(|b| b.kind);
+                    let upgrade_claude_surface = existing.source_name == "claude-code"
+                        && item.source_name == "claude-desktop";
+                    let upgrade_input_to_diff = incoming_input_kind == Some(BlobKind::Diff)
+                        && existing_input_kind == Some(BlobKind::Json);
+
+                    if existing.host_status != Some(HostStatus::Running) {
+                        // Existing row is already terminal. Perform strictly monotone enrichment
+                        // ONLY when the incoming event adds genuinely missing/stronger evidence
+                        // (never downgrade terminal status, diff blobs, or re-broadcast no-ops).
+                        let incoming_is_running = item.host_status == Some(HostStatus::Running);
+                        let merged_host_status = if incoming_is_running {
+                            existing.host_status
+                        } else if host_status_rank(item.host_status)
+                            > host_status_rank(existing.host_status)
+                        {
+                            item.host_status
+                        } else {
+                            existing.host_status
+                        };
+                        let merged_tool_error = match (existing.tool_error, item.tool_error) {
+                            (Some(true), _) | (_, Some(true)) => Some(true),
+                            (a, b) => a.or(b),
+                        };
+                        let merged_exit_code = existing.exit_code.or(item.exit_code);
+                        let merged_duration_ms = existing.duration_ms.or(item.duration_ms);
+                        let merged_severity = existing.severity.or(item.severity);
+                        let merged_verdict = compute_verdict(
+                            merged_host_status,
+                            merged_tool_error,
+                            merged_exit_code,
+                            merged_severity,
+                        );
+                        let merged_project_id = existing
+                            .project_id
+                            .clone()
+                            .or_else(|| item.project_id.clone());
+                        let merged_tool_name = existing
+                            .tool_name
+                            .clone()
+                            .or_else(|| item.tool_name.clone());
+                        let merged_input_id =
+                            if existing.input_blob_id.is_none() || upgrade_input_to_diff {
+                                input_id.clone().or_else(|| existing.input_blob_id.clone())
+                            } else {
+                                existing.input_blob_id.clone()
+                            };
+                        let merged_output_id = existing
+                            .output_blob_id
+                            .clone()
+                            .or_else(|| output_id.clone());
+                        let merged_source_name = if upgrade_claude_surface {
+                            item.source_name.clone()
+                        } else {
+                            existing.source_name.clone()
+                        };
+
+                        let added_exit = existing.exit_code.is_none() && merged_exit_code.is_some();
+                        let added_output =
+                            existing.output_blob_id.is_none() && merged_output_id.is_some();
+                        let added_input =
+                            existing.input_blob_id.is_none() && merged_input_id.is_some();
+                        let added_duration =
+                            existing.duration_ms.is_none() && merged_duration_ms.is_some();
+                        let added_project =
+                            existing.project_id.is_none() && merged_project_id.is_some();
+                        let added_tool_name =
+                            existing.tool_name.is_none() && merged_tool_name.is_some();
+                        let upgraded_verdict =
+                            verdict_rank(merged_verdict) > verdict_rank(existing.verdict);
+                        let upgraded_host = merged_host_status != existing.host_status;
+
+                        let needs_enrichment = added_exit
+                            || added_output
+                            || added_input
+                            || upgrade_input_to_diff
+                            || added_duration
+                            || added_project
+                            || added_tool_name
+                            || upgraded_verdict
+                            || upgraded_host
+                            || upgrade_claude_surface;
+
+                        if !needs_enrichment {
+                            committed.push(existing);
+                            continue;
+                        }
+
+                        let merged_summary = if existing.summary.is_empty() && !summary.is_empty() {
+                            summary.clone()
+                        } else if added_exit {
+                            if let Some(code) = merged_exit_code.filter(|&c| c != 0) {
+                                if existing.summary.contains("(exit ") {
+                                    existing.summary.clone()
+                                } else {
+                                    format!("{} (exit {code})", existing.summary)
+                                }
+                            } else {
+                                existing.summary.clone()
+                            }
+                        } else {
+                            existing.summary.clone()
+                        };
+                        let merged_meta = if upgrade_claude_surface && metadata_str.is_some() {
+                            metadata_str.clone()
+                        } else {
+                            existing
+                                .metadata
+                                .as_ref()
+                                .and_then(|v| serde_json::to_string(v).ok())
+                                .or_else(|| metadata_str.clone())
+                        };
+
+                        tx.execute(
+                            "UPDATE events SET
+                                project_id = ?1,
+                                source_name = ?2,
+                                tool_name = ?3,
+                                host_status = ?4,
+                                tool_error = ?5,
+                                exit_code = ?6,
+                                duration_ms = ?7,
+                                severity = ?8,
+                                verdict = ?9,
+                                summary = ?10,
+                                input_blob_id = ?11,
+                                output_blob_id = ?12,
+                                metadata_json = ?13
+                             WHERE seq = ?14",
+                            params![
+                                merged_project_id,
+                                merged_source_name,
+                                merged_tool_name,
+                                merged_host_status.map(HostStatus::as_str),
+                                merged_tool_error.map(i64::from),
+                                merged_exit_code,
+                                merged_duration_ms,
+                                merged_severity.map(Severity::as_str),
+                                merged_verdict.as_str(),
+                                merged_summary,
+                                merged_input_id,
+                                merged_output_id,
+                                merged_meta,
+                                seq_i64,
+                            ],
+                        )
+                        .map_err(sqlite_err)?;
+
+                        let merged = fetch_event_by_seq(&tx, seq_i64 as u64)
+                            .map_err(sqlite_err)?
+                            .expect("enriched row must exist");
+                        let merged_in = match &merged.input_blob_id {
+                            Some(id) => fetch_blob(&tx, id).map_err(sqlite_err)?,
+                            None => None,
+                        };
+                        let merged_out = match &merged.output_blob_id {
+                            Some(id) => fetch_blob(&tx, id).map_err(sqlite_err)?,
+                            None => None,
+                        };
+                        let merged_body = build_fts_body(merged_in.as_ref(), merged_out.as_ref());
+                        tx.execute("DELETE FROM events_fts WHERE rowid = ?1", params![seq_i64])
+                            .map_err(sqlite_err)?;
+                        tx.execute(
+                            "INSERT INTO events_fts(rowid, summary, tool_name, source_name, body_text)
+                             VALUES (?1, ?2, ?3, ?4, ?5)",
+                            params![
+                                seq_i64,
+                                merged.summary,
+                                merged.tool_name.as_deref().unwrap_or(""),
+                                merged.source_name,
+                                merged_body,
+                            ],
+                        )
+                        .map_err(sqlite_err)?;
+
+                        to_broadcast.push(merged.clone());
+                        committed.push(merged);
+                        continue;
+                    }
+
+                    // Completing an in-flight `Running` call: preserve existing `tool_name`,
+                    // `summary`, and `Diff` input blob instead of clobbering on restart.
+                    let merged_summary = if !summary.is_empty() {
+                        summary
+                    } else if let Some(code) = item.exit_code.filter(|&c| c != 0) {
+                        if existing.summary.contains("(exit ") {
+                            existing.summary.clone()
+                        } else {
+                            format!("{} (exit {code})", existing.summary)
+                        }
+                    } else {
+                        existing.summary.clone()
+                    };
+                    let derived_duration = if item.host_status == Some(HostStatus::Running) {
+                        item.duration_ms
+                    } else {
+                        item.duration_ms.or_else(|| {
+                            Some(item.ts_ms.saturating_sub(existing.ts_ms))
+                                .filter(|&d| (0..=3_600_000).contains(&d))
+                        })
+                    };
+                    let merged_source_name = if upgrade_claude_surface {
+                        item.source_name.clone()
+                    } else {
+                        existing.source_name.clone()
+                    };
+                    let effective_input_id = if existing_input_kind == Some(BlobKind::Diff)
+                        && incoming_input_kind != Some(BlobKind::Diff)
+                    {
+                        existing.input_blob_id.clone()
+                    } else {
+                        input_id.or(existing.input_blob_id)
+                    };
+
+                    tx.execute(
+                        "UPDATE events SET
+                            ts_ms = COALESCE(?1, ts_ms),
+                            received_ms = ?2,
+                            project_id = COALESCE(?3, project_id),
+                            source_name = ?4,
+                            parent_call_id = COALESCE(?5, parent_call_id),
+                            tool_name = COALESCE(?6, tool_name),
+                            host_status = COALESCE(?7, host_status),
+                            tool_error = COALESCE(?8, tool_error),
+                            exit_code = COALESCE(?9, exit_code),
+                            duration_ms = COALESCE(?10, duration_ms),
+                            severity = COALESCE(?11, severity),
+                            verdict = ?12,
+                            summary = CASE WHEN ?13 != '' THEN ?13 ELSE summary END,
+                            input_blob_id = COALESCE(?14, input_blob_id),
+                            output_blob_id = COALESCE(?15, output_blob_id),
+                            metadata_json = COALESCE(?16, metadata_json)
+                         WHERE seq = ?17",
+                        params![
+                            item.ts_ms,
+                            received_ms,
+                            item.project_id,
+                            merged_source_name,
+                            item.parent_call_id,
+                            item.tool_name,
+                            item.host_status.map(HostStatus::as_str),
+                            item.tool_error.map(i64::from),
+                            item.exit_code,
+                            derived_duration,
+                            item.severity.map(Severity::as_str),
+                            verdict.as_str(),
+                            merged_summary,
+                            effective_input_id,
+                            output_id,
+                            metadata_str,
+                            seq_i64,
+                        ],
+                    )
+                    .map_err(sqlite_err)?;
+
+                    // Reload merged row so FTS5 and broadcast reflect complete merged blobs.
+                    let merged = fetch_event_by_seq(&tx, seq_i64 as u64)
+                        .map_err(sqlite_err)?
+                        .expect("updated row must exist");
+                    let merged_in = match &merged.input_blob_id {
+                        Some(id) => fetch_blob(&tx, id).map_err(sqlite_err)?,
+                        None => None,
+                    };
+                    let merged_out = match &merged.output_blob_id {
+                        Some(id) => fetch_blob(&tx, id).map_err(sqlite_err)?,
+                        None => None,
+                    };
+                    let merged_body = build_fts_body(merged_in.as_ref(), merged_out.as_ref());
+
+                    // Replace FTS5 row cleanly (no stale or duplicate postings).
+                    tx.execute("DELETE FROM events_fts WHERE rowid = ?1", params![seq_i64])
+                        .map_err(sqlite_err)?;
+                    tx.execute(
+                        "INSERT INTO events_fts(rowid, summary, tool_name, source_name, body_text)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            seq_i64,
+                            merged.summary,
+                            merged.tool_name.as_deref().unwrap_or(""),
+                            merged.source_name,
+                            merged_body,
+                        ],
+                    )
+                    .map_err(sqlite_err)?;
+
+                    to_broadcast.push(merged.clone());
+                    committed.push(merged);
+                    continue;
+                }
+
+                let seq: u64 = {
+                    let insert_summary = if summary.is_empty() {
+                        item.tool_name
+                            .clone()
+                            .unwrap_or_else(|| item.source_name.clone())
+                    } else {
+                        summary.clone()
+                    };
+                    tx.execute(
+                        "INSERT INTO events (
+                            ts_ms, received_ms, project_id, source_kind, source_name,
+                            session_id, call_id, parent_call_id, event_kind, tool_name,
+                            host_status, tool_error, exit_code, duration_ms, severity,
+                            verdict, summary, input_blob_id, output_blob_id, metadata_json
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                        params![
+                            item.ts_ms,
+                            received_ms,
+                            item.project_id,
+                            item.source_kind.as_str(),
+                            item.source_name,
+                            item.session_id,
+                            item.call_id,
+                            item.parent_call_id,
+                            item.event_kind.as_str(),
+                            item.tool_name,
+                            item.host_status.map(HostStatus::as_str),
+                            item.tool_error.map(i64::from),
+                            item.exit_code,
+                            item.duration_ms,
+                            item.severity.map(Severity::as_str),
+                            verdict.as_str(),
+                            insert_summary,
+                            input_id,
+                            output_id,
+                            metadata_str,
+                        ],
+                    )
+                    .map_err(sqlite_err)?;
+                    let id = tx.last_insert_rowid();
+                    tx.execute(
+                        "INSERT INTO events_fts(rowid, summary, tool_name, source_name, body_text)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            id,
+                            insert_summary,
+                            item.tool_name.as_deref().unwrap_or(""),
+                            item.source_name,
+                            body_for_fts,
+                        ],
+                    )
+                    .map_err(sqlite_err)?;
+                    id as u64
+                };
+
+                let parsed_meta = metadata_str
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+                let final_summary = if summary.is_empty() {
+                    item.tool_name
+                        .clone()
+                        .unwrap_or_else(|| item.source_name.clone())
+                } else {
+                    summary
+                };
+                let ev = Event {
+                    seq,
+                    ts_ms: item.ts_ms,
+                    received_ms,
+                    project_id: item.project_id,
+                    source_kind: item.source_kind,
+                    source_name: item.source_name,
+                    session_id: item.session_id,
+                    call_id: item.call_id,
+                    parent_call_id: item.parent_call_id,
+                    event_kind: item.event_kind,
+                    tool_name: item.tool_name,
+                    host_status: item.host_status,
+                    tool_error: item.tool_error,
+                    exit_code: item.exit_code,
+                    duration_ms: item.duration_ms,
+                    severity: item.severity,
+                    verdict,
+                    summary: final_summary,
+                    input_blob_id: input_id,
+                    output_blob_id: output_id,
+                    metadata: parsed_meta,
+                };
+                to_broadcast.push(ev.clone());
+                committed.push(ev);
+            }
+            tx.commit().map_err(sqlite_err)?;
+        }
+
+        // Update latest_seq and push ONLY newly inserted or updated events (never no-op duplicates).
+        for ev in &to_broadcast {
+            self.latest_seq.fetch_max(ev.seq, Ordering::Relaxed);
+            let _ = self.tx.send(ev.clone());
+        }
+        Ok(committed)
+    }
+
+    pub fn query(&self, filter: &QueryFilter) -> io::Result<Vec<Event>> {
+        let limit = if filter.limit == 0 {
+            100
+        } else {
+            filter.limit.min(2000)
+        };
+
+        self.read_conn(|conn| {
+            const SELECT_COLS: &str =
+                "e.seq, e.ts_ms, e.received_ms, e.project_id, e.source_kind, e.source_name,
+                 e.session_id, e.call_id, e.parent_call_id, e.event_kind, e.tool_name,
+                 e.host_status, e.tool_error, e.exit_code, e.duration_ms, e.severity,
+                 e.verdict, e.summary, e.input_blob_id, e.output_blob_id, e.metadata_json";
+
+            let mut shared_clauses: Vec<String> = Vec::new();
+            let mut shared_values: Vec<rusqlite::types::Value> = Vec::new();
+
+            if let Some(sn) = &filter.source_name {
+                shared_clauses.push("e.source_name = ?".into());
+                shared_values.push(rusqlite::types::Value::Text(sn.clone()));
+            }
+            if let Some(tool) = &filter.tool_name {
+                shared_clauses.push("e.tool_name = ?".into());
+                shared_values.push(rusqlite::types::Value::Text(tool.clone()));
+            }
+            if filter.failed_only {
+                shared_clauses.push("e.verdict IN ('failed', 'denied')".into());
+            }
+            if filter.exit_nonzero {
+                shared_clauses.push("(e.exit_code IS NOT NULL AND e.exit_code != 0)".into());
+            }
+            if let Some(since) = filter.since_ms {
+                shared_clauses.push("e.ts_ms >= ?".into());
+                shared_values.push(rusqlite::types::Value::Integer(since));
+            }
+            if let Some(after) = filter.after_seq {
+                shared_clauses.push("e.seq > ?".into());
+                shared_values.push(rusqlite::types::Value::Integer(after as i64));
+            }
+
+            let text_query = filter
+                .text
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+
+            // Hot path: project-scoped + unscoped Desktop MCP without FTS5.
+            // Use a bounded UNION ALL of two indexed top-N scans (`idx_events_project_ts`
+            // and `idx_events_unscoped_mcp`) instead of an OR scan that sorts the entire history!
+            if let (Some(p), true, None) =
+                (&filter.project_id, filter.include_unscoped_mcp, text_query)
+            {
+                let extra = if shared_clauses.is_empty() {
+                    String::new()
+                } else {
+                    format!(" AND {}", shared_clauses.join(" AND "))
+                };
+                let sql = format!(
+                    "SELECT * FROM (
+                        SELECT {SELECT_COLS} FROM events e
+                        WHERE e.project_id = ?{extra}
+                        ORDER BY e.ts_ms DESC, e.seq DESC LIMIT ?
+                     )
+                     UNION ALL
+                     SELECT * FROM (
+                        SELECT {SELECT_COLS} FROM events e
+                        WHERE e.source_kind = 'mcp' AND e.project_id IS NULL{extra}
+                        ORDER BY e.ts_ms DESC, e.seq DESC LIMIT ?
+                     )
+                     ORDER BY ts_ms DESC, seq DESC LIMIT ?"
+                );
+                let mut values = Vec::with_capacity(shared_values.len() * 2 + 4);
+                values.push(rusqlite::types::Value::Text(p.clone()));
+                values.extend(shared_values.iter().cloned());
+                values.push(rusqlite::types::Value::Integer(limit as i64));
+                values.extend(shared_values);
+                values.push(rusqlite::types::Value::Integer(limit as i64));
+                values.push(rusqlite::types::Value::Integer(limit as i64));
+
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(values), row_to_event)?;
+                return rows.collect::<Result<Vec<_>, _>>();
+            }
+
+            let mut sql = format!("SELECT {SELECT_COLS} FROM events e");
+            let mut clauses: Vec<String> = Vec::new();
+            let mut values: Vec<rusqlite::types::Value> = Vec::new();
+
+            if let Some(text) = text_query {
+                sql.push_str(" JOIN events_fts f ON f.rowid = e.seq");
+                clauses.push("events_fts MATCH ?".into());
+                values.push(rusqlite::types::Value::Text(fts_escape(text)));
+            }
+            if let Some(p) = &filter.project_id {
+                if filter.include_unscoped_mcp {
+                    clauses.push(
+                        "(e.project_id = ? OR (e.source_kind = 'mcp' AND e.project_id IS NULL))"
+                            .into(),
+                    );
+                } else {
+                    clauses.push("e.project_id = ?".into());
+                }
+                values.push(rusqlite::types::Value::Text(p.clone()));
+            }
+            clauses.extend(shared_clauses);
+            values.extend(shared_values);
+
+            if !clauses.is_empty() {
+                sql.push_str(" WHERE ");
+                sql.push_str(&clauses.join(" AND "));
+            }
+            sql.push_str(" ORDER BY e.ts_ms DESC, e.seq DESC LIMIT ?");
+            values.push(rusqlite::types::Value::Integer(limit as i64));
+
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values), row_to_event)?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })
+    }
+
+    pub fn detail(&self, seq: u64) -> io::Result<Option<EventDetail>> {
+        self.read_conn(|conn| {
+            let Some(event) = fetch_event_by_seq(conn, seq)? else {
+                return Ok(None);
+            };
+            let input = match &event.input_blob_id {
+                Some(id) => fetch_blob(conn, id)?,
+                None => None,
+            };
+            let output = match &event.output_blob_id {
+                Some(id) => fetch_blob(conn, id)?,
+                None => None,
+            };
+            Ok(Some(EventDetail {
+                event,
+                input,
+                output,
+            }))
+        })
+    }
+
+    pub fn find_by_call_id(&self, call_id: &str) -> io::Result<Option<EventDetail>> {
+        let seq = self.read_conn(|conn| {
+            conn.query_row(
+                "SELECT seq FROM events WHERE call_id = ?1 ORDER BY seq DESC LIMIT 1",
+                params![call_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+        })?;
+        match seq {
+            Some(s) => self.detail(s as u64),
+            None => Ok(None),
+        }
+    }
+
+    pub fn sources(&self, project_id: Option<&str>) -> io::Result<Vec<SourceSummary>> {
+        self.read_conn(|conn| {
+            let sql = if project_id.is_some() {
+                "SELECT source_kind, source_name,
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
+                 FROM events
+                 WHERE project_id = ?1 OR (source_kind = 'mcp' AND project_id IS NULL)
+                 GROUP BY source_kind, source_name
+                 ORDER BY MAX(seq) DESC"
+            } else {
+                "SELECT source_kind, source_name,
+                        COUNT(*) AS total,
+                        SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
+                 FROM events
+                 GROUP BY source_kind, source_name
+                 ORDER BY MAX(seq) DESC"
+            };
+            let mut stmt = conn.prepare(sql)?;
+            let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<SourceSummary> {
+                let kind_s: String = r.get(0)?;
+                Ok(SourceSummary {
+                    source_kind: SourceKind::parse(&kind_s).unwrap_or(SourceKind::Log),
+                    source_name: r.get(1)?,
+                    total_events: r.get::<_, i64>(2)? as u64,
+                    failed_events: r.get::<_, i64>(3)? as u64,
+                })
+            };
+            if let Some(pid) = project_id {
+                stmt.query_map(params![pid], map_row)?
+                    .collect::<Result<Vec<_>, _>>()
+            } else {
+                stmt.query_map([], map_row)?.collect::<Result<Vec<_>, _>>()
+            }
+        })
+    }
+
+    pub fn health(&self) -> io::Result<StoreHealth> {
+        let (total_events, total_blobs) = self.read_conn(|conn| {
+            let ev: i64 = conn.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))?;
+            let bl: i64 = conn.query_row("SELECT COUNT(*) FROM blobs", [], |r| r.get(0))?;
+            Ok((ev as u64, bl as u64))
+        })?;
+        let db_bytes = self
+            .db_path
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len())
+            .unwrap_or(0);
+        Ok(StoreHealth {
+            ephemeral: self.db_path.is_none(),
+            db_path: self.db_path.as_ref().map(|p| p.display().to_string()),
+            db_bytes,
+            total_events,
+            total_blobs,
+            latest_seq: self.latest_seq.load(Ordering::Relaxed),
+        })
+    }
+
+    /// Background-only retention pruning. NEVER invoked from GET/query paths!
+    /// Deletes expired and over-ceiling rows from BOTH `events` and `events_fts`,
+    /// reclaims space via `incremental_vacuum`, and measures live pages (never
+    /// looping on un-shrunk file sizes).
+    pub fn prune(&self, retention_days: u64, max_bytes: u64) -> io::Result<usize> {
+        let cutoff_ms = now_ms().saturating_sub((retention_days as i64) * 86_400_000);
+        let mut conn = self.writer.lock().unwrap();
+        let tx = conn.transaction().map_err(sqlite_err)?;
+
+        let mut victim_seqs: Vec<i64> = {
+            let mut stmt = tx
+                .prepare("SELECT seq FROM events WHERE received_ms < ?1")
+                .map_err(sqlite_err)?;
+            let rows = stmt
+                .query_map(params![cutoff_ms], |r| r.get::<_, i64>(0))
+                .map_err(sqlite_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(sqlite_err)?
+        };
+
+        // Measure ACTUAL live SQLite bytes (page_count - freelist_count) * page_size.
+        let live_bytes = query_live_db_bytes(&tx).unwrap_or(0);
+        if live_bytes > max_bytes {
+            let mut stmt = tx
+                .prepare("SELECT seq FROM events ORDER BY seq ASC LIMIT 1000")
+                .map_err(sqlite_err)?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, i64>(0))
+                .map_err(sqlite_err)?;
+            for seq in rows.flatten() {
+                if !victim_seqs.contains(&seq) {
+                    victim_seqs.push(seq);
+                }
+            }
+        }
+
+        let deleted = victim_seqs.len();
+        if !victim_seqs.is_empty() {
+            let mut del_ev = tx
+                .prepare("DELETE FROM events WHERE seq = ?1")
+                .map_err(sqlite_err)?;
+            let mut del_fts = tx
+                .prepare("DELETE FROM events_fts WHERE rowid = ?1")
+                .map_err(sqlite_err)?;
+            for seq in &victim_seqs {
+                del_ev.execute(params![seq]).map_err(sqlite_err)?;
+                del_fts.execute(params![seq]).map_err(sqlite_err)?;
+            }
+        }
+
+        // Only run unreferenced blob GC when events were actually deleted (avoids
+        // full-table scans on every idle 60s tick).
+        if deleted > 0 {
+            tx.execute(
+                "DELETE FROM blobs WHERE id NOT IN (
+                    SELECT input_blob_id FROM events WHERE input_blob_id IS NOT NULL
+                    UNION
+                    SELECT output_blob_id FROM events WHERE output_blob_id IS NOT NULL
+                 )",
+                [],
+            )
+            .map_err(sqlite_err)?;
+        }
+        let cp_cutoff = now_ms().saturating_sub(30 * 86_400_000);
+        tx.execute(
+            "DELETE FROM session_checkpoints WHERE updated_ms < ?1",
+            params![cp_cutoff],
+        )
+        .map_err(sqlite_err)?;
+        tx.commit().map_err(sqlite_err)?;
+
+        // Reclaim freelist pages incrementally whenever ANY freelist pages remain
+        // (not only when `deleted > 0`, so multi-MiB expirations actually shrink on disk!).
+        if self.db_path.is_some() {
+            let freelist: i64 = conn
+                .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+                .unwrap_or(0);
+            if deleted > 0 || freelist > 0 {
+                let _ = conn.execute_batch(
+                    "PRAGMA incremental_vacuum(512); PRAGMA wal_checkpoint(PASSIVE);",
+                );
+            }
+        }
+        Ok(deleted)
+    }
+}
+
+fn query_live_db_bytes(conn: &Connection) -> rusqlite::Result<u64> {
+    let page_count: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+    let freelist: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+    let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+    Ok((page_count.saturating_sub(freelist).max(0) as u64).saturating_mul(page_size.max(0) as u64))
+}
+
+fn init_connection(conn: &Connection, ephemeral: bool) -> io::Result<()> {
+    conn.busy_timeout(std::time::Duration::from_millis(5000))
+        .map_err(sqlite_err)?;
+    let pragmas = if ephemeral {
+        "PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;"
+    } else {
+        "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;"
+    };
+    conn.execute_batch(pragmas).map_err(sqlite_err)?;
+    conn.execute_batch(SCHEMA_SQL).map_err(sqlite_err)?;
+    // Graceful migration for existing v2 DBs created before session_id/cwd checkpoint columns.
+    let _ = conn.execute(
+        "ALTER TABLE session_checkpoints ADD COLUMN session_id TEXT",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE session_checkpoints ADD COLUMN cwd TEXT", []);
+    Ok(())
+}
+
+fn query_latest_seq(conn: &Connection) -> io::Result<u64> {
+    let max: Option<i64> = conn
+        .query_row("SELECT MAX(seq) FROM events", [], |r| r.get(0))
+        .map_err(sqlite_err)?;
+    Ok(max.unwrap_or(0) as u64)
+}
+
+fn upsert_blob(tx: &rusqlite::Transaction<'_>, blob: &Blob, created_ms: i64) -> io::Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO blobs (id, kind, content, truncated, bytes_original, created_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            blob.id,
+            blob.kind.as_str(),
+            blob.content,
+            i64::from(blob.truncated),
+            blob.bytes_original as i64,
+            created_ms,
+        ],
+    )
+    .map_err(sqlite_err)?;
+    Ok(())
+}
+
+fn fetch_event_by_seq(conn: &Connection, seq: u64) -> rusqlite::Result<Option<Event>> {
+    conn.query_row(
+        "SELECT seq, ts_ms, received_ms, project_id, source_kind, source_name,
+                session_id, call_id, parent_call_id, event_kind, tool_name,
+                host_status, tool_error, exit_code, duration_ms, severity,
+                verdict, summary, input_blob_id, output_blob_id, metadata_json
+         FROM events WHERE seq = ?1",
+        params![seq as i64],
+        row_to_event,
+    )
+    .optional()
+}
+
+fn fetch_blob_kind(conn: &Connection, id: &str) -> rusqlite::Result<Option<BlobKind>> {
+    conn.query_row("SELECT kind FROM blobs WHERE id = ?1", params![id], |row| {
+        let kind_s: String = row.get(0)?;
+        Ok(BlobKind::parse(&kind_s).unwrap_or(BlobKind::Output))
+    })
+    .optional()
+}
+
+fn verdict_rank(v: Verdict) -> u8 {
+    match v {
+        Verdict::Running | Verdict::Unknown => 0,
+        Verdict::Ok | Verdict::Warn => 1,
+        Verdict::Cancelled => 2,
+        Verdict::Failed | Verdict::Denied => 3,
+    }
+}
+
+fn host_status_rank(s: Option<HostStatus>) -> u8 {
+    match s {
+        None | Some(HostStatus::Running) => 0,
+        Some(HostStatus::Completed) => 1,
+        Some(HostStatus::Cancelled | HostStatus::Incomplete) => 2,
+        Some(HostStatus::Failed | HostStatus::Denied | HostStatus::Timeout) => 3,
+    }
+}
+
+fn fetch_blob(conn: &Connection, id: &str) -> rusqlite::Result<Option<Blob>> {
+    conn.query_row(
+        "SELECT id, kind, content, truncated, bytes_original FROM blobs WHERE id = ?1",
+        params![id],
+        |row| {
+            let kind_s: String = row.get(1)?;
+            Ok(Blob {
+                id: row.get(0)?,
+                kind: BlobKind::parse(&kind_s).unwrap_or(BlobKind::Output),
+                content: row.get(2)?,
+                truncated: row.get::<_, i64>(3)? != 0,
+                bytes_original: row.get::<_, i64>(4)? as usize,
+            })
+        },
+    )
+    .optional()
+}
+
+fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
+    let source_kind_s: String = row.get(4)?;
+    let event_kind_s: String = row.get(9)?;
+    let host_status_s: Option<String> = row.get(11)?;
+    let tool_error_i: Option<i64> = row.get(12)?;
+    let severity_s: Option<String> = row.get(15)?;
+    let verdict_s: String = row.get(16)?;
+    let meta_s: Option<String> = row.get(20)?;
+
+    Ok(Event {
+        seq: row.get::<_, i64>(0)? as u64,
+        ts_ms: row.get(1)?,
+        received_ms: row.get(2)?,
+        project_id: row.get(3)?,
+        source_kind: SourceKind::parse(&source_kind_s).unwrap_or(SourceKind::Log),
+        source_name: row.get(5)?,
+        session_id: row.get(6)?,
+        call_id: row.get(7)?,
+        parent_call_id: row.get(8)?,
+        event_kind: EventKind::parse(&event_kind_s).unwrap_or(EventKind::LogRecord),
+        tool_name: row.get(10)?,
+        host_status: host_status_s.as_deref().and_then(HostStatus::parse),
+        tool_error: tool_error_i.map(|v| v != 0),
+        exit_code: row.get(13)?,
+        duration_ms: row.get(14)?,
+        severity: severity_s.as_deref().and_then(Severity::parse),
+        verdict: parse_verdict(&verdict_s),
+        summary: row.get(17)?,
+        input_blob_id: row.get(18)?,
+        output_blob_id: row.get(19)?,
+        metadata: meta_s.and_then(|s| serde_json::from_str(&s).ok()),
+    })
+}
+
+fn parse_verdict(s: &str) -> Verdict {
+    match s {
+        "ok" => Verdict::Ok,
+        "failed" => Verdict::Failed,
+        "denied" => Verdict::Denied,
+        "cancelled" => Verdict::Cancelled,
+        "running" => Verdict::Running,
+        "warn" => Verdict::Warn,
+        _ => Verdict::Unknown,
+    }
+}
+
+fn floor_utf8_boundary(s: &str, max: usize) -> usize {
+    if max >= s.len() {
+        return s.len();
+    }
+    let mut i = max;
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn build_fts_body(input: Option<&Blob>, output: Option<&Blob>) -> String {
+    let mut s = String::new();
+    if let Some(i) = input {
+        let end = floor_utf8_boundary(&i.content, 4096);
+        s.push_str(&i.content[..end]);
+    }
+    if let Some(o) = output {
+        if !s.is_empty() {
+            s.push('\n');
+        }
+        let end = floor_utf8_boundary(&o.content, 4096);
+        s.push_str(&o.content[..end]);
+    }
+    s
+}
+
+/// Escape arbitrary user search text into safe FTS5 quoted tokens so punctuation
+/// like `/`, `-`, `:`, or `"` never causes FTS5 syntax errors.
+fn fts_escape(input: &str) -> String {
+    input
+        .split_whitespace()
+        .filter(|tok| !tok.is_empty())
+        .map(|tok| format!("\"{}\"", tok.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn sqlite_err(err: rusqlite::Error) -> io::Error {
+    io::Error::other(format!("sqlite error: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::RawBlob;
+
+    fn sample_call(
+        call_id: &str,
+        status: HostStatus,
+        exit: Option<i32>,
+        cmd: &str,
+        out: &str,
+    ) -> NewEvent {
+        NewEvent {
+            ts_ms: now_ms(),
+            project_id: Some("proj_1".into()),
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("sess_1".into()),
+            call_id: Some(call_id.into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("exec_command".into()),
+            host_status: Some(status),
+            tool_error: None,
+            exit_code: exit,
+            duration_ms: Some(120),
+            severity: None,
+            summary: format!("exec_command: {cmd}"),
+            input: Some(RawBlob::new(BlobKind::Command, cmd)),
+            output: (!out.is_empty()).then(|| RawBlob::new(BlobKind::Output, out)),
+            metadata: None,
+        }
+    }
+
+    #[test]
+    fn wal_store_scrubs_replaces_fts_dedupes_restarts_prunes_fts_and_persists_checkpoints() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("events.sqlite3")).unwrap();
+
+        // 1. Running -> Failed upsert on same call_id leaves 1 row, not 2 ghosts
+        let start = store
+            .ingest(sample_call(
+                "c1",
+                HostStatus::Running,
+                None,
+                "OPENAI_API_KEY=sk-proj-secret1234567890abcdef cargo test",
+                "",
+            ))
+            .unwrap();
+        assert_eq!(start.verdict, Verdict::Running);
+
+        let done = store
+            .ingest(sample_call(
+                "c1",
+                HostStatus::Completed,
+                Some(101),
+                "OPENAI_API_KEY=sk-proj-secret1234567890abcdef cargo test",
+                "FAILED parse_request: ECONNREFUSED 127.0.0.1:5432",
+            ))
+            .unwrap();
+        assert_eq!(done.seq, start.seq);
+        assert_eq!(done.verdict, Verdict::Failed);
+
+        // 1b. Re-ingesting the same terminal call_id (e.g. after restart) MUST deduplicate!
+        let dup = store
+            .ingest(sample_call(
+                "c1",
+                HostStatus::Completed,
+                Some(101),
+                "OPENAI_API_KEY=sk-proj-secret1234567890abcdef cargo test",
+                "FAILED parse_request: ECONNREFUSED 127.0.0.1:5432",
+            ))
+            .unwrap();
+        assert_eq!(dup.seq, done.seq);
+        assert_eq!(store.query(&QueryFilter::default()).unwrap().len(), 1);
+
+        // 2. Verify secret never hit SQLite or FTS5
+        let detail = store.detail(done.seq).unwrap().unwrap();
+        assert!(
+            !detail
+                .input
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("sk-proj-secret1234567890abcdef")
+        );
+        assert!(
+            detail
+                .input
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("cargo test")
+        );
+        assert!(
+            detail
+                .output
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("ECONNREFUSED")
+        );
+
+        // 3. FTS5 search finds error body AND punctuation like 127.0.0.1:5432 safely
+        let found = store
+            .query(&QueryFilter {
+                text: Some("ECONNREFUSED 127.0.0.1:5432".into()),
+                failed_only: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].seq, done.seq);
+
+        // 4. Session checkpoints roundtrip cleanly (including session_id & cwd!)
+        let sess_path = tmp.path().join("rollout-1.jsonl");
+        let cp = SessionCheckpoint {
+            dev: 7,
+            ino: 42,
+            offset: 8192,
+            session_id: Some("sess_99".into()),
+            cwd: Some("/Users/dev/repo".into()),
+        };
+        store.save_checkpoint(&sess_path, &cp).unwrap();
+        assert_eq!(store.load_checkpoint(&sess_path).unwrap(), Some(cp));
+
+        // 4b. Query orders by ts_ms DESC (newer event first even if ingested earlier!)
+        let mut rx = store.subscribe();
+        let mut old_ev = sample_call("c_old", HostStatus::Completed, Some(0), "echo old", "");
+        old_ev.ts_ms = done.ts_ms - 60_000;
+        store.ingest(old_ev).unwrap();
+        let ordered = store.query(&QueryFilter::default()).unwrap();
+        assert_eq!(
+            ordered[0].call_id.as_deref(),
+            Some("c1"),
+            "newer ts_ms must sort ahead of older seq"
+        );
+        assert_eq!(ordered[1].call_id.as_deref(), Some("c_old"));
+
+        // 4c. Re-ingesting already-terminal duplicate MUST NOT re-broadcast on rx!
+        while rx.try_recv().is_ok() {}
+        store
+            .ingest(sample_call(
+                "c1",
+                HostStatus::Completed,
+                Some(101),
+                "cargo test",
+                "FAILED",
+            ))
+            .unwrap();
+        assert!(
+            rx.try_recv().is_err(),
+            "duplicate terminal call must not re-broadcast"
+        );
+
+        // 4d. Completing an in-flight call with tool_name=None, summary="" preserves original metadata!
+        let mut run_ev = sample_call("c_mid", HostStatus::Running, None, "cargo clippy", "");
+        run_ev.ts_ms = done.ts_ms + 1_000;
+        store.ingest(run_ev).unwrap();
+        let mut fin_ev = sample_call("c_mid", HostStatus::Completed, Some(0), "", "ok");
+        fin_ev.ts_ms = done.ts_ms + 1_450;
+        fin_ev.tool_name = None;
+        fin_ev.summary = String::new();
+        fin_ev.duration_ms = None;
+        let merged = store.ingest(fin_ev).unwrap();
+        assert_eq!(merged.tool_name.as_deref(), Some("exec_command"));
+        assert_eq!(merged.summary, "exec_command: cargo clippy");
+        assert_eq!(merged.duration_ms, Some(450));
+
+        // 5. Pruning removes rows from BOTH events AND events_fts (no ghost FTS5 hits!)
+        let deleted = store.prune(0, 0).unwrap();
+        assert_eq!(deleted, 3);
+        assert!(store.query(&QueryFilter::default()).unwrap().is_empty());
+        let ghost = store
+            .query(&QueryFilter {
+                text: Some("ECONNREFUSED".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(ghost.is_empty(), "prune must remove FTS5 entries too");
+
+        // 6. Project-scoped query with include_unscoped_mcp includes global Desktop MCP
+        //    events (`project_id = None`) while still hiding unrelated project events.
+        let mut desktop_mcp = sample_call("m1", HostStatus::Completed, None, "{}", "ok");
+        desktop_mcp.project_id = None;
+        desktop_mcp.source_kind = SourceKind::Mcp;
+        desktop_mcp.source_name = "github".into();
+        let mut other_proj = sample_call("o1", HostStatus::Completed, Some(0), "ls", "ok");
+        other_proj.project_id = Some("proj_other".into());
+        store.ingest(desktop_mcp).unwrap();
+        store.ingest(other_proj).unwrap();
+
+        let scoped = store
+            .query(&QueryFilter {
+                project_id: Some("proj_1".into()),
+                include_unscoped_mcp: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].source_name, "github");
+    }
+
+    #[test]
+    fn monotone_terminal_enrichment_upgrades_diff_exit_output_and_claude_desktop_surface() {
+        let store = Store::ephemeral().unwrap();
+        let mut rx = store.subscribe();
+
+        // 1. Hook lands terminally first with Json input, no exit_code, no output, as `claude-code`
+        let hook_ev = NewEvent {
+            ts_ms: now_ms(),
+            project_id: Some("proj_repo".into()),
+            source_kind: SourceKind::Agent,
+            source_name: "claude-code".into(),
+            session_id: Some("sess_desk_1".into()),
+            call_id: Some("toolu_abc".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Edit".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: None,
+            duration_ms: None,
+            severity: None,
+            summary: "Edit: server.rs".into(),
+            input: Some(RawBlob::new(BlobKind::Json, r#"{"file_path":"server.rs"}"#)),
+            output: None,
+            metadata: Some(serde_json::json!({ "transport": "claude-hook" })),
+        };
+        let first = store.ingest(hook_ev).unwrap();
+        assert_eq!(first.verdict, Verdict::Ok);
+        assert_eq!(first.source_name, "claude-code");
+        while rx.try_recv().is_ok() {}
+
+        // 2. Passive JSONL arrives milliseconds later with synthesized Diff, exit_code=1, output,
+        //    and `claude-desktop` attribution from `claude-code-sessions/local_*.json`!
+        let passive_ev = NewEvent {
+            ts_ms: first.ts_ms + 250,
+            project_id: Some("proj_repo".into()),
+            source_kind: SourceKind::Agent,
+            source_name: "claude-desktop".into(),
+            session_id: Some("sess_desk_1".into()),
+            call_id: Some("toolu_abc".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Edit".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: Some(1),
+            duration_ms: Some(250),
+            severity: None,
+            summary: "Edit: server.rs (exit 1)".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Diff,
+                "--- a/server.rs\n+++ b/server.rs\n-old\n+new\n",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "patch rejected: hunk failed",
+            )),
+            metadata: Some(serde_json::json!({ "surface": "claude-desktop-code" })),
+        };
+        let enriched = store.ingest(passive_ev).unwrap();
+        assert_eq!(
+            enriched.seq, first.seq,
+            "must enrich single row, not duplicate"
+        );
+        assert_eq!(enriched.source_name, "claude-desktop");
+        assert_eq!(enriched.verdict, Verdict::Failed);
+        assert_eq!(enriched.exit_code, Some(1));
+        assert_eq!(enriched.duration_ms, Some(250));
+        assert!(rx.try_recv().is_ok(), "enrichment must broadcast once");
+
+        let detail = store.detail(enriched.seq).unwrap().unwrap();
+        assert_eq!(detail.input.as_ref().unwrap().kind, BlobKind::Diff);
+        assert!(
+            detail
+                .output
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("hunk failed")
+        );
+
+        // 3. FTS5 search finds newly enriched output and source name
+        let hits = store
+            .query(&QueryFilter {
+                text: Some("hunk failed".into()),
+                source_name: Some("claude-desktop".into()),
+                failed_only: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].seq, enriched.seq);
+
+        // 4. Re-ingesting a weaker/duplicate event MUST NOT downgrade Diff->Json, claude-desktop->claude-code, or re-broadcast
+        let dup = store
+            .ingest(NewEvent {
+                ts_ms: first.ts_ms,
+                project_id: Some("proj_repo".into()),
+                source_kind: SourceKind::Agent,
+                source_name: "claude-code".into(),
+                session_id: Some("sess_desk_1".into()),
+                call_id: Some("toolu_abc".into()),
+                parent_call_id: None,
+                event_kind: EventKind::ToolCall,
+                tool_name: Some("Edit".into()),
+                host_status: Some(HostStatus::Completed),
+                tool_error: Some(false),
+                exit_code: None,
+                duration_ms: None,
+                severity: None,
+                summary: "Edit: server.rs".into(),
+                input: Some(RawBlob::new(BlobKind::Json, r#"{"file_path":"server.rs"}"#)),
+                output: None,
+                metadata: None,
+            })
+            .unwrap();
+        assert_eq!(dup.seq, enriched.seq);
+        assert_eq!(dup.source_name, "claude-desktop");
+        assert_eq!(dup.verdict, Verdict::Failed);
+        assert!(
+            rx.try_recv().is_err(),
+            "no-op duplicate must never re-broadcast"
+        );
+    }
+}

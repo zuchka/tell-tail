@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract a native archive safely and exercise the packaged executable."""
+"""Extract a native archive safely and exercise the packaged tt executable."""
 import argparse
 import json
 import pathlib
@@ -27,15 +27,17 @@ def check(path):
         build = json.loads((bundle / 'BUILD.json').read_text())
         if prefix != f'tell-tail-{build["version"]}-{build["target"]}':
             raise ValueError('archive filename does not match its build identity')
-        binary = bundle / 'tell-tail'
+        binary = bundle / 'tt'
         version = subprocess.check_output([str(binary), '--version'], text=True, timeout=5).strip()
-        if version != f'tell-tail {build["version"]}':
+        if version != f'tt {build["version"]}':
             raise ValueError('packaged binary version mismatch')
-        output = subprocess.check_output([str(binary), '--output', 'json'], timeout=5,
-                                         input=b'INFO first\nWARN second\nFATAL third\nunknown\n')
-        snapshot = json.loads(output)
-        if (snapshot['totals']['records'] != 4 or snapshot['error_ratio'] != 0.25
-                or snapshot['totals']['levels']['warn'] != 1 or snapshot['kind'] != 'final'):
+        output = subprocess.check_output(
+            [str(binary), 'tail', '-', '--json', '--ephemeral'],
+            timeout=5,
+            input=b'INFO first\nWARN second\nFATAL third\n',
+        )
+        events = [json.loads(line) for line in output.splitlines() if line.strip()]
+        if len(events) != 3 or events[1]['verdict'] != 'warn' or events[2]['verdict'] != 'failed':
             raise ValueError('packaged binary fixture failed')
         if not (bundle / 'LICENSE').is_file() or not (bundle / 'THIRD_PARTY_NOTICES.md').is_file():
             raise ValueError('license notices missing')
@@ -44,9 +46,8 @@ def check(path):
                 if not (bundle / 'THIRD_PARTY_LICENSES/musl' / name).is_file():
                     raise ValueError('static musl license notices missing')
         check_web_install(binary, directory)
-        check_web_install(binary, directory, mcp=True)
         print(json.dumps({'archive': path.name, 'native_smoke': 'passed',
-                          'embedded_web_smoke': 'passed', 'installed_mcp_and_opener_failure': 'passed', 'build': build}))
+                          'embedded_web_smoke': 'passed', 'build': build}))
 
 
 if __name__ == '__main__':

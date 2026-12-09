@@ -1,5 +1,5 @@
 class TellTail < Formula
-  desc "Local monitor for AI tool calls, app logs and MCP servers"
+  desc "Local tail -f and flight recorder for coding agents, MCP servers, and app logs"
   homepage "https://tell-tail.dev/"
   version "@VERSION@"
   license "MIT"
@@ -25,16 +25,15 @@ class TellTail < Formula
   end
 
   def install
-    bin.install "tell-tail"
+    bin.install "tt"
     pkgshare.install "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES", "BUILD.json"
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/tell-tail --version")
-    output = pipe_output("#{bin}/tell-tail --output json", "INFO one\nWARN two\nFATAL three\nunknown\n", 0)
-    snapshot = JSON.parse(output)
-    assert_equal 4, snapshot.dig("totals", "records")
-    assert_equal 1, snapshot.dig("totals", "levels", "warn")
-    assert_equal 0.25, snapshot["error_ratio"]
+    assert_match version.to_s, shell_output("#{bin}/tt --version")
+    output = pipe_output("#{bin}/tt tail - --json --ephemeral", "INFO one\nERROR checkout timeout\n", 0)
+    events = output.lines.map { |line| JSON.parse(line) }
+    assert_equal 2, events.length
+    assert_equal "failed", events.last["verdict"]
   end
 end

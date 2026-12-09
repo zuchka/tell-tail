@@ -1,62 +1,12 @@
 pub mod cli;
-
-pub mod alerts;
-
-pub mod slack;
-
-pub mod discord;
-
-pub mod framing;
-
-pub mod parse;
-
-pub mod stats;
-
-pub mod engine;
-pub mod output;
-
-pub mod input;
+pub mod event;
+pub mod ingest;
+pub mod ipc;
 pub mod platform;
-
-pub mod recent;
-pub mod runtime;
-
-pub mod snapshots;
-
-pub mod web_frame;
-
+pub mod scope;
+pub mod scrub;
+pub mod setup;
+pub mod store;
+pub mod tui;
 #[cfg(feature = "web")]
 pub mod web;
-
-pub mod prometheus;
-
-mod file_policy;
-mod monitor;
-
-pub mod tui;
-
-pub mod writer;
-
-pub mod webhook;
-
-pub mod webhook_delivery;
-
-pub mod mcp;
-
-pub mod tool_trace;
-
-pub mod activity;
-
-#[cfg(feature = "web")]
-pub mod log_sources;
-
-pub mod history;
-
-pub mod doctor;
-
-mod loopback;
-
-#[cfg(feature = "web")]
-pub mod incident;
-
-pub mod project;

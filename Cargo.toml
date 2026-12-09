@@ -1,59 +1,65 @@
 [package]
 name = "tell-tail"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
-rust-version = "1.89"
-description = "tail -f for agents. Watch AI tool calls, app logs and MCP servers in your terminal or browser."
+rust-version = "1.86"
+description = "tail -f and local flight recorder for Codex, Claude Code/Desktop, Antigravity, Cursor IDE, MCP servers, and local app logs."
 license = "MIT"
 repository = "https://github.com/zuchka/tell-tail"
 homepage = "https://tell-tail.dev/"
 documentation = "https://tell-tail.dev/docs/"
 readme = "README.md"
-keywords = ["logs", "monitoring", "cli", "tui", "observability"]
+keywords = ["logs", "monitoring", "cli", "tui", "mcp"]
 categories = ["command-line-utilities", "development-tools::debugging"]
 publish = ["crates-io"]
-include = ["src/**", "tests/**", "web/**", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/CHANGELOG.md", "docs/**", "!docs/guides/**", "docs/guides/screens/terminal.png", "docs/guides/screens/agent-watch.png", "packaging/**", "examples/*.service", "scripts/*.py", "scripts/*.txt", "/rust-toolchain.toml"]
+include = [
+    "src/**",
+    "tests/**",
+    "web/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/rust-toolchain.toml",
+]
 
-[package.metadata.docs.rs]
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+[[bin]]
+name = "tt"
+path = "src/main.rs"
 
 [features]
 default = ["web"]
-desktop-panel = ["web", "dep:rmcp"]
-snapshot-notifications = ["dep:tokio"]
-web = ["dep:toml_edit", "snapshot-notifications", "dep:axum", "dep:bytes", "dep:futures-util", "dep:hyper", "dep:hyper-util", "tokio/rt", "tokio/net", "tokio/time", "tokio/macros", "tokio/io-util"]
+web = ["dep:axum", "dep:hyper", "dep:hyper-util", "dep:futures-util"]
 
 [dependencies]
-base64 = "0.23.1"
-rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io"], optional = true }
+blake3 = "1.7"
 clap = { version = "4.5", features = ["derive"] }
+crossterm = "0.28"
+getrandom = "0.3"
 memchr = "2.7"
-time = { version = "0.3", default-features = false }
+notify = { version = "7", default-features = false, features = ["macos_kqueue"] }
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+rusqlite = { version = "0.35", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3"
-ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
-crossterm = { version = "0.29", features = ["use-dev-tty"] }
-serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1.0.157", features = ["raw_value"] }
-ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
-tokio = { version = "=1.52.3", default-features = false, features = ["sync"], optional = true }
-axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
-bytes = { version = "=1.12.1", optional = true }
-futures-util = { version = "=0.3.34", default-features = false, features = ["std"], optional = true }
-hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"], optional = true }
-hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "service"], optional = true }
-toml_edit = { version = "=0.22.27", default-features = false, features = ["parse", "display"], optional = true }
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "hooks", "fallible_uint"] }
-ring = "0.17"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1.44", features = ["rt", "rt-multi-thread", "net", "sync", "time", "io-util", "io-std", "macros", "signal", "process"] }
+toml_edit = "0.22"
+
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"], optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+hyper = { version = "1", default-features = false, features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+
+[dev-dependencies]
+tower-service = "0.3"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["event", "fs", "net", "process"] }
-signal-hook = "0.3"
-
-[dev-dependencies]
-proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
-tokio = { version = "=1.52.3", features = ["test-util"] }

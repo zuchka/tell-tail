@@ -1,295 +1,1276 @@
-use clap::{CommandFactory, FromArgMatches, Parser};
 use std::{
-    io::{self, IsTerminal, Write},
-    sync::atomic::Ordering,
-    thread,
-    time::{Duration, Instant},
+    io::{self, IsTerminal},
+    path::Path,
+    sync::Arc,
+    time::Duration,
 };
 use tell_tail::{
-    cli::{Args, DesktopArgs, Output},
-    output,
-    platform::StdoutWriter,
-    prometheus::MetricsFile,
-    runtime::{Running, Signals},
-    tui,
+    cli::{Cli, Command, parse_duration_ms},
+    event::{
+        BlobKind, Event, EventDetail, EventKind, HostStatus, NewEvent, RawBlob, Severity,
+        SourceKind, Verdict, now_ms,
+    },
+    ingest::{
+        mcp_proxy::{
+            run_stdio_proxy, unwrap_codex_mcp_toml, unwrap_mcp_json_config, wrap_codex_mcp_toml,
+            wrap_mcp_json_config,
+        },
+        sessions::{
+            SessionWatchLimits,
+            antigravity::{AntigravityParser, default_antigravity_roots},
+            claude::{ClaudeParser, default_claude_projects_dir},
+            codex::{CodexParser, default_codex_sessions_dir},
+            cursor::{
+                CursorTranscriptParser, default_cursor_global_vscdb_path,
+                default_cursor_projects_dir,
+            },
+            cursor_vscdb::spawn_cursor_vscdb_watcher,
+            spawn_multi_root_session_watcher, spawn_session_watcher,
+        },
+        watcher::{
+            WatchLogConfig, scan_reader_once_with_hook, spawn_log_watcher,
+            spawn_project_log_watcher,
+        },
+        wrap::run_wrapped,
+    },
+    ipc, platform,
+    scope::ProjectScope,
+    setup::{
+        claude_settings_path, disable_claude_hooks, enable_claude_hooks, handle_claude_hook_stdin,
+        resolve_tt_binary, run_doctor, run_uninstall,
+    },
+    store::{DEFAULT_MAX_DB_BYTES, DEFAULT_RETENTION_DAYS, QueryFilter, Store},
+    tui::{self, render::format_hms},
 };
+use tokio::sync::watch;
 
-fn run(args: &Args) -> io::Result<i32> {
-    if let Some(port) = args.attach {
-        return tui::attach(port, &Signals::install()?);
-    }
-    if args.add_source.is_empty()
-        && !args.demo
-        && !args.apple_unified
-        && !args.journal
-        && args.path().is_none()
-        && io::stdin().is_terminal()
-    {
-        if io::stdout().is_terminal() && args.output == Output::Auto && args.file.is_none() {
-            writeln!(
-                io::stdout(),
-                "{}\n\nAll options  tell-tail --help",
-                tell_tail::cli::start_help()
-            )?;
-        } else {
-            Args::command().print_help()?;
-        }
-        return Ok(0);
-    }
-    let use_tui = args.output == Output::Tui
-        || (args.output == Output::Auto && !args.once && tui::available());
-    if !args.add_source.is_empty()
-        && (!use_tui || (args.path().is_none() && io::stdin().is_terminal()))
-    {
-        return Err(io::Error::other(
-            "--add-source needs a primary file or pipe and terminal stdout",
-        ));
-    }
-    if use_tui && !tui::available() {
-        return Err(io::Error::other(
-            "dashboard needs terminal stdout and a controlling terminal; use --output text or json",
-        ));
-    }
-    let metrics = args
-        .metrics_file
-        .as_ref()
-        .map(|p| MetricsFile::new(p.clone(), args.path().map(|p| p.to_owned())))
-        .transpose()?;
-    let signals = Signals::install()?;
-    #[cfg(feature = "web")]
-    if args.output == Output::Web {
-        return tell_tail::web::run(args, &signals);
-    }
-    let mut resolved_args = args.clone();
-    if use_tui {
-        resolved_args.output = Output::Tui;
-    }
-    let mut running = Running::start(&resolved_args, signals.requested.clone())?;
-    if use_tui {
-        let writer = StdoutWriter::new(signals.requested.clone())?;
-        let snapshot = tui::run_files(&mut running, writer, signals.requested.clone(), args)?;
-        running.join()?;
-        let mut writer = StdoutWriter::new(signals.requested.clone())?;
-        writer.write_all(output::render(&snapshot, Output::Text)?.as_bytes())?;
-        writer.flush()?;
-        let signal = signals.requested.load(Ordering::Relaxed);
-        return Ok(if signal > 1 { 128 + signal as i32 } else { 0 });
-    }
-    let mut writer = metrics
-        .is_none()
-        .then(|| StdoutWriter::new(signals.requested.clone()))
-        .transpose()?;
-    let mut published = Instant::now();
-    loop {
-        let snapshot = running.snapshot();
-        if snapshot.state.is_final() {
-            if let Some(file) = &metrics {
-                file.publish(&snapshot)?;
-            } else {
-                writer
-                    .as_mut()
-                    .expect("stdout output selected")
-                    .write_all(output::render(&snapshot, args.output)?.as_bytes())?;
-                writer.as_mut().expect("stdout output selected").flush()?;
-            }
-            running.join()?;
-            break;
-        }
-        if running.is_finished() {
-            running.join()?;
-            continue;
-        }
-        if !args.once
-            && (args.output != Output::Prometheus || metrics.is_some())
-            && published.elapsed() >= Duration::from_millis(u64::from(args.interval_ms))
-        {
-            if let Some(file) = &metrics {
-                file.publish(&snapshot)?;
-            } else {
-                writer
-                    .as_mut()
-                    .expect("stdout output selected")
-                    .write_all(output::render(&snapshot, args.output)?.as_bytes())?;
-                writer.as_mut().expect("stdout output selected").flush()?;
-            }
-            published = Instant::now();
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    let signal = signals.requested.load(Ordering::Relaxed);
-    Ok(if signal > 1 { 128 + signal as i32 } else { 0 })
-}
 fn main() {
-    #[cfg(feature = "web")]
-    if tell_tail::tool_trace::service::hooks::observer() {
-        return;
-    }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "incident")
+    // Fast-path hook receiver: skip Tokio runtime startup for low-latency fail-open hook delivery.
     {
-        #[cfg(feature = "web")]
-        {
-            use tell_tail::web::incident::{Args, run};
-            let args = Args::parse_from(
-                std::iter::once(std::ffi::OsString::from("tell-tail incident"))
-                    .chain(std::env::args_os().skip(2)),
-            );
-            if let Err(e) = run(args) {
-                eprintln!("tell-tail: {e}");
-                std::process::exit(1);
-            }
-            return;
-        }
-        #[cfg(not(feature = "web"))]
-        {
-            eprintln!("tell-tail: incident open requires a build with the web feature");
-            std::process::exit(2);
-        }
-    }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "doctor")
-    {
-        let args = tell_tail::doctor::Args::parse_from(
-            std::iter::once(std::ffi::OsString::from("tell-tail doctor"))
-                .chain(std::env::args_os().skip(2)),
-        );
-        std::process::exit(match tell_tail::doctor::run(args) {
-            Ok(code) => code,
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
-            Err(_) => {
-                eprintln!("tell-tail: could not write doctor report");
-                2
-            }
-        });
-    }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "history")
-    {
-        let args = tell_tail::history::cli::Args::parse_from(
-            std::iter::once(std::ffi::OsString::from("tell-tail history"))
-                .chain(std::env::args_os().skip(2)),
-        );
-        if let Err(e) = tell_tail::history::cli::run(args) {
-            eprintln!("tell-tail: {e}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "tracing")
-    {
-        #[cfg(feature = "web")]
-        {
-            let args = tell_tail::tool_trace::service::Args::parse_from(
-                std::iter::once(std::ffi::OsString::from("tell-tail tracing"))
-                    .chain(std::env::args_os().skip(2)),
-            );
-            if let Err(error) = tell_tail::tool_trace::service::run(args) {
-                eprintln!("tell-tail: {error}");
-                std::process::exit(1);
-            }
-            return;
-        }
-        #[cfg(not(feature = "web"))]
-        {
-            eprintln!("tell-tail: tracing setup requires a build with the web feature");
-            std::process::exit(2);
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some("hook") && args.next().as_deref() == Some("claude") {
+            std::process::exit(handle_claude_hook_stdin());
         }
     }
 
-    if tell_tail::webhook::is_helper() {
-        std::process::exit(tell_tail::webhook::run_helper());
-    }
-    if tell_tail::writer::is_helper() {
-        std::process::exit(tell_tail::writer::run_helper());
-    }
-    let entry = std::env::args_os().nth(1);
-    if let Some(name @ ("ai" | "mcp")) = entry.as_deref().and_then(|arg| arg.to_str()) {
-        let desktop = name == "ai";
-        let mut command = tell_tail::mcp::cli::Args::command();
-        if desktop {
-            command = command.name("tell-tail ai").about(
-                "Watch AI activity from supported desktop logs and opt-in Codex tool results.",
-            );
+    let cli = Cli::parse_with_shorthand();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build tokio runtime");
+
+    let exit_code = match rt.block_on(run(cli)) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("tt: {err}");
+            1
         }
-        let matches = command
-            .no_binary_name(true)
-            .get_matches_from(std::env::args_os().skip(2));
-        let mut args =
-            tell_tail::mcp::cli::Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
-        args.desktop = desktop;
-        if let Err(message) = args.validate() {
-            eprintln!("tell-tail: {message}");
-            std::process::exit(2);
-        }
-        match tell_tail::mcp::runtime::run(&args) {
-            Ok(code) => std::process::exit(code),
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return,
-            Err(e) => {
-                tell_tail::writer::diagnostic(&format!("tell-tail: {e}\n"));
-                std::process::exit(1);
+    };
+    std::process::exit(exit_code);
+}
+
+async fn run(cli: Cli) -> io::Result<i32> {
+    match cli.command {
+        Command::Hook { agent } => {
+            if agent == "claude" {
+                Ok(handle_claude_hook_stdin())
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("unsupported hook agent '{agent}' (supported: claude)"),
+                ))
             }
         }
-    }
-    let args = if entry.as_deref() == Some(std::ffi::OsStr::new("desktop")) {
-        DesktopArgs::parse_from(
-            std::iter::once(std::ffi::OsString::from("tell-tail desktop"))
-                .chain(std::env::args_os().skip(2)),
-        )
-        .into_log_args()
-        .unwrap_or_else(|message| {
-            eprintln!("tell-tail: {message}");
-            std::process::exit(2);
-        })
-    } else {
-        let matches = Args::command().get_matches();
-        let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
-        args.resolve_file_output();
-        if args.choose
-            || (matches!(args.output, Output::Auto | Output::Tui)
-                && !args.once
-                && args.path().is_some_and(|p| p.is_dir()))
-        {
-            let Some(root) = args.path().filter(|p| p.is_dir()) else {
-                eprintln!(
-                    "tell-tail: --choose needs a project directory, e.g. tell-tail . --choose"
+        Command::Doctor { json } => {
+            let report = run_doctor().await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            } else {
+                println!("Tell-Tail v{}", report.version);
+                println!("  Data dir:       {}", report.data_dir);
+                println!(
+                    "  SQLite WAL:     {} ({} bytes, {} events)",
+                    if report.db_exists {
+                        "ok"
+                    } else {
+                        "not created yet"
+                    },
+                    report.db_bytes,
+                    report.total_events
                 );
-                std::process::exit(2);
-            };
-            if !matches!(args.output, Output::Auto | Output::Tui)
-                || matches.ids().any(|id| {
-                    !matches!(id.as_str(), "file" | "choose" | "output")
-                        && matches.value_source(id.as_str())
-                            == Some(clap::parser::ValueSource::CommandLine)
-                })
-            {
-                eprintln!("tell-tail: use tell-tail . or tell-tail . --choose in a terminal");
-                std::process::exit(2);
+                println!(
+                    "  UDS socket:     {} ({})",
+                    report.uds_socket,
+                    if report.daemon_running {
+                        "active"
+                    } else {
+                        "idle"
+                    }
+                );
+                println!(
+                    "  Codex sessions: {} ({} files)",
+                    report.codex_sessions_dir.as_deref().unwrap_or("not found"),
+                    report.codex_sessions_found
+                );
+                let hook_label = if !report.claude_hook_health.installed {
+                    "passive-only".to_string()
+                } else if !report.claude_hook_health.binary_exists {
+                    format!(
+                        "enabled (WARNING: missing binary {})",
+                        report
+                            .claude_hook_health
+                            .binary_path
+                            .as_deref()
+                            .unwrap_or("?")
+                    )
+                } else if report.claude_hook_health.binary_volatile {
+                    format!(
+                        "enabled (volatile build path: {})",
+                        report
+                            .claude_hook_health
+                            .binary_path
+                            .as_deref()
+                            .unwrap_or("?")
+                    )
+                } else {
+                    "enabled (ok)".to_string()
+                };
+                println!(
+                    "  Claude Code:    {} ({} files, live hooks: {hook_label})",
+                    report.claude_projects_dir.as_deref().unwrap_or("not found"),
+                    report.claude_sessions_found,
+                );
+                println!(
+                    "  Claude Desktop: {} ({} Code manifests; Chat/Cowork ignored)",
+                    report
+                        .claude_desktop_code_dir
+                        .as_deref()
+                        .unwrap_or("not found"),
+                    report.claude_desktop_code_sessions_found
+                );
+                println!(
+                    "  Antigravity:    desktop={} · agy-cli={} · ide={}",
+                    report.antigravity_desktop_sessions_found,
+                    report.antigravity_cli_sessions_found,
+                    report.antigravity_ide_sessions_found
+                );
+                println!(
+                    "  Cursor IDE:     {} ({} transcripts, state.vscdb: {})",
+                    report.cursor_projects_dir.as_deref().unwrap_or("not found"),
+                    report.cursor_transcripts_found,
+                    if report.cursor_vscdb_bytes > 0 {
+                        format!("{} bytes, read-only", report.cursor_vscdb_bytes)
+                    } else {
+                        "not found".to_string()
+                    }
+                );
+                if !report.mcp_configs_found.is_empty() {
+                    println!("  MCP configs:");
+                    for cfg in &report.mcp_configs_found {
+                        println!(
+                            "    - {:<14} {} ({}/{} wrapped)",
+                            cfg.label, cfg.path, cfg.servers_wrapped, cfg.servers_total
+                        );
+                    }
+                }
             }
-            std::process::exit(match tui::project(root, args.choose) {
-                Ok(code) => code,
-                Err(e) => {
-                    eprintln!("tell-tail: {e}");
-                    1
+            Ok(0)
+        }
+        Command::Setup {
+            agent,
+            binary,
+            disable,
+        } => {
+            if agent != "claude" {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, and Cursor work passively with zero setup)"
+                    ),
+                ));
+            }
+            let path = claude_settings_path()?;
+            if disable {
+                if disable_claude_hooks(&path)? {
+                    println!("Removed tt hooks from {}", path.display());
+                } else {
+                    println!("No tt hooks present in {}", path.display());
+                }
+            } else {
+                let (exe, warn) = resolve_tt_binary(binary.as_deref())?;
+                if let Some(w) = warn {
+                    eprintln!("{w}");
+                }
+                if enable_claude_hooks(&path, &exe)? {
+                    println!("Installed key-scoped tt hooks into {}", path.display());
+                    println!("Restart Claude Code to activate live pre/post tool hooks.");
+                } else {
+                    println!("tt hooks already installed in {}", path.display());
+                }
+            }
+            Ok(0)
+        }
+        Command::Uninstall { purge } => {
+            let actions = run_uninstall(purge)?;
+            if actions.is_empty() {
+                println!("Nothing to remove.");
+            } else {
+                for a in actions {
+                    println!("{a}");
+                }
+            }
+            Ok(0)
+        }
+        Command::McpWrap {
+            config,
+            server,
+            project,
+            binary,
+            unwrap,
+        } => {
+            let is_toml = config
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+            let canon_project = project
+                .as_deref()
+                .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+            let (exe, warn) = if unwrap {
+                (String::new(), None)
+            } else {
+                resolve_tt_binary(binary.as_deref())?
+            };
+            if let Some(w) = warn {
+                eprintln!("{w}");
+            }
+            let changed = match (is_toml, unwrap) {
+                (true, false) => {
+                    wrap_codex_mcp_toml(&config, &server, &exe, canon_project.as_deref())?
+                }
+                (true, true) => unwrap_codex_mcp_toml(&config, &server)?,
+                (false, false) => {
+                    wrap_mcp_json_config(&config, &server, &exe, canon_project.as_deref())?
+                }
+                (false, true) => unwrap_mcp_json_config(&config, &server)?,
+            };
+            if changed {
+                println!(
+                    "{} MCP server '{server}' in {}",
+                    if unwrap { "Unwrapped" } else { "Wrapped" },
+                    config.display()
+                );
+            } else {
+                println!(
+                    "MCP server '{server}' in {} was already {}",
+                    config.display(),
+                    if unwrap { "unwrapped" } else { "wrapped" }
+                );
+            }
+            Ok(0)
+        }
+        Command::McpProxy {
+            name,
+            project,
+            url,
+            listen,
+            command,
+        } => {
+            // If `--project` was explicitly passed, bind to it. Otherwise infer from cwd,
+            // leaving `project_id = None` when launched from `/` or `$HOME` (typical of
+            // Claude Desktop / Codex Desktop) so global Desktop MCP calls surface in `tt .`.
+            let project_id = if let Some(p) = project {
+                let canon = p.canonicalize().unwrap_or(p);
+                ProjectScope::from_cwd(&canon).primary_id()
+            } else if let Ok(cwd) = std::env::current_dir() {
+                let canon = cwd.canonicalize().unwrap_or(cwd);
+                let home = platform::home_dir()
+                    .ok()
+                    .and_then(|h| h.canonicalize().ok());
+                if canon.parent().is_none() || home.as_deref() == Some(canon.as_path()) {
+                    None
+                } else {
+                    ProjectScope::from_cwd(&canon).primary_id()
+                }
+            } else {
+                None
+            };
+            // Lazy SQLite fallback inside deliver thread: holds 0 SQLite FDs when the
+            // primary UDS daemon is active, and falls back seamlessly if it isn't.
+            let (ev_tx, ev_rx) = std::sync::mpsc::sync_channel::<tell_tail::event::NewEvent>(1024);
+            let deliver_thread = std::thread::spawn(move || {
+                let mut fallback_store: Option<Arc<Store>> = None;
+                while let Ok(ev) = ev_rx.recv() {
+                    if let Ok(sock) = platform::socket_path() {
+                        if ipc::send_ingest_sync(&sock, ev.clone()).is_ok() {
+                            continue;
+                        }
+                    }
+                    if fallback_store.is_none() {
+                        fallback_store = Store::open_default(false).ok();
+                    }
+                    if let Some(st) = fallback_store.as_deref() {
+                        let _ = st.ingest(ev);
+                    }
                 }
             });
+            let emit: tell_tail::ingest::mcp_proxy::EventCallback = Arc::new(move |ev| {
+                // Non-blocking enqueue: never stall MCP forwarding on disk/IPC I/O.
+                let _ = ev_tx.try_send(ev);
+            });
+            let exit_code = if let Some(upstream_url) = url {
+                run_http_mcp_proxy(&name, &upstream_url, &listen, project_id, emit.clone()).await
+            } else {
+                let (program, args) = command.split_first().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "provide either `--url http://...` or `-- <server-command>`",
+                    )
+                })?;
+                run_stdio_proxy(&name, program, args, project_id, emit.clone()).await
+            };
+            drop(emit);
+            let _ = deliver_thread.join();
+            exit_code
         }
-        args
+        Command::Wrap { command } => {
+            let cwd = std::env::current_dir().ok();
+            let project_id = cwd
+                .as_deref()
+                .and_then(|p| ProjectScope::from_cwd(p).primary_id());
+            let store = Store::open_default(false)?;
+            let (program, args) = command.split_first().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "missing command after --")
+            })?;
+            run_wrapped(program, args, project_id, store).await
+        }
+        Command::Query {
+            since,
+            project,
+            source,
+            tool,
+            text,
+            failed,
+            exit_nonzero,
+            limit,
+            json,
+        } => {
+            let store = Store::open_default(false)?;
+            let since_ms = match since {
+                Some(spec) => {
+                    let dur = parse_duration_ms(&spec)
+                        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+                    Some(now_ms().saturating_sub(dur))
+                }
+                None => None,
+            };
+            let project_id = project.as_deref().and_then(|p| {
+                let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                ProjectScope::from_cwd(&canon).primary_id()
+            });
+            let events = store.query(&QueryFilter {
+                project_id,
+                source_name: source,
+                tool_name: tool,
+                failed_only: failed,
+                exit_nonzero,
+                since_ms,
+                text,
+                limit,
+                ..Default::default()
+            })?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "schema_version": 1,
+                        "count": events.len(),
+                        "events": events,
+                    }))
+                    .unwrap()
+                );
+            } else if events.is_empty() {
+                println!("No matching events.");
+            } else {
+                let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                for ev in events.iter().rev() {
+                    print_event_line(ev, color);
+                }
+            }
+            Ok(0)
+        }
+        Command::Inspect { target, json } => {
+            let store = Store::open_default(false)?;
+            let detail = if let Ok(seq) = target.trim_start_matches('#').parse::<u64>() {
+                store.detail(seq)?
+            } else {
+                store.find_by_call_id(&target)?
+            };
+            let Some(detail) = detail else {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("no event found matching '{target}'"),
+                ));
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&detail).unwrap());
+            } else {
+                print_event_detail(&detail);
+            }
+            Ok(0)
+        }
+        Command::Tail {
+            paths,
+            source,
+            failed,
+            grep,
+            from_start,
+            json,
+            ephemeral,
+        } => {
+            let store = Store::open_default(ephemeral)?;
+            let (stop_tx, stop_rx) = watch::channel(false);
+            let mut rx = store.subscribe();
+            let color =
+                !json && io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+
+            if paths.len() == 1 && paths[0] == Path::new("-") {
+                // Direct synchronous stdin pipe stream: zero broadcast lag on >1024-line
+                // bursts, zero 20ms abort truncation, and `--grep` searches stacktrace bodies too!
+                let st = store.clone();
+                let source_f = source.clone();
+                let grep_f = grep.clone();
+                tokio::task::spawn_blocking(move || {
+                    scan_reader_once_with_hook(
+                        io::stdin().lock(),
+                        "stdin",
+                        None,
+                        &st,
+                        |ev, body| {
+                            if matches_tail_filter(
+                                ev,
+                                body,
+                                source_f.as_deref(),
+                                failed,
+                                grep_f.as_deref(),
+                            ) {
+                                if json {
+                                    println!("{}", serde_json::to_string(ev).unwrap());
+                                } else {
+                                    print_event_line(ev, color);
+                                }
+                            }
+                        },
+                    )
+                })
+                .await
+                .map_err(io::Error::other)??;
+                return Ok(0);
+            }
+
+            let mut handles = Vec::new();
+            if paths.is_empty() {
+                // Tail live Codex + Claude (CLI & Desktop Code) + Antigravity + Cursor + UDS events
+                if let Some(dir) = default_codex_sessions_dir() {
+                    if let Ok(h) = spawn_session_watcher(
+                        dir,
+                        CodexParser::new(None),
+                        store.clone(),
+                        stop_rx.clone(),
+                    ) {
+                        handles.push(h);
+                    }
+                }
+                if let Some(dir) = default_claude_projects_dir() {
+                    if let Ok(h) = spawn_session_watcher(
+                        dir,
+                        ClaudeParser::new(None),
+                        store.clone(),
+                        stop_rx.clone(),
+                    ) {
+                        handles.push(h);
+                    }
+                }
+                let ag_roots = default_antigravity_roots();
+                if !ag_roots.is_empty() {
+                    let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
+                    if let Ok(h) = spawn_multi_root_session_watcher(
+                        root_paths,
+                        AntigravityParser::with_roots(None, ag_roots),
+                        SessionWatchLimits::default(),
+                        store.clone(),
+                        stop_rx.clone(),
+                    ) {
+                        handles.push(h);
+                    }
+                }
+                if let Some(dir) = default_cursor_projects_dir() {
+                    if let Ok(h) = spawn_multi_root_session_watcher(
+                        vec![dir],
+                        CursorTranscriptParser::new(None),
+                        SessionWatchLimits {
+                            max_watched_files: 8,
+                            max_watched_dirs: 8,
+                        },
+                        store.clone(),
+                        stop_rx.clone(),
+                    ) {
+                        handles.push(h);
+                    }
+                }
+                if let Some(vscdb) = default_cursor_global_vscdb_path() {
+                    if let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
+                    {
+                        handles.push(h);
+                    }
+                }
+                if let Ok(sock) = platform::socket_path() {
+                    handles.push(ipc::spawn_ipc_resilient(
+                        sock,
+                        store.clone(),
+                        stop_rx.clone(),
+                    ));
+                }
+            } else {
+                for p in paths {
+                    if p.is_dir() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!(
+                                "'{}' is a directory; `tt tail` follows files (or `-` for stdin). Run `tt watch {}` to watch a project directory.",
+                                p.display(),
+                                p.display()
+                            ),
+                        ));
+                    }
+                    let h = spawn_log_watcher(
+                        WatchLogConfig::for_file(p, None, from_start),
+                        store.clone(),
+                        stop_rx.clone(),
+                    )?;
+                    handles.push(h);
+                }
+            }
+
+            loop {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {
+                        let _ = stop_tx.send(true);
+                        break;
+                    }
+                    res = rx.recv() => {
+                        if let Ok(ev) = res {
+                            let body = if grep.is_some() && ev.output_blob_id.is_some() {
+                                store.detail(ev.seq).ok().flatten().and_then(|d| d.output).map(|b| b.content)
+                            } else {
+                                None
+                            };
+                            if matches_tail_filter(&ev, body.as_deref(), source.as_deref(), failed, grep.as_deref()) {
+                                if json {
+                                    println!("{}", serde_json::to_string(&ev).unwrap());
+                                } else {
+                                    print_event_line(&ev, color);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for h in handles {
+                let _ = h.await;
+            }
+            Ok(0)
+        }
+        Command::Watch {
+            target,
+            extra_files,
+            all_projects,
+            from_start,
+            failed,
+            ephemeral,
+            web,
+            open,
+            no_logs,
+            no_agents,
+        } => {
+            let store = Store::open_default(ephemeral)?;
+            let (stop_tx, stop_rx) = watch::channel(false);
+            let mut handles = Vec::new();
+
+            let is_dir = target.is_dir();
+            let canonical_target = target.canonicalize().unwrap_or_else(|_| target.clone());
+            let target_scope = is_dir.then(|| ProjectScope::from_cwd(&canonical_target));
+            let project_id_str = target_scope.as_ref().and_then(ProjectScope::primary_id);
+            let title = canonical_target
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| target.display().to_string());
+
+            let mut discovery_notes: Vec<String> = Vec::new();
+            if is_dir {
+                if !no_logs {
+                    if let Ok((log_count, h)) = spawn_project_log_watcher(
+                        canonical_target.clone(),
+                        project_id_str.clone(),
+                        from_start,
+                        store.clone(),
+                        stop_rx.clone(),
+                    ) {
+                        handles.push(h);
+                        discovery_notes.push(format!(
+                            "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
+                            canonical_target.display()
+                        ));
+                    }
+                }
+                if !no_agents {
+                    // Ingest all recent (24h) Codex & Claude sessions tagged with each
+                    // session's verified project_id so pressing `a` in TUI/Web toggles
+                    // This Project <-> All Projects live with zero restart!
+                    let mut agent_parts = Vec::new();
+                    if let Some(dir) = default_codex_sessions_dir() {
+                        let exists = dir.exists();
+                        if let Ok(h) = spawn_session_watcher(
+                            dir.clone(),
+                            CodexParser::new(None),
+                            store.clone(),
+                            stop_rx.clone(),
+                        ) {
+                            handles.push(h);
+                            agent_parts.push(format!(
+                                "Codex ({}{})",
+                                dir.display(),
+                                if exists { "" } else { " — waiting" }
+                            ));
+                        }
+                    }
+                    if let Some(dir) = default_claude_projects_dir() {
+                        let exists = dir.exists();
+                        if let Ok(h) = spawn_session_watcher(
+                            dir.clone(),
+                            ClaudeParser::new(None),
+                            store.clone(),
+                            stop_rx.clone(),
+                        ) {
+                            handles.push(h);
+                            agent_parts.push(format!(
+                                "Claude CLI/Desktop ({}{})",
+                                dir.display(),
+                                if exists { "" } else { " — waiting" }
+                            ));
+                        }
+                    }
+                    let ag_roots = default_antigravity_roots();
+                    if !ag_roots.is_empty() {
+                        let any_exists = ag_roots.iter().any(|(_, p)| p.exists());
+                        let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
+                        if let Ok(h) = spawn_multi_root_session_watcher(
+                            root_paths,
+                            AntigravityParser::with_roots(None, ag_roots),
+                            SessionWatchLimits::default(),
+                            store.clone(),
+                            stop_rx.clone(),
+                        ) {
+                            handles.push(h);
+                            agent_parts.push(format!(
+                                "Antigravity/agy ({})",
+                                if any_exists { "passive" } else { "waiting" }
+                            ));
+                        }
+                    }
+                    if let Some(dir) = default_cursor_projects_dir() {
+                        let exists = dir.exists();
+                        if let Ok(h) = spawn_multi_root_session_watcher(
+                            vec![dir.clone()],
+                            CursorTranscriptParser::new(None),
+                            SessionWatchLimits {
+                                max_watched_files: 8,
+                                max_watched_dirs: 8,
+                            },
+                            store.clone(),
+                            stop_rx.clone(),
+                        ) {
+                            handles.push(h);
+                            agent_parts.push(format!(
+                                "Cursor ({})",
+                                if exists { "passive" } else { "waiting" }
+                            ));
+                        }
+                    }
+                    if let Some(vscdb) = default_cursor_global_vscdb_path() {
+                        if let Ok(h) =
+                            spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
+                        {
+                            handles.push(h);
+                        }
+                    }
+                    if !agent_parts.is_empty() {
+                        discovery_notes.push(format!("Agents: {}", agent_parts.join(" · ")));
+                    }
+                }
+                if let Ok(sock) = platform::socket_path() {
+                    handles.push(ipc::spawn_ipc_resilient(
+                        sock,
+                        store.clone(),
+                        stop_rx.clone(),
+                    ));
+                }
+            } else {
+                let h = spawn_log_watcher(
+                    WatchLogConfig::for_file(canonical_target.clone(), None, from_start),
+                    store.clone(),
+                    stop_rx.clone(),
+                )?;
+                handles.push(h);
+                discovery_notes.push(format!("Watching file: {}", canonical_target.display()));
+            }
+
+            for extra in extra_files {
+                let h = spawn_log_watcher(
+                    WatchLogConfig::for_file(extra, project_id_str.clone(), from_start),
+                    store.clone(),
+                    stop_rx.clone(),
+                )?;
+                handles.push(h);
+            }
+
+            // Background periodic pruning (ONLY on writer schedule, never on GET!).
+            if !ephemeral {
+                let st_prune = store.clone();
+                let mut stop_prune = stop_rx.clone();
+                handles.push(tokio::spawn(async move {
+                    let period = Duration::from_secs(60);
+                    let mut ticker =
+                        tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    loop {
+                        tokio::select! {
+                            _ = stop_prune.changed() => {
+                                if *stop_prune.borrow() { break; }
+                            }
+                            _ = ticker.tick() => {
+                                let st = st_prune.clone();
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    st.prune(DEFAULT_RETENTION_DAYS, DEFAULT_MAX_DB_BYTES)
+                                })
+                                .await;
+                            }
+                        }
+                    }
+                }));
+            }
+
+            let web_project_id = (!all_projects).then(|| project_id_str.clone()).flatten();
+            let web_url = match start_optional_web(
+                web || open,
+                open,
+                store.clone(),
+                web_project_id,
+                stop_rx.clone(),
+            )
+            .await?
+            {
+                Some((url, h)) => {
+                    handles.push(h);
+                    Some(url)
+                }
+                None => None,
+            };
+
+            let run_result: io::Result<()> = if tui::available() {
+                if let Some(url) = &web_url {
+                    // Emit one-time launch URL to stderr before entering alt-screen
+                    // so it stays in scrollback without exposing the token in the TUI header.
+                    eprintln!("Tell-Tail Web UI (one-time launch URL): {url}");
+                }
+                tui::run_tui(
+                    title,
+                    project_id_str,
+                    store,
+                    failed,
+                    all_projects,
+                    discovery_notes,
+                    web_url,
+                    stop_tx.clone(),
+                )
+                .await
+            } else if let Some(url) = web_url {
+                println!("Tell-Tail Web UI: {url}");
+                println!("Press Ctrl+C to stop.");
+                let _ = tokio::signal::ctrl_c().await;
+                Ok(())
+            } else {
+                Err(io::Error::other(
+                    "watch requires an interactive terminal or --web; use `tt tail` for pipes",
+                ))
+            };
+
+            // Always signal shutdown and await cleanup tasks (including UDS socket unlink)
+            // even if TUI or watcher initialization errored.
+            let _ = stop_tx.send(true);
+            for h in handles {
+                let _ = h.await;
+            }
+            run_result?;
+            Ok(0)
+        }
+        Command::Demo { web, open } => {
+            let store = Store::ephemeral()?;
+            seed_demo_events(&store)?;
+            let (stop_tx, stop_rx) = watch::channel(false);
+            let mut handles = Vec::new();
+            let web_url =
+                match start_optional_web(web || open, open, store.clone(), None, stop_rx).await? {
+                    Some((url, h)) => {
+                        handles.push(h);
+                        Some(url)
+                    }
+                    None => None,
+                };
+
+            if tui::available() && !(web || open) {
+                tui::run_tui(
+                    "demo (synthetic)".into(),
+                    None,
+                    store,
+                    false,
+                    true,
+                    vec!["Synthetic demo: Codex · Claude Code/Desktop · Antigravity · Cursor · MCP · api.log".into()],
+                    web_url,
+                    stop_tx.clone(),
+                )
+                .await?;
+            } else if let Some(url) = web_url {
+                println!("Tell-Tail Demo Web UI: {url}");
+                println!("Press Ctrl+C to stop.");
+                let _ = tokio::signal::ctrl_c().await;
+                let _ = stop_tx.send(true);
+            } else {
+                for ev in store
+                    .query(&QueryFilter {
+                        limit: 50,
+                        ..Default::default()
+                    })?
+                    .iter()
+                    .rev()
+                {
+                    print_event_line(ev, false);
+                }
+            }
+            for h in handles {
+                let _ = h.await;
+            }
+            Ok(0)
+        }
+    }
+}
+
+#[allow(unused_variables)]
+async fn run_http_mcp_proxy(
+    name: &str,
+    upstream_url: &str,
+    listen: &str,
+    project_id: Option<String>,
+    emit: tell_tail::ingest::mcp_proxy::EventCallback,
+) -> io::Result<i32> {
+    #[cfg(feature = "web")]
+    {
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let (bound_addr, handle) = tell_tail::ingest::mcp_proxy::spawn_http_proxy(
+            name,
+            upstream_url,
+            listen,
+            project_id,
+            emit,
+            stop_rx,
+        )
+        .await?;
+        println!("MCP HTTP proxy '{name}' listening on http://{bound_addr} -> {upstream_url}");
+        println!("Press Ctrl+C to stop.");
+        let _ = tokio::signal::ctrl_c().await;
+        let _ = stop_tx.send(true);
+        let _ = handle.await;
+        Ok(0)
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "HTTP MCP proxy requires building with the `web` feature enabled",
+        ))
+    }
+}
+
+#[allow(unused_variables)]
+async fn start_optional_web(
+    enabled: bool,
+    open_browser: bool,
+    store: Arc<Store>,
+    project_id: Option<String>,
+    shutdown: watch::Receiver<bool>,
+) -> io::Result<Option<(String, tokio::task::JoinHandle<()>)>> {
+    if !enabled {
+        return Ok(None);
+    }
+    #[cfg(feature = "web")]
+    {
+        let launch =
+            tell_tail::web::spawn_web_server(store, project_id, open_browser, shutdown).await?;
+        if open_browser {
+            if let Some(launcher) = &launch.launcher_file {
+                open_target_in_browser(&launcher.display().to_string());
+            } else {
+                // Fail closed: never leak `?t=<secret>` into `open` / `ps aux` argv!
+                eprintln!(
+                    "Note: could not write private launcher file; open manually: {}",
+                    launch.auth_url
+                );
+            }
+        }
+        Ok(Some((launch.auth_url, launch.handle)))
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "--web requires building with the `web` feature enabled",
+        ))
+    }
+}
+
+#[cfg(feature = "web")]
+fn open_target_in_browser(target: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(target).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", target])
+        .spawn();
+}
+
+fn matches_tail_filter(
+    ev: &Event,
+    body: Option<&str>,
+    source: Option<&str>,
+    failed: bool,
+    grep: Option<&str>,
+) -> bool {
+    if let Some(src) = source {
+        if ev.source_name != src {
+            return false;
+        }
+    }
+    if failed && !ev.verdict.is_failure() {
+        return false;
+    }
+    if let Some(needle) = grep {
+        let low = needle.to_ascii_lowercase();
+        let in_sum = ev.summary.to_ascii_lowercase().contains(&low);
+        let in_tool = ev
+            .tool_name
+            .as_deref()
+            .is_some_and(|t| t.to_ascii_lowercase().contains(&low));
+        let in_body = body.is_some_and(|b| b.to_ascii_lowercase().contains(&low));
+        if !in_sum && !in_tool && !in_body {
+            return false;
+        }
+    }
+    true
+}
+
+fn print_event_line(ev: &Event, color: bool) {
+    let badge = match ev.verdict {
+        Verdict::Ok => "✓",
+        Verdict::Failed => "✗",
+        Verdict::Denied => "⊘",
+        Verdict::Cancelled => "◌",
+        Verdict::Running => "●",
+        Verdict::Warn => "!",
+        Verdict::Unknown => "·",
     };
-    if let Err(message) = args.validate() {
-        eprintln!("tell-tail: {message}");
-        std::process::exit(2);
+    let hms = format_hms(ev.ts_ms);
+    let dur = ev
+        .duration_ms
+        .filter(|d| !ev.summary.contains(&format!("({d}ms)")))
+        .map(|d| format!(" ({d}ms)"))
+        .unwrap_or_default();
+    let exit = ev
+        .exit_code
+        .filter(|&c| c != 0 && !ev.summary.contains(&format!("(exit {c})")))
+        .map(|c| format!(" [exit {c}]"))
+        .unwrap_or_default();
+
+    if color {
+        let code = match ev.verdict {
+            Verdict::Ok => "\x1b[32m",
+            Verdict::Failed | Verdict::Denied => "\x1b[31;1m",
+            Verdict::Warn | Verdict::Cancelled => "\x1b[33m",
+            Verdict::Running => "\x1b[35;1m",
+            Verdict::Unknown => "\x1b[90m",
+        };
+        println!(
+            "{code}{badge}\x1b[0m \x1b[90m#{:<4} {hms}\x1b[0m \x1b[36m{:<14}\x1b[0m {}{exit}{dur}",
+            ev.seq, ev.source_name, ev.summary
+        );
+    } else {
+        println!(
+            "{badge} #{:<4} {hms} {:<14} {}{exit}{dur}",
+            ev.seq, ev.source_name, ev.summary
+        );
     }
-    match run(&args) {
-        Ok(code) => std::process::exit(code),
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => (),
-        Err(error) => {
-            tell_tail::writer::diagnostic(&format!("tell-tail: {error}\n"));
-            std::process::exit(1);
-        }
+}
+
+fn print_event_detail(detail: &EventDetail) {
+    let ev = &detail.event;
+    println!(
+        "#{} [{}] {} ({})",
+        ev.seq,
+        ev.verdict.as_str().to_uppercase(),
+        ev.source_name,
+        ev.tool_name.as_deref().unwrap_or(ev.event_kind.as_str())
+    );
+    println!("  time:    {}", format_hms(ev.ts_ms));
+    println!("  summary: {}", ev.summary);
+    if let Some(h) = ev.host_status {
+        println!("  host:    {}", h.as_str());
     }
+    if let Some(code) = ev.exit_code {
+        println!("  exit:    {code}");
+    }
+    if let Some(ms) = ev.duration_ms {
+        println!("  dur:     {ms} ms");
+    }
+    if let Some(inp) = &detail.input {
+        println!("\n── INPUT ({}) ──\n{}", inp.kind.as_str(), inp.content);
+    }
+    if let Some(out) = &detail.output {
+        println!("\n── OUTPUT ({}) ──\n{}", out.kind.as_str(), out.content);
+    }
+}
+
+fn seed_demo_events(store: &Store) -> io::Result<()> {
+    let t0 = now_ms() - 45_000;
+    let demo = vec![
+        NewEvent {
+            ts_ms: t0,
+            project_id: None,
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Info),
+            summary: "INFO listening on 127.0.0.1:8080".into(),
+            input: None,
+            output: None,
+            metadata: None,
+        },
+        NewEvent {
+            ts_ms: t0 + 8_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("demo-codex-1".into()),
+            call_id: Some("call_apply_1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("apply_patch".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(38),
+            severity: None,
+            summary: "apply_patch: src/checkout.rs".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Diff,
+                "*** Begin Patch\n*** Update File: src/checkout.rs\n@@ -41,3 +41,3 @@\n-let timeout = Duration::from_secs(1);\n+let timeout = Duration::from_secs(5);\n*** End Patch",
+            )),
+            output: Some(RawBlob::new(BlobKind::Output, "Success. Updated 1 file.")),
+            metadata: None,
+        },
+        NewEvent {
+            ts_ms: t0 + 16_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("demo-codex-1".into()),
+            call_id: Some("call_test_2".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("exec_command".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: Some(101),
+            duration_ms: Some(1_420),
+            severity: None,
+            summary: "exec_command: cargo test checkout_timeout (exit 101)".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Command,
+                "RUST_LOG=debug\nOPENAI_API_KEY=sk-proj-demo1234567890abcdef123456\ncargo test checkout_timeout -- --nocapture",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "running 1 test\ntest checkout_timeout ... FAILED\n\nthread 'checkout_timeout' panicked at src/checkout.rs:88:9:\nassertion `left == right` failed\n  left: 504\n right: 200",
+            )),
+            metadata: None,
+        },
+        NewEvent {
+            ts_ms: t0 + 17_000,
+            project_id: None,
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            summary: "ERROR POST /checkout HTTP 504 upstream timeout".into(),
+            input: None,
+            output: Some(RawBlob::new(
+                BlobKind::Stacktrace,
+                "ERROR POST /checkout HTTP 504 upstream timeout\n    at PaymentClient.charge (/srv/payments.ts:112:15)\n    at handleCheckout (/srv/routes.ts:44:21)\nCaused by: ETIMEDOUT 10.0.4.12:443",
+            )),
+            metadata: None,
+        },
+        NewEvent {
+            ts_ms: t0 + 25_000,
+            project_id: None,
+            source_kind: SourceKind::Mcp,
+            source_name: "github".into(),
+            session_id: Some("mcp-github-1".into()),
+            call_id: Some("rpc:n:4".into()),
+            parent_call_id: None,
+            event_kind: EventKind::McpRpc,
+            tool_name: Some("github.create_pull_request".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: None,
+            duration_ms: Some(318),
+            severity: None,
+            summary: "github.create_pull_request — tool error (318ms)".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Json,
+                "{\n  \"repo\": \"zuchka/tell-tail\",\n  \"branch\": \"fix/checkout-timeout\",\n  \"token\": \"ghp_1234567890abcdef1234567890abcdef1234\"\n}",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "403 Resource not accessible by integration (missing pull_requests:write scope)",
+            )),
+            metadata: None,
+        },
+        NewEvent {
+            ts_ms: t0 + 34_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "claude-code".into(),
+            session_id: Some("demo-claude-1".into()),
+            call_id: Some("toolu_99".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Edit".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(22),
+            severity: None,
+            summary: "Edit: payments.ts".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Diff,
+                "--- a/srv/payments.ts\n+++ b/srv/payments.ts\n@@ edit @@\n-retryCount: 0,\n+retryCount: 2,\n",
+            )),
+            output: Some(RawBlob::new(BlobKind::Output, "File updated successfully.")),
+            metadata: Some(serde_json::json!({ "subagent": true })),
+        },
+        NewEvent {
+            ts_ms: t0 + 37_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "claude-desktop".into(),
+            session_id: Some("demo-claude-desktop-1".into()),
+            call_id: Some("toolu_desk_1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Bash".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(412),
+            severity: None,
+            summary: "Bash: cargo test --lib".into(),
+            input: Some(RawBlob::new(BlobKind::Command, "cargo test --lib")),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "test result: ok. 49 passed; 0 failed",
+            )),
+            metadata: Some(
+                serde_json::json!({ "surface": "claude-desktop-code", "worktree": "feat-retry" }),
+            ),
+        },
+        NewEvent {
+            ts_ms: t0 + 40_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "antigravity".into(),
+            session_id: Some("demo-ag-1".into()),
+            call_id: Some("ag:1:0".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("edit_file".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: None,
+            duration_ms: Some(140),
+            severity: None,
+            summary: "edit_file: checkout.rs".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Diff,
+                "--- a/src/checkout.rs\n+++ b/src/checkout.rs\n@@ edit @@\n-max_retries: 1,\n+max_retries: 3,\n",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "Made 1 replacement in src/checkout.rs.",
+            )),
+            metadata: Some(serde_json::json!({ "surface": "desktop" })),
+        },
+        NewEvent {
+            ts_ms: t0 + 43_000,
+            project_id: None,
+            source_kind: SourceKind::Agent,
+            source_name: "cursor".into(),
+            session_id: Some("demo-cursor-1".into()),
+            call_id: Some("tool_cur_1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("edit_file".into()),
+            host_status: Some(HostStatus::Denied),
+            tool_error: Some(false),
+            exit_code: None,
+            duration_ms: None,
+            severity: None,
+            summary: "edit_file: .env (denied)".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Diff,
+                "--- a/.env\n+++ b/.env\n@@ -1,1 +1,1 @@\n-DEBUG=false\n+DEBUG=true\n",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "Editing this file is blocked by globalIgnore",
+            )),
+            metadata: Some(serde_json::json!({ "surface": "ide", "transport": "state-vscdb" })),
+        },
+    ];
+    store.ingest_batch(demo)?;
+    Ok(())
 }

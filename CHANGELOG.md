@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.8.0
+
+Clean-room architecture rewrite shipping as the single `tt` binary. Replaces
+0.7.0's 9 fragmented stores, 7 browser apps, interactive setup picker, and
+unauthenticated loopback listener with one hardened local flight recorder.
+
+- **Single `tt` binary & composable CLI:** Bare `tt` or `tt .` launches the
+  responsive Watch TUI. Composable subcommands cover `tt tail`, `tt query`
+  (SQLite FTS5), `tt inspect`, `tt mcp-proxy`, `tt mcp-wrap`, `tt wrap`,
+  `tt setup claude`, `tt uninstall`, `tt doctor`, and `tt demo`.
+- **Zero-mutation passive agent watchers:** Auto-discovers Codex CLI & Desktop
+  (`~/.codex/sessions/`), Claude Code & Claude Desktop Code (`~/.claude/projects/`,
+  nested subagents, worktrees, and Code manifests), Antigravity Desktop / IDE /
+  `agy` CLI (`~/.gemini/antigravity*/brain/`), Cursor IDE (`state.vscdb` read-only
+  `O(log N)` tailing + `agent-transcripts/`), and up to 16 project `.log` files—all
+  under bounded `kqueue` budgets safe for stock macOS `ulimit -n 256` with zero
+  idle open file descriptors.
+- **Scrub, don't amputate:** Captures real multiline shell commands, colored
+  unified diffs, MCP JSON-RPC arguments/responses/latency, live `tt wrap`
+  output, and multiline stack traces—deterministically scrubbed across 6 stages
+  (PEM keys, URL passwords, Auth headers, sensitive keys, 39 token prefixes,
+  and Shannon high-entropy Base64) before hitting SQLite or clipboard (`y`).
+- **1 SQLite WAL + FTS5 store & real local security:** 7-day / 256 MiB
+  `0600` archive (`--ephemeral` `:memory:` supported), `0600` Unix domain socket
+  IPC (zero open TCP ports by default), and fail-closed `--web` on ephemeral
+  `127.0.0.1:0` with a 30s single-use 256-bit `/auth` token exchanged into an
+  `HttpOnly; SameSite=Strict` cookie and zero mutating HTTP endpoints.
+- **Universal MCP proxy & process wrapper:** `tt mcp-proxy` / `tt mcp-wrap` tap
+  stdio and local Streamable-HTTP MCP servers with key-scoped reversible config
+  edits; `tt wrap -- <cmd>` streams live output every 250 ms without breaking
+  stdout/stderr passthrough.
+
+**Upgrading from 0.7.0:** The installed executable is now `tt` (no `tell-tail`
+symlink). Codex OTLP exporters, background login services, and the v0.7 Codex
+desktop plugin are no longer required.
+
 ## 0.7.0
 
 Tell-Tail is `tail -f` for agents. Run `tell-tail .` to watch your agents’
