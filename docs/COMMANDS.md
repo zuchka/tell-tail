@@ -25,9 +25,9 @@ On macOS it also saves the PATH change for future terminals when needed.
 Check `command -v tell-tail` and `tell-tail --version` after upgrading.
 The project picker requires 0.7.0 or later.
 
-Other options are `brew install ding-labs/tap/tell-tail`,
+Other options are `brew install zuchka/tell-tail/tell-tail`,
 `cargo install tell-tail --locked` and [native archives](https://github.com/zuchka/tell-tail/releases/latest).
-For an existing Homebrew install, run `brew upgrade ding-labs/tap/tell-tail`.
+For an existing Homebrew install, run `brew upgrade zuchka/tell-tail/tell-tail`.
 [Build from source](DEVELOPMENT.md#build-and-test) · [Supported platforms](RELEASING.md)
 
 ## Project directories

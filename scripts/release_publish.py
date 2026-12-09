@@ -17,7 +17,7 @@ import urllib.request
 from release_artifacts import verify
 from release_gate import validate
 
-TAP = 'ding-labs/homebrew-tap'
+TAP = 'zuchka/homebrew-tell-tail'
 API_VERSION = '2026-03-10'
 
 

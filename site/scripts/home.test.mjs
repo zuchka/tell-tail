@@ -17,7 +17,7 @@ test("Tell-Tail has its own install flow, repository, and license", () => {
   assert.ok(html.includes(`href="${build.tellTail.repositoryUrl}/blob/${build.tellTail.releaseRef}/LICENSE"`));
   assert.ok(html.includes(`<code>source /dev/stdin &lt;&lt;&lt;"$(curl -fsSL ${installer})"\ntell-tail .</code>`));
   assert.ok(html.includes(`href="${installer}"`));
-  assert.match(html, /brew install ding-labs\/tap\/tell-tail/);
+  assert.match(html, /brew install zuchka\/tell-tail\/tell-tail/);
   assert.ok(html.includes(`cargo install tell-tail --locked`));
   assert.ok(html.includes("Open source"));
   assert.ok(html.includes("Runs locally"));
@@ -27,7 +27,7 @@ test("Tell-Tail has its own install flow, repository, and license", () => {
 test("the optional Codex catalog follows the standalone install options", () => {
   const sectionStart = html.indexOf('<section id="use-in-codex"');
   const cargo = html.indexOf("cargo install tell-tail");
-  assert.ok(html.indexOf("brew install ding-labs/tap/tell-tail") < cargo && cargo < sectionStart);
+  assert.ok(html.indexOf("brew install zuchka/tell-tail/tell-tail") < cargo && cargo < sectionStart);
   const section = html.slice(sectionStart, html.indexOf("</section>", sectionStart));
   const button = section.match(/<a class="button primary" href="([^"]+)">Use in Codex<\/a>/);
   assert.ok(button, "Use in Codex is a link styled as a button");

@@ -9,7 +9,7 @@ next launch resumes that selection. [Release notes](../CHANGELOG.md#070) ·
 The [shell installer](https://tell-tail.dev/install.sh) downloads an archive
 from [GitHub Releases](https://github.com/zuchka/tell-tail/releases/latest).
 Also check [crates.io](https://crates.io/crates/tell-tail) and
-[Homebrew](https://github.com/ding-labs/homebrew-tap/blob/main/tell-tail.rb).
+[Homebrew](https://github.com/zuchka/homebrew-tell-tail/blob/main/tell-tail.rb).
 The [Apple Silicon plugin catalog](https://github.com/zuchka/tell-tail-plugins)
 records its bundled version independently.
 
@@ -141,8 +141,8 @@ first automated publication:
    GitHub OIDC and the pinned official `rust-lang/crates-io-auth-action` to obtain
    a temporary publishing token. Do not add a permanent crates.io token to CI.
    The crate already exists, so manual first-publication bootstrap is complete.
-2. Create a fine-grained GitHub token with resource owner `ding-labs`, access to
-   **only** `homebrew-tap`, and **Actions: read and write**. Save it as
+2. Create a fine-grained GitHub token with resource owner `zuchka`, access to
+   **only** `homebrew-tell-tail`, and **Actions: read and write**. Save it as
    `HOMEBREW_TAP_TOKEN` in the **tell-tail repository's `release` environment**.
    The token dispatches and observes the tap's existing import workflow; that
    workflow uses its own `GITHUB_TOKEN` to commit the tested formula. The dispatch
@@ -194,7 +194,7 @@ stops the publication job before it creates a GitHub release.
      checksums, publishes it, and verifies the published assets.
    - Publishes the same source/version to crates.io, verifies its registry
      checksum and embedded Git commit, then installs and smoke-tests it.
-   - Dispatches `tell-tail.yml` on `ding-labs/homebrew-tap` for the stable release
+   - Dispatches `tell-tail.yml` on `zuchka/homebrew-tell-tail` for the stable release
      tag and waits for that exact run to finish. The tap validates the release
      and installs/tests its formula on macOS ARM64 and both Linux architectures
      before committing `tell-tail.rb` to the tap's `main`.
@@ -204,8 +204,8 @@ stops the publication job before it creates a GitHub release.
    the tap update. A dispatched tap job alone is not reported as success.
 
 Users can then install using `cargo install tell-tail --locked` or
-`brew install ding-labs/tap/tell-tail`, upgrade with
-`brew upgrade ding-labs/tap/tell-tail`, or download archives from GitHub Releases.
+`brew install zuchka/tell-tail/tell-tail`, upgrade with
+`brew upgrade zuchka/tell-tail/tell-tail`, or download archives from GitHub Releases.
 Present the minimum macOS version and architecture beside download links.
 Developer ID signing and browser quarantine validation remain separate from this
 workflow; the unsigned direct Mac download path is not certified by these checks.

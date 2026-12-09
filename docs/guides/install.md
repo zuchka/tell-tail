@@ -40,7 +40,7 @@ and press **Enter**. Press **q** to quit.
 
 ## Other ways to install
 
-Use `brew install ding-labs/tap/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade ding-labs/tap/tell-tail`.
+Use `brew install zuchka/tell-tail/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade zuchka/tell-tail/tell-tail`.
 
 ### Build from source
 
