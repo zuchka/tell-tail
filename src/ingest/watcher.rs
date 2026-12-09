@@ -241,22 +241,31 @@ impl FileFollower {
     }
 }
 
+struct StopOnDrop(Arc<(Mutex<WakeState>, Condvar)>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.0;
+        if let Ok(mut st) = lock.lock() {
+            st.stopped = true;
+            cvar.notify_all();
+        }
+    }
+}
+
 fn spawn_shutdown_bridge(
     mut shutdown: watch::Receiver<bool>,
     signal: Arc<(Mutex<WakeState>, Condvar)>,
 ) {
+    let guard = StopOnDrop(signal);
     tokio::spawn(async move {
+        let _guard = guard;
         if !*shutdown.borrow() {
             while shutdown.changed().await.is_ok() {
                 if *shutdown.borrow() {
                     break;
                 }
             }
-        }
-        let (lock, cvar) = &*signal;
-        if let Ok(mut st) = lock.lock() {
-            st.stopped = true;
-            cvar.notify_all();
         }
     });
 }

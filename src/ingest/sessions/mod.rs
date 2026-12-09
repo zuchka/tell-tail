@@ -178,20 +178,29 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
         })
         .map_err(|e| io::Error::other(format!("session watcher init failed: {e}")))?;
 
-    // Bridge async shutdown signal into the blocking watcher thread immediately.
-    let stop_sig = signal.clone();
+    struct StopOnDrop(Arc<(Mutex<WakeState>, Condvar)>);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            let (lock, cvar) = &*self.0;
+            if let Ok(mut st) = lock.lock() {
+                st.stopped = true;
+                cvar.notify_all();
+            }
+        }
+    }
+
+    // Bridge async shutdown signal into the blocking watcher thread immediately,
+    // and guarantee wake even if the async runtime drops/cancels the bridge task.
+    let stop_guard = StopOnDrop(signal.clone());
+    let shutdown_poll = shutdown.clone();
     tokio::spawn(async move {
+        let _guard = stop_guard;
         if !*shutdown.borrow() {
             while shutdown.changed().await.is_ok() {
                 if *shutdown.borrow() {
                     break;
                 }
             }
-        }
-        let (lock, cvar) = &*stop_sig;
-        if let Ok(mut st) = lock.lock() {
-            st.stopped = true;
-            cvar.notify_all();
         }
     });
 
@@ -216,9 +225,15 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
             let should_stop = {
                 let guard = lock.lock().unwrap();
                 let (mut st, _) = cvar
-                    .wait_timeout_while(guard, Duration::from_secs(5), |s| !s.woke && !s.stopped)
+                    .wait_timeout_while(guard, Duration::from_secs(5), |s| {
+                        !s.woke
+                            && !s.stopped
+                            && !*shutdown_poll.borrow()
+                            && shutdown_poll.has_changed().is_ok()
+                    })
                     .unwrap();
-                let stopped = st.stopped;
+                let stopped =
+                    st.stopped || *shutdown_poll.borrow() || shutdown_poll.has_changed().is_err();
                 st.woke = false;
                 stopped
             };

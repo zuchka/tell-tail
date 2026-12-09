@@ -58,6 +58,18 @@ struct ComposerHint {
     model: Option<String>,
 }
 
+struct StopOnDrop(Arc<(Mutex<WakeState>, Condvar)>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.0;
+        if let Ok(mut st) = lock.lock() {
+            st.stopped = true;
+            cvar.notify_all();
+        }
+    }
+}
+
 /// Spawn a strictly read-only, `O(log N)` incremental watcher over Cursor's
 /// `globalStorage/state.vscdb` watching `globalStorage/`, `state.vscdb`, and
 /// `state.vscdb-wal` (<=3 watch FDs, 0 idle SQLite FDs) for instant macOS `kqueue` wake.
@@ -86,8 +98,10 @@ pub fn spawn_cursor_vscdb_watcher(
         })
         .map_err(|e| io::Error::other(format!("cursor vscdb watcher init failed: {e}")))?;
 
-    let stop_sig = signal.clone();
+    let stop_guard = StopOnDrop(signal.clone());
+    let shutdown_poll = shutdown.clone();
     tokio::spawn(async move {
+        let _guard = stop_guard;
         if !*shutdown.borrow() {
             while shutdown.changed().await.is_ok() {
                 if *shutdown.borrow() {
@@ -95,22 +109,24 @@ pub fn spawn_cursor_vscdb_watcher(
                 }
             }
         }
-        let (lock, cvar) = &*stop_sig;
-        if let Ok(mut st) = lock.lock() {
-            st.stopped = true;
-            cvar.notify_all();
-        }
     });
 
     Ok(tokio::task::spawn_blocking(move || {
         let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
         let mut last_stamp: Option<DbFileStamp> = None;
+        let mut pending_zero_recheck: Option<DbFileStamp> = None;
         let mut composers: HashMap<String, ComposerHint> = HashMap::new();
         let mut retry_ms: u64 = 0;
 
         sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
-        if drain_vscdb_if_changed(&vscdb_path, &mut last_stamp, &mut composers, &store) {
-            retry_ms = 250;
+        if drain_vscdb_if_changed(
+            &vscdb_path,
+            &mut last_stamp,
+            &mut pending_zero_recheck,
+            &mut composers,
+            &store,
+        ) {
+            retry_ms = 100;
         }
 
         let (lock, cvar) = &*signal;
@@ -123,9 +139,15 @@ pub fn spawn_cursor_vscdb_watcher(
             let should_stop = {
                 let guard = lock.lock().unwrap();
                 let (mut st, _) = cvar
-                    .wait_timeout_while(guard, wait_dur, |s| !s.woke && !s.stopped)
+                    .wait_timeout_while(guard, wait_dur, |s| {
+                        !s.woke
+                            && !s.stopped
+                            && !*shutdown_poll.borrow()
+                            && shutdown_poll.has_changed().is_ok()
+                    })
                     .unwrap();
-                let stopped = st.stopped;
+                let stopped =
+                    st.stopped || *shutdown_poll.borrow() || shutdown_poll.has_changed().is_err();
                 st.woke = false;
                 stopped
             };
@@ -133,9 +155,15 @@ pub fn spawn_cursor_vscdb_watcher(
                 break;
             }
             sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
-            if drain_vscdb_if_changed(&vscdb_path, &mut last_stamp, &mut composers, &store) {
+            if drain_vscdb_if_changed(
+                &vscdb_path,
+                &mut last_stamp,
+                &mut pending_zero_recheck,
+                &mut composers,
+                &store,
+            ) {
                 retry_ms = if retry_ms == 0 {
-                    250
+                    100
                 } else {
                     (retry_ms * 2).min(5_000)
                 };
@@ -221,11 +249,13 @@ fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
     )
 }
 
-/// Returns `true` if a transient busy lock or >1,024-row burst left more work to retry
-/// (so the caller backs off briefly without caching `last_stamp` prematurely).
+/// Returns `true` if a transient busy lock, a `-wal`-before-`-shm` visibility race,
+/// or a >1,024-row burst left more work to retry (so the caller backs off briefly
+/// without caching `last_stamp` prematurely).
 fn drain_vscdb_if_changed(
     vscdb_path: &Path,
     last_stamp: &mut Option<DbFileStamp>,
+    pending_zero_recheck: &mut Option<DbFileStamp>,
     composers: &mut HashMap<String, ComposerHint>,
     store: &Store,
 ) -> bool {
@@ -236,11 +266,23 @@ fn drain_vscdb_if_changed(
         return false;
     }
     match drain_vscdb_once(vscdb_path, composers, store) {
-        Ok((_, true)) => {
-            *last_stamp = Some(stamp);
-            false
+        Ok((ingested, true)) => {
+            if ingested > 0 || last_stamp.is_none() || *pending_zero_recheck == Some(stamp) {
+                *last_stamp = Some(stamp);
+                *pending_zero_recheck = None;
+                false
+            } else {
+                // On Linux inotify, SQLite's pwrite() to `-wal` can fire BEFORE the
+                // mmap'd `-shm` WAL-index header publishes the commit; do one quick
+                // re-check before caching `last_stamp` so committed rows are never missed.
+                *pending_zero_recheck = Some(stamp);
+                true
+            }
         }
-        Ok((_, false)) | Err(_) => true,
+        Ok((_, false)) | Err(_) => {
+            *pending_zero_recheck = None;
+            true
+        }
     }
 }
 
@@ -1398,5 +1440,20 @@ mod tests {
 
         let _ = stop_tx.send(true);
         let _ = handle.await;
+    }
+
+    #[tokio::test]
+    async fn vscdb_watcher_exits_promptly_when_shutdown_sender_drops() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vscdb_path = tmp.path().join("state.vscdb");
+        let store = Store::ephemeral().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let handle = spawn_cursor_vscdb_watcher(vscdb_path, store, stop_rx).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(stop_tx);
+        tokio::time::timeout(Duration::from_secs(1), handle)
+            .await
+            .expect("watcher must terminate promptly when shutdown sender drops")
+            .unwrap();
     }
 }
