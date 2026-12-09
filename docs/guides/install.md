@@ -1,60 +1,63 @@
-# Install Tell-Tail
+# Install Tell-Tail (`tt`)
 
-Use an Apple Silicon Mac running macOS 14 or later, or x86_64 or ARM64 Linux.
-Open zsh or Bash in your project directory and paste both lines.
+Supported platforms: **Apple Silicon macOS (14+)** and **Linux (`x86_64` / `ARM64` static musl)**.
 
-<a id="project-build"></a>
+## Shell installer (recommended)
 
-## Install and try it
-
-```sh
-source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
-tell-tail .
-```
-
-Choose files and coding agents with **↑/↓** and **Space**. Press **Enter** to
-remember them. Review any Mac-wide settings, press **y** to apply and
-restart the named client if prompted. [Watch a project](sources.md)
-
-Run `tell-tail .` again to resume. To reopen the picker, press **s** in
-live Watch or run `tell-tail . --choose`.
-
-The installer verifies the download and makes `~/.local/bin/tell-tail`
-available in this terminal immediately. On macOS, it also adds
-`~/.local/bin` to PATH for future terminals when needed. It uses `.zshrc`
-for zsh or your Bash login profile. It leaves symlinks and unwritable
-profiles alone. On Linux it only updates the current shell.
-
-To check an upgrade, run `command -v tell-tail` and `tell-tail --version`.
-Look for `~/.local/bin/tell-tail` under your home directory and version
-`{{version}}`.
-
-## Try sample data
-
-Run `tell-tail ai --demo --open` to [inspect synthetic tool calls](watch.md#practice-with-a-browser-demo)
-in your browser. Stop the demo with **Ctrl+C** in the terminal.
-For sample logs, run `tell-tail --demo`. Select an error around 16 seconds
-and press **Enter**. Press **q** to quit.
-
-![Inspect in a compact terminal showing a synthetic HTTP 504 response for checkout](screens/terminal-inspect.png "Inspect shows the retained record behind a preview. Here the checkout request took three seconds.")
-
-## Other ways to install
-
-Use `brew install zuchka/tell-tail/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade zuchka/tell-tail/tell-tail`.
-
-### Build from source
-
-With Git and Rust 1.89 or later, install the [guide revision](https://github.com/zuchka/tell-tail/tree/{{ref}}) in a separate directory.
+Download the checksum-verified `{{version}}` binary into `~/.local/bin/tt`:
 
 ```sh
-cargo install --locked --git https://github.com/zuchka/tell-tail.git \
-  --rev {{ref}} --root "$HOME/.local/share/tell-tail-preview" tell-tail
-~/.local/share/tell-tail-preview/bin/tell-tail .
+curl -fsSL https://tell-tail.dev/install.sh | bash
+~/.local/bin/tt .
 ```
 
-## Connect your own tools
+To use bare `tt` in future shells, ensure `~/.local/bin` is on your `PATH`:
 
-A file or pipe works offline. On a Mac, use the same [project picker](sources.md) to set up [tool results](watch.md#tracing), [command inspection](commands.md) and [history](history.md). No separate exporter package or chat plugin is needed.
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+command -v tt
+tt --version
+```
 
-[Read the monitor →](logs.md) [Troubleshoot installation →](troubleshooting.md)
-{ .next }
+You can inspect the shell script before running it at [tell-tail.dev/install.sh](https://tell-tail.dev/install.sh). It verifies `SHA256SUMS` and stages the download atomically before moving `tt` into place.
+
+## Homebrew
+
+```sh
+brew install zuchka/tell-tail/tell-tail
+tt --version
+```
+
+Upgrade later with `brew upgrade zuchka/tell-tail/tell-tail`.
+
+## Cargo
+
+Requires Rust 1.86 or later (CI builds with 1.89.0):
+
+```sh
+cargo install tell-tail --locked
+```
+
+Prefer a headless CLI/TUI-only binary without the embedded web server?
+
+```sh
+cargo install tell-tail --locked --no-default-features
+```
+
+## Verify your environment
+
+Run the strictly read-only health check (creates zero files and modifies zero configs):
+
+```sh
+tt doctor
+```
+
+## Uninstall
+
+Remove any optional key-scoped Claude Code hooks (and optionally purge the local SQLite archive and socket):
+
+```sh
+tt uninstall
+tt uninstall --purge
+rm -f ~/.local/bin/tt
+```

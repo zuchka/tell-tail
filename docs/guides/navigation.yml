@@ -1,40 +1,9 @@
 - Start here: index.md
-- Install Tell-Tail: install.md
-- Read the monitor:
-  - Follow a file: logs.md
-  - Read the numbers: metrics.md
-- Add a source:
-  - Watch a project: sources.md
-  - Watch tool calls: watch.md
-  - Check an MCP server: servers.md
-- Investigate:
-  - Inspect a failed command: commands.md
-  - Find slow and unreliable tools: reliability.md
-  - Diagnose missing telemetry: doctor.md
-  - Explore past sessions: history.md
-  - Save an investigation: incidents.md
-- Reference:
-  - Commands and alerts: usage.md
-  - Log throughput benchmarks: benchmarks.md
-  - Configure log parsing: parsing.md
-  - Create alerts: alerts.md
-  - Inputs and controls:
-    - Sources and entry points: workspaces.md
-    - Browser controls: dashboard.md
-    - File settings: log-sources.md
-    - Demo phases: demo.md
-    - Counting rules: monitoring.md
-    - Log formats: log-formats.md
-    - Apple unified logs: apple-unified.md
-    - Operating limits: operations.md
-  - Tools and servers:
-    - Agent activity: desktop-activity.md
-    - Plugin and collector: plugin-tracing.md
-    - MCP diagnostics: mcp.md
-  - APIs and output:
-    - HTTP and SSE: web-server.md
-    - Browser frames: web-frames.md
-    - Snapshots: snapshots.md
-    - Output and backpressure: output.md
-- Privacy and storage: privacy.md
-- Troubleshooting: troubleshooting.md
+- Install tt: install.md
+- Supported agents: agents.md
+- MCP proxy & wrap: mcp.md
+- CLI & workflows: cli.md
+- Web UI & security: web.md
+- Secret scrubbing & privacy: privacy.md
+- Benchmarks: benchmarks.md
+- Migrating from 0.7: migrating-from-0.7.md

@@ -1,66 +1,35 @@
-# Log throughput benchmarks
+---
+title: Benchmarks
+---
 
-Tell-Tail 0.7.0 processed **21.0 million 200-byte text logs per second**
-in the terminal on an Apple M3. With mixed input, the median was
-**8.9 million records per second**. Both figures measure a single stream
-piped into the running Rust monitor.
+# Benchmarks (v0.8.0)
 
-The stripped macOS arm64 executable was **9.6 MB** (9,592,448 bytes),
-including the built-in browser UI. File size varies by platform.
+Tell-Tail `0.8.0` retires the `0.7` in-memory parsing microbenchmark (`21 million logs/s`) in favor of **real end-to-end measurements** on the stripped release `tt` binary: live ingestion through the 6-pass secret scrubber into durable SQLite WAL + FTS5, cold end-to-end FTS5 CLI query latency, binary footprint, and idle process memory and file descriptors.
 
-## Results
+## Verified `0.8.0` results
 
-Five timed runs per workload and output mode, December 8, 2026.
-Each row gives the median and the slowest and fastest runs in logs per second.
+Measured with [`scripts/bench_v2.py`](https://github.com/zuchka/tell-tail/blob/v0.8.0/scripts/bench_v2.py) on **Apple M3** (`macOS 27.0 arm64`, Rust `1.89.0`, `cargo build --release --locked`, `strip = true`, `lto = "thin"`):
 
-| Input | Output | Records per run | Median | Range |
-| --- | --- | ---: | ---: | ---: |
-| 200-byte text | Terminal | 112,940,800 | 21,029,812 | 20,210,833–21,891,391 |
-| 200-byte text | JSON reports | 112,940,800 | 22,113,428 | 20,712,950–22,777,214 |
-| Mixed | Terminal | 48,115,200 | 8,934,896 | 8,606,556–9,692,184 |
-| Mixed | JSON reports | 48,115,200 | 9,409,188 | 8,464,731–9,523,562 |
+| Measurement | `0.8.0` Result | Notes |
+| --- | --- | --- |
+| Stripped release binary (`tt`) | **5.89 MiB** (`6,172,400` bytes) | Single binary with embedded Web UI + bundled SQLite FTS5 (`SHA-256: 2f743ac932b7...`) |
+| Idle footprint (`tt tail --ephemeral`) | **6.47 MiB RSS** (`6,624 KiB`) | **25** total process FDs (stdio, kqueue, UDS, SQLite, tokio); zero idle open session files |
+| Live scrubbed ingestion (`tt tail - --ephemeral --json`) | **25,741 records/s** median (`2.53 MiB/s`) | 25,000 mixed JSON/logfmt/text records × 3 runs (`2,577,502` bytes/run), range `25,556–25,786 rec/s`, full 6-pass secret scrubbing + SQLite WAL + FTS5 |
+| Cold FTS5 CLI query (`tt query --failed --text upstream --limit 50 --json`) | **6.90 ms** median | 5 cold process invocations over 10,000 scrubbed events (`5,402,624`-byte `events.sqlite3`), range `6.46–7.13 ms`, canary secret verified redacted |
 
-The mixed runs varied by more than 10% of the median in both modes.
-Treat them as a range. The harness found sufficient producer capacity
-for both workloads.
+## Why these numbers matter
 
-## What the benchmark measures
+- **Honest end-to-end path:** Every ingested record in the ingestion benchmark passes through line parsing (JSON, logfmt, and plain text), the 6-pass deterministic secret scrubber (PEM keys, URL credentials, auth headers, vendor tokens, sensitive keys, and Shannon entropy), and durable SQLite WAL + FTS5 indexing—not a stripped synthetic parser loop.
+- **FD budget safety on macOS:** Because macOS defaults to `ulimit -n 256`, Tell-Tail uses a single directory poller with bounded read-and-close offsets rather than holding open `kqueue` watchers on hundreds of historical agent transcripts. Even in repos with hundreds of session files, idle FDs stay flat.
+- **Cold query speed:** `6.90 ms` includes process startup, opening the `5.4 MiB` WAL database, executing an FTS5 full-text + verdict filter query, serializing 50 JSON rows, and exiting—fast enough for interactive CLI scripts and agent sub-calls.
 
-- **Text** repeats a seeded batch of 100 lines, each 200 bytes including
-  the newline. Each batch contains 90 INFO, nine WARN and one ERROR.
-- **Mixed** combines text, JSON and logfmt with deliberately malformed
-  JSON and an oversized record. Each batch has 100 lines. The counts
-  include the expected parsing failures.
-- **Terminal** runs the live view in a 100 × 26 pseudo-terminal with a
-  60-second window. **JSON** writes periodic reports. The harness warms
-  both modes, sizes the workload for roughly five seconds, then varies
-  the order within each pair. It divides the verified record count by
-  wall time through final reporting.
-- Each run checks bytes, record and severity counts, parsing failures,
-  oversized lines, skipped bytes and partial records. All 20 measured
-  runs passed. The producer feeds stdin as fast as it can. Disk speed,
-  line length, parsing rules and concurrent sources affect other workloads.
-  Agent calls and browser rendering have different costs.
+## Reproduce locally
 
-## Reproduce the measurement
-
-Use the [0.7.0 source](https://github.com/zuchka/tell-tail/tree/9b46e76b912aab0b6ead5f9e6c5278fcf6512c25)
-with Rust 1.89.0 and Python 3. The test machine ran macOS 27.0 on an Apple M3.
-From the checkout root, run the following on Apple Silicon.
+Build the release binary and run the pure-stdlib benchmark harness from a checkout of Tell-Tail:
 
 ```sh
-cargo build --locked --release --target aarch64-apple-darwin
-binary=target/aarch64-apple-darwin/release/tell-tail
-wc -c < "$binary"
-python3 scripts/benchmark.py --suite stream --binary "$binary" \
-  --seconds 5 --pairs 5 --seed 1 --profile sustained --report work/sustained.json
-python3 scripts/benchmark.py --suite stream --binary "$binary" \
-  --seconds 5 --pairs 5 --seed 1 --profile mixed --report work/mixed.json
+cargo build --release --locked
+python3 scripts/bench_v2.py --binary target/release/tt --report work/bench-0.8.0.json
 ```
 
-Read `streaming.throughput.tui.median` in each report. The reports also
-include each trial, fixture hashes, machine details and measurement warnings.
-The measured executable’s SHA-256 was
-`99de7fb6bc03d3af454a8d9c8dbf76c5e1c942bc9abad6919a8ea57a8fc71329`.
-
-[Benchmark harness](https://github.com/zuchka/tell-tail/blob/9b46e76b912aab0b6ead5f9e6c5278fcf6512c25/scripts/benchmark.py) · [Input generator and count checks](https://github.com/zuchka/tell-tail/blob/9b46e76b912aab0b6ead5f9e6c5278fcf6512c25/scripts/soak_support.py)
+The harness fails automatically if any canary secret (`sk-proj-...`) leaks into SQLite or query output, ensuring every benchmark run also verifies scrubbing integrity.

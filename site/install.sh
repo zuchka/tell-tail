@@ -40,7 +40,7 @@ install_tell_tail() (
   local package="tell-tail-$version-$target"
   local archive="$package.tar.gz"
   local bin_dir="$HOME/.local/bin"
-  local destination="$bin_dir/tell-tail"
+  local destination="$bin_dir/tt"
   [[ ! -d "$destination" ]] || fail "$destination is a directory."
   mkdir -p "$bin_dir"
   # Stage on the destination filesystem so an upgrade ends in one atomic rename.
@@ -50,7 +50,7 @@ install_tell_tail() (
   trap 'exit 1' HUP INT TERM
 
   local -a curl_args=(--fail --silent --show-error --location --proto '=https' --proto-redir '=https')
-  printf 'Downloading Tell-Tail %s for %s…\n' "$version" "$target"
+  printf 'Downloading Tell-Tail %s (tt) for %s…\n' "$version" "$target"
   curl "${curl_args[@]}" --output "$staging/SHA256SUMS" "$release/SHA256SUMS"
   curl "${curl_args[@]}" --output "$staging/$archive" "$release/$archive"
 
@@ -64,10 +64,10 @@ install_tell_tail() (
   fi
   [[ "${actual%% *}" == "$expected" ]] || fail "SHA-256 mismatch for $archive."
 
-  tar -xzOf "$staging/$archive" "$package/tell-tail" > "$staging/tell-tail"
-  chmod 755 "$staging/tell-tail"
-  mv -f "$staging/tell-tail" "$destination"
-  printf 'Installed Tell-Tail %s at %s\n' "$version" "$destination"
+  tar -xzOf "$staging/$archive" "$package/tt" > "$staging/tt"
+  chmod 755 "$staging/tt"
+  mv -f "$staging/tt" "$destination"
+  printf 'Installed Tell-Tail %s (tt) at %s\n' "$version" "$destination"
 )
 
 install_tell_tail
@@ -76,7 +76,7 @@ then
   # A piped Bash cannot export into its parent. Preserve that entry point
   # and print a command that works even when the install directory is absent.
   if (return 0 2>/dev/null); then
-    if [[ "$(command -v tell-tail || true)" != "$HOME/.local/bin/tell-tail" ]]; then
+    if [[ "$(command -v tt || true)" != "$HOME/.local/bin/tt" ]]; then
       export PATH="$HOME/.local/bin${PATH:+:$PATH}"
       if [[ "$(uname -s)" == Darwin ]]; then
         (
@@ -99,9 +99,9 @@ then
         ) || printf 'Could not save PATH for future terminals. This terminal is ready.\n' >&2
       fi
     fi
-    printf 'From your project directory, run: tell-tail .\n'
+    printf 'From your project directory, run: tt .\n'
   else
-    printf 'From your project directory, run: ~/.local/bin/tell-tail .\n'
+    printf 'From your project directory, run: ~/.local/bin/tt .\n'
   fi
 else
   return 1 2>/dev/null || exit 1

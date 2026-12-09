@@ -31,7 +31,7 @@ esac`);
   const source = (shell, code) => spawnSync(shell, ["-c", code], {
     env: { ...env, INSTALLER: script }, encoding: "utf8",
   });
-  return { root, env, source, destination: join(root, ".local/bin/tell-tail"),
+  return { root, env, source, destination: join(root, ".local/bin/tt"),
     run: (input = installer) => spawnSync("bash", [], { input, env, encoding: "utf8" }) };
 }
 
@@ -39,8 +39,8 @@ function makeArchive(root, target) {
   const name = `tell-tail-${release.version}-${target}`;
   const archive = name + ".tar.gz";
   mkdirSync(join(root, name));
-  writeFileSync(join(root, name, "tell-tail"), target);
-  execFileSync("tar", ["-czf", archive, name + "/tell-tail"], { cwd: root });
+  writeFileSync(join(root, name, "tt"), target);
+  execFileSync("tar", ["-czf", archive, name + "/tt"], { cwd: root });
   const sha = createHash("sha256").update(readFileSync(join(root, archive))).digest("hex");
   writeFileSync(join(root, "SHA256SUMS"), sha + "  " + archive + "\n");
   return archive;
@@ -58,10 +58,10 @@ for (const [os, arch, target, translated] of [
     makeArchive(root, target);
     const result = run();
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.includes("From your project directory, run: ~/.local/bin/tell-tail ."));
+    assert.ok(result.stdout.includes("From your project directory, run: ~/.local/bin/tt ."));
     assert.equal(readFileSync(destination, "utf8"), target);
     assert.equal(existsSync(join(root, ".bash_profile")), false);
-    assert.deepEqual(readdirSync(join(root, ".local/bin")), ["tell-tail"]);
+    assert.deepEqual(readdirSync(join(root, ".local/bin")), ["tt"]);
   });
 }
 
@@ -74,7 +74,7 @@ test("a failed upgrade preserves the installed binary and cleans up staging", t 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /SHA-256 mismatch/);
   assert.equal(readFileSync(destination, "utf8"), "x86_64-unknown-linux-musl");
-  assert.deepEqual(readdirSync(join(root, ".local/bin")), ["tell-tail"]);
+  assert.deepEqual(readdirSync(join(root, ".local/bin")), ["tt"]);
 });
 
 test("Intel Macs, older macOS and unsupported Linux CPUs stop before downloading", t => {
@@ -104,7 +104,7 @@ for (const [shell, startup] of [["bash", ".bash_profile"], ["zsh", ".zshrc"]]) {
       before=$-
       source /dev/stdin <<<"$(cat "$INSTALLER")" || exit 10
       [ "$1" = original ] && [ "$before" = "$-" ] || exit 11
-      [ "$(command -v tell-tail)" = "$HOME/.local/bin/tell-tail" ] || { echo "$PATH" >&2; exit 12; }
+      [ "$(command -v tt)" = "$HOME/.local/bin/tt" ] || { echo "$PATH" >&2; exit 12; }
       first=$PATH
       source /dev/stdin <<<"$(cat "$INSTALLER")" || exit 13
       [ "$PATH" = "$first" ] || exit 14
@@ -114,7 +114,7 @@ for (const [shell, startup] of [["bash", ".bash_profile"], ["zsh", ".zshrc"]]) {
     const saved = readFileSync(profile, "utf8");
     assert.ok(saved.startsWith("# keep this line\n"));
     assert.equal(saved.split("# Tell-Tail").length, 2);
-    const next = source(shell, 'source "$HOME/' + startup + '"; command -v tell-tail');
+    const next = source(shell, 'source "$HOME/' + startup + '"; command -v tt');
     assert.equal(next.stdout.trim(), destination);
     assert.equal(source(shell, 'source "$INSTALLER"').status, 0);
     assert.equal(readFileSync(profile, "utf8"), saved);
@@ -141,7 +141,7 @@ test("Bash respects existing login files and never follows a profile symlink", t
   makeArchive(root, "aarch64-apple-darwin");
   writeFileSync(join(root, ".profile"), "# existing\n");
   symlinkSync(".profile", join(root, ".bash_login"));
-  const result = source("bash", 'source "$INSTALLER"; command -v tell-tail');
+  const result = source("bash", 'source "$INSTALLER"; command -v tt');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim().split("\n").at(-1), destination);
   assert.equal(existsSync(join(root, ".bash_profile")), false);
@@ -152,8 +152,8 @@ test("Bash respects existing login files and never follows a profile symlink", t
 test("Linux sourcing uses the current shell without changing profiles", t => {
   const { root, destination, source } = fixture(t, "Linux", "x86_64");
   makeArchive(root, "x86_64-unknown-linux-musl");
-  writeFileSync(join(root, "commands/tell-tail"), "#!/bin/sh\nexit 1", { mode: 0o755 });
-  const result = source("bash", 'tell-tail || :; source "$INSTALLER"; command -v tell-tail');
+  writeFileSync(join(root, "commands/tt"), "#!/bin/sh\nexit 1", { mode: 0o755 });
+  const result = source("bash", 'tt || :; source "$INSTALLER"; command -v tt');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim().split("\n").at(-1), destination);
   assert.equal(existsSync(join(root, ".bash_profile")), false);
@@ -166,7 +166,7 @@ test("Mac installation leaves a working PATH and profile alone", t => {
   const result = source("bash", `
     before=$PATH
     source "$INSTALLER" && [ "$before" = "$PATH" ] &&
-      [ "$(command -v tell-tail)" = "$HOME/.local/bin/tell-tail" ]
+      [ "$(command -v tt)" = "$HOME/.local/bin/tt" ]
   `);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(join(root, ".bash_profile")), false);

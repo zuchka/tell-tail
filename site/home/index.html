@@ -1,106 +1,407 @@
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="mast wrap">
-  <a class="wordmark tell-tail-wordmark" href="/" aria-label="Tell-Tail home">
-    <img src="/assets/tell-tail/logo.svg" width="40" height="32" alt="">tell-tail
-  </a>
-  <nav aria-label="Main navigation">
-    <a href="#features">How it works</a>
-    <a href="{{tellTailDocsUrl}}">Docs</a>
-    <a href="{{tellTailRepositoryUrl}}">GitHub <span aria-hidden="true">↗</span></a>
-  </nav>
-  <a class="install-link" href="#install" aria-label="Install Tell-Tail">Install ↓</a>
+
+<header class="site-header">
+  <div class="wrap mast">
+    <a class="wordmark tell-tail-wordmark" href="/" aria-label="Tell-Tail home">
+      <img src="/assets/tell-tail/logo.svg" alt="" width="38" height="30">
+      <span>Tell-Tail</span>
+      <span class="ver-pill">v{{tellTailVersion}}</span>
+    </a>
+    <nav aria-label="Primary">
+      <a href="#workbench">Workbench</a>
+      <a href="#agents">Agents</a>
+      <a href="#security">Scrubber</a>
+      <a href="#cli">CLI</a>
+      <a href="{{tellTailDocsUrl}}">Docs</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" class="button" id="theme-toggle" aria-pressed="false" hidden>☾ Dark</button>
+      <a class="button header-github" href="{{tellTailRepositoryUrl}}">GitHub</a>
+      <a class="button primary" href="#install" aria-label="Install Tell-Tail">Install tt</a>
+    </div>
+  </div>
 </header>
+
 <main id="main">
-  <section class="story wrap" aria-labelledby="hero-title">
-    <div class="headline">
-      <h1 id="hero-title">You tail your logs. <em>Now tail your agents.</em></h1>
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <div>
+      <div class="eyebrow"><span class="signal-dot" aria-hidden="true"></span>Single Rust binary · SQLite FTS5 · 100% local</div>
+      <h1 id="hero-title">You tail your logs. <em>Now tail every agent.</em></h1>
       <p class="tagline"><code>tail -f</code> for agents.</p>
-      <p>See AI tool calls, timing and failures alongside your app logs. Inspect a call while new events keep coming in.</p>
-      <p class="first">Run <code>tell-tail .</code> in your project directory.</p>
-      <div class="actions">
-        <a class="button primary" href="#install" aria-controls="install">Install Tell-Tail <span aria-hidden="true">↓</span></a>
-        <a class="guide" href="{{tellTailDocsUrl}}watch/#practice-with-a-browser-demo">Try sample data <span aria-hidden="true">↗</span></a>
+      <p class="hero-lede">
+        Watch Codex, Claude Code, Claude Desktop, Antigravity, Cursor, MCP servers, and local app logs in one searchable timeline — with full diffs, exit codes, and 6-pass secret scrubbing before disk.
+      </p>
+    </div>
+
+    <div class="install-card" id="install" data-installer="{{tellTailInstaller}}">
+      <div class="install-tabs" role="tablist" aria-label="Install method">
+        <button type="button" role="tab" id="tab-curl" aria-controls="install-panel" data-install="curl" aria-selected="true">curl</button>
+        <button type="button" role="tab" id="tab-brew" aria-controls="install-panel" data-install="brew" aria-selected="false">Homebrew</button>
+        <button type="button" role="tab" id="tab-cargo" aria-controls="install-panel" data-install="cargo" aria-selected="false">Cargo</button>
+        <button type="button" role="tab" id="tab-demo" aria-controls="install-panel" data-install="demo" aria-selected="false">Zero-disk demo</button>
       </div>
-      <p class="assurance">Runs locally. Open source. No account.</p>
-      <section id="install" aria-labelledby="install-title">
-        <div class="install-heading">
-          <h2 id="install-title">Install and watch this project</h2>
-          <button type="button" class="button primary copy" hidden><span>Copy commands</span></button>
+      <div id="install-panel" role="tabpanel" aria-labelledby="tab-curl">
+        <div class="install-cmd-row">
+          <pre tabindex="0"><code id="install-code">curl -fsSL {{tellTailInstaller}} | bash
+~/.local/bin/tt .</code></pre>
+          <button type="button" class="button primary" id="hero-copy-btn" hidden>Copy</button>
         </div>
-        <pre aria-label="Install Tell-Tail and choose project sources"><code>source /dev/stdin &lt;&lt;&lt;"$(curl -fsSL {{tellTailInstaller}})"
-tell-tail .</code></pre>
-        <p class="instruction" role="status">Paste both lines into zsh or Bash in your project directory.</p>
-        <p class="systems">On Mac, the installer saves the PATH change in your shell startup file if needed.</p>
-        <p class="systems">macOS 14+ (Apple Silicon) · Linux (x86_64 / ARM64) · <a href="{{tellTailInstaller}}">View installer</a></p>
-      </section>
-    </div>
-    {{tellTailExample}}
-  </section>
-  <div class="performance wrap">
-    <p>Built in <strong>Rust</strong></p>
-    <p><strong>9.6 MB</strong> macOS binary</p>
-    <p><strong>21 million logs/s</strong> in the terminal</p>
-    <a class="guide" href="{{tellTailDocsUrl}}benchmarks/">Apple M3 · 200-byte text logs · Benchmarks ↗</a>
-  </div>
-  <section id="features" class="wrap" aria-label="How it works">
-    <div>
-      <h2>Choose what to watch</h2>
-      <p>Run <code>tell-tail .</code> and use ↑/↓ and Space to select logs and agents. Enter saves your choices. Review any Mac-wide changes and reload the client if prompted.</p>
-      <p>The next run resumes Watch. Press <kbd>s</kbd> to change sources.</p>
-      <a class="guide" href="{{tellTailDocsUrl}}sources/">Watch a project ↗</a>
-    </div>
-    <div id="activity">
-      <h2>Inspect a failure</h2>
-      <p>Select a call and press Enter. Inspect holds the evidence while collection continues. Esc returns to the same minute. Space catches up.</p>
-      <p>In the browser, use <strong>Back</strong> and <strong>Go live</strong>.</p>
-      <a class="guide" href="{{tellTailDocsUrl}}watch/">Watch tool calls ↗</a>
-    </div>
-    <div>
-      <h2>Just following a file?</h2>
-      <p>A file or a pipe works offline. Tell-Tail waits for new lines.</p>
-      <pre><code>tell-tail app.log
-my-app 2&gt;&amp;1 | tell-tail</code></pre>
-      <p>For a browser, use <code>tell-tail app.log --open</code>.</p>
-      <a class="guide" href="{{tellTailDocsUrl}}logs/">Follow a file ↗</a>
+        <div class="install-meta">
+          <span id="install-status" role="status" aria-live="polite">macOS 14+ (Apple Silicon) · Linux x86_64/ARM64 · SHA-256 verified</span>
+          <span>
+            <a class="link-accent" href="{{tellTailInstaller}}">Inspect script</a> ·
+            <a class="link-accent" href="{{tellTailDocsUrl}}install/">All options</a>
+          </span>
+        </div>
+      </div>
+      <noscript>
+        <p class="install-meta">
+          Also available via <code>brew install zuchka/tell-tail/tell-tail</code>, <code>cargo install tell-tail --locked</code>, or try <code>tt demo --web --open</code>.
+        </p>
+      </noscript>
     </div>
   </section>
-  <div class="end">
-    <div class="wrap" id="privacy">
-      <p>You choose which agents to monitor, when to reveal commands and whether to save activity.</p>
-      <div class="resources">
-        <a href="{{tellTailDocsUrl}}privacy/">Privacy and storage</a>
-        <a href="{{tellTailDocsUrl}}watch/#choose-a-coding-agent">Supported agents</a>
-        <a id="mcp" href="{{tellTailDocsUrl}}servers/">MCP diagnostics</a>
+
+  <!-- Interactive Live Flight Recorder Workbench -->
+  <section class="wrap workbench-wrap" id="workbench" aria-label="Interactive Tell-Tail Flight Recorder demo">
+    <div class="workbench-surround">
+      <div class="wb-toolbar-outer">
+        <div class="wb-toolbar-left">
+          <div class="wb-surface-toggle" role="group" aria-label="Preview surface">
+            <button type="button" data-surface="web" aria-pressed="true">Web UI (<code>tt --web</code>)</button>
+            <button type="button" data-surface="tui" aria-pressed="false">Terminal TUI (<code>tt .</code>)</button>
+          </div>
+          <span class="wb-caption">Interactive synthetic demo — click rows, filter sources, search FTS5, freeze &amp; simulate events.</span>
+        </div>
+        <button type="button" class="button" id="sim-event-btn">+ Simulate live event</button>
+      </div>
+
+      <div class="wb-window">
+        <div class="wb-topbar">
+          <div class="wb-brand-group">
+            <img class="wb-logo" src="/assets/tell-tail/logo.svg" alt="" width="28" height="22">
+            <strong>Tell-Tail</strong>
+            <span class="wb-pill live" id="wb-live-pill">● LIVE</span>
+            <span class="wb-pill frozen" id="wb-queued-badge" hidden>+0 queued</span>
+          </div>
+          <div class="wb-controls">
+            <input type="search" class="wb-search" id="wb-search" placeholder="FTS5 search (504, .env, cargo, 403)..." aria-label="Search synthetic demo events">
+            <button type="button" class="wb-btn" id="wb-failed-btn">Failed only</button>
+            <button type="button" class="wb-btn" id="wb-freeze-btn">Freeze</button>
+          </div>
+        </div>
+
+        <div class="wb-tui-sources-bar" id="wb-tui-sources"></div>
+
+        <div class="wb-grid" id="wb-grid">
+          <aside class="wb-rail" aria-label="Demo sources">
+            <div class="wb-pane-hdr"><span>Sources</span><span class="tnum">v{{tellTailVersion}}</span></div>
+            <ul class="wb-rail-list" id="wb-rail-list">
+              <li><span class="wb-rail-item active"><span>All sources</span><span class="tnum">9</span></span></li>
+              <li><span class="wb-rail-item"><span>codex</span><span class="v-failed tnum">1! / 2</span></span></li>
+              <li><span class="wb-rail-item"><span>github</span><span class="v-failed tnum">1! / 1</span></span></li>
+              <li><span class="wb-rail-item"><span>api.log</span><span class="v-failed tnum">1! / 2</span></span></li>
+              <li><span class="wb-rail-item"><span>cursor</span><span class="v-failed tnum">1! / 1</span></span></li>
+              <li><span class="wb-rail-item"><span>antigravity</span><span class="tnum">1</span></span></li>
+              <li><span class="wb-rail-item"><span>claude-code</span><span class="tnum">1</span></span></li>
+              <li><span class="wb-rail-item"><span>claude-desktop</span><span class="tnum">1</span></span></li>
+            </ul>
+          </aside>
+
+          <div class="wb-stream">
+            <div class="wb-pane-hdr"><span>Event Stream</span><span id="wb-stream-count" class="tnum">9 events</span></div>
+            <ul class="wb-stream-list" id="wb-stream-list">
+              <li><div class="wb-row"><span class="v-denied">⊘</span><span class="tnum">10:42:43</span><span class="src">cursor</span><span class="sum">edit_file: .env (denied)</span><span class="dur tnum"></span></div></li>
+              <li><div class="wb-row"><span class="v-ok">✓</span><span class="tnum">10:42:40</span><span class="src">antigravity</span><span class="sum">edit_file: checkout.rs</span><span class="dur tnum">140ms</span></div></li>
+              <li><div class="wb-row"><span class="v-ok">✓</span><span class="tnum">10:42:37</span><span class="src">claude-desktop</span><span class="sum">Bash: cargo test --lib</span><span class="dur tnum">412ms</span></div></li>
+              <li><div class="wb-row"><span class="v-ok">✓</span><span class="tnum">10:42:34</span><span class="src">claude-code</span><span class="sum">Edit: payments.ts (subagent)</span><span class="dur tnum">22ms</span></div></li>
+              <li><div class="wb-row"><span class="v-failed">✗</span><span class="tnum">10:42:25</span><span class="src">github</span><span class="sum">github.create_pull_request — tool error (318ms)</span><span class="dur tnum">318ms</span></div></li>
+              <li><div class="wb-row"><span class="v-failed">✗</span><span class="tnum">10:42:17</span><span class="src">api.log</span><span class="sum">ERROR POST /checkout HTTP 504 upstream timeout</span><span class="dur tnum"></span></div></li>
+              <li><div class="wb-row selected"><span class="v-failed">✗</span><span class="tnum">10:42:16</span><span class="src">codex</span><span class="sum">exec_command: cargo test checkout_timeout (exit 101)</span><span class="dur tnum v-failed">exit=101</span></div></li>
+              <li><div class="wb-row"><span class="v-ok">✓</span><span class="tnum">10:42:08</span><span class="src">codex</span><span class="sum">apply_patch: src/checkout.rs</span><span class="dur tnum">38ms</span></div></li>
+              <li><div class="wb-row"><span class="v-ok">✓</span><span class="tnum">10:42:00</span><span class="src">api.log</span><span class="sum">INFO listening on 127.0.0.1:8080</span><span class="dur tnum"></span></div></li>
+            </ul>
+          </div>
+
+          <div class="wb-inspect">
+            <div class="wb-pane-hdr">
+              <span id="wb-inspect-title">#3 · codex · exec_command</span>
+              <button type="button" class="wb-btn" id="wb-copy-md">Copy scrubbed report (y)</button>
+            </div>
+            <div class="wb-inspect-body" id="wb-inspect-body" tabindex="0" aria-label="Selected event details">
+              <div><strong class="v-failed">[FAILED] </strong><strong>exec_command: cargo test checkout_timeout (exit 101)</strong></div>
+              <div class="wb-meta tnum">
+                <span>time: 10:42:16</span>
+                <span>host: completed</span>
+                <span class="v-failed">exit: 101</span>
+                <span>duration: 1420 ms</span>
+                <span>call: call_test_2</span>
+              </div>
+              <div class="wb-sec-lbl">Input (command · scrubbed)</div>
+              <pre class="wb-code"><span class="d-line">RUST_LOG=debug</span><span class="d-line">OPENAI_API_KEY=<span class="redact-tag">[REDACTED:openai_key]</span></span><span class="d-line">cargo test checkout_timeout -- --nocapture</span></pre>
+              <div class="wb-sec-lbl">Output (output)</div>
+              <pre class="wb-code"><span class="d-line">running 1 test</span><span class="d-err">test checkout_timeout ... FAILED</span><span class="d-line"> </span><span class="d-err">thread 'checkout_timeout' panicked at src/checkout.rs:88:9:</span><span class="d-line">assertion `left == right` failed</span><span class="d-line">  left: 504</span><span class="d-line"> right: 200</span></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-tui-footer" id="wb-tui-footer">
+          j/k:move · J/K:scroll · Tab:pane · /:search · f:failed · s:source · a:scope · Space:freeze · y:copy md · q:quit
+        </div>
       </div>
     </div>
-    <div class="options wrap">
-      <details>
-        <summary>Other ways to install Tell-Tail</summary>
-        <p>Install with Homebrew</p>
-        <pre><code>brew install zuchka/tell-tail/tell-tail</code></pre>
-        <p>Install with Cargo and Rust 1.89 or later</p>
-        <pre><code>cargo install tell-tail --locked</code></pre>
-        <a class="guide" href="{{tellTailDocsUrl}}install/">Installation and upgrades ↗</a>
-      </details>
-      <section id="use-in-codex" aria-labelledby="codex-install-title">
-        <details>
-          <summary id="codex-install-title">Install the Codex desktop plugin</summary>
-          <p>On an Apple Silicon Mac, open the Tell-Tail listing in Codex. On your first visit, copy the catalog name before opening the app.</p>
-          <p class="catalog-source"><code id="catalog-source">zuchka/tell-tail-plugins</code> <button type="button" id="copy-catalog" hidden>Copy catalog</button> <span role="status" class="small" id="catalog-copy-status"></span></p>
-          <a class="button primary" href="codex://plugins/install/tell-tail?marketplace=tell-tail-plugins">Use in Codex</a>
-          <p>In Plugins, choose <strong>Add → Add a marketplace</strong>, paste the name, and click <strong>Add marketplace</strong>. Codex opens the catalog. Choose <strong>Tell-Tail → Install</strong>. If you’ve already added the catalog, the button opens the listing directly.</p>
-          <p>Choose Tell-Tail in the side panel of a local Codex chat. With tracing enabled, the panel shows results for that chat. <a href="{{tellTailDocsUrl}}watch/#tracing">Set up tool results</a> in the project picker and restart Codex when prompted.</p>
-          <a class="guide" href="https://github.com/zuchka/tell-tail-plugins">Plugin catalog on GitHub ↗</a>
-        </details>
-      </section>
+  </section>
+
+  <!-- Section 2: Agent Coverage Matrix -->
+  <section class="section" id="agents" aria-labelledby="agents-heading">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="agents-heading">Every local agent. Zero global config. Honest coverage.</h2>
+        <p class="sub">
+          Tell-Tail watches native local session files passively out of the box—no monkey-patching agent runtimes, no proxies unless you explicitly tap an MCP server. <a class="link-accent" href="{{tellTailDocsUrl}}agents/">Read full agent guide</a>.
+        </p>
+      </div>
+      <div class="agent-grid">
+        <article class="card">
+          <div class="card-top">
+            <h3>Codex (CLI &amp; Desktop)</h3>
+            <span class="tag tag-green">Passive</span>
+          </div>
+          <div class="path-line">~/.codex/sessions/YYYY/MM/DD/*.jsonl</div>
+          <p>Correlates <code>function_call</code> and <code>custom_tool_call</code> with outputs, <code>apply_patch</code> diffs, command exit codes, and real durations.</p>
+          <p class="honest-note">Events appear as Codex flushes JSONL lines; zero plugin or config edits needed.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Claude Code &amp; Desktop (Code)</h3>
+            <span class="tag tag-green">Passive + opt-in hooks</span>
+          </div>
+          <div class="path-line">~/.claude/projects/ · .../claude-code-sessions/</div>
+          <p>Watches main transcripts, subagent JSONLs, and Desktop Code sessions. Optional <code>tt setup claude</code> adds sub-second timing.</p>
+          <p class="honest-note">Desktop chat-only tab does not emit local JSONL transcripts (use <code>tt mcp-wrap</code> for its MCP servers).</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Antigravity (Desktop, IDE &amp; agy)</h3>
+            <span class="tag tag-green">Passive</span>
+          </div>
+          <div class="path-line">~/.gemini/antigravity/ · ~/.antigravity/</div>
+          <p>Tails Desktop/IDE <code>transcript.jsonl</code>, <code>agy</code> CLI sessions, and local <code>conversations/*.pb</code> state with zero external hooks.</p>
+          <p class="honest-note">Protobuf state files reflect local persisted checkpoints; verify active paths via <code>tt doctor</code>.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Cursor IDE</h3>
+            <span class="tag tag-green">Passive (read-only)</span>
+          </div>
+          <div class="path-line">~/.cursor/projects/ · state.vscdb?mode=ro</div>
+          <p>Reads agent transcript JSONLs, MCP server logs, and read-only SQLite snapshots without ever locking Cursor’s live database.</p>
+          <p class="honest-note">UI-only Composer chat prompts stay opaque; tool execution transcripts and MCP calls are captured.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Any MCP Server</h3>
+            <span class="tag tag-violet">Key-scoped wrap</span>
+          </div>
+          <div class="path-line">tt mcp-wrap --config &lt;file&gt; --server &lt;name&gt;</div>
+          <p>Transparent stdio JSON-RPC 2.0 proxy capturing exact request/response payloads, durations, and <code>isError</code> failures via UDS.</p>
+          <p class="honest-note">Touches only the one server key you name; <code>--unwrap</code> restores the original entry cleanly.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>App Logs &amp; Wrapped Commands</h3>
+            <span class="tag tag-violet">Pipes &amp; files</span>
+          </div>
+          <div class="path-line">tt tail app.log · cmd | tt tail - · tt wrap -- cmd</div>
+          <p>Ingests JSON, logfmt, and multiline stack traces alongside agent calls. <code>tt wrap</code> streams live command chunks every 250ms.</p>
+          <p class="honest-note">Single poller closes files between reads—safe under macOS’s default <code>ulimit -n 256</code>.</p>
+        </article>
+      </div>
+
+      <div class="legacy-note" id="use-in-codex">
+        <strong>Using Codex?</strong> In Tell-Tail v{{tellTailVersion}}, you no longer need a Codex marketplace plugin or config mutation—just run <code>tt .</code> in your project directory to watch <code>~/.codex/sessions</code> passively, or tap specific Codex MCP servers with <code>tt mcp-wrap --config ~/.codex/config.toml --server &lt;name&gt;</code>. <a class="link-accent" href="{{tellTailDocsUrl}}migrating-from-0.7/">Upgrading from 0.7?</a>
+      </div>
     </div>
-  </div>
+  </section>
+
+  <!-- Section 3: Interactive 6-Stage Scrubber Proof Lab -->
+  <section class="section" id="security" aria-labelledby="security-heading">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="security-heading">Scrub, don’t amputate. Prove it right here.</h2>
+        <p class="sub">
+          Other tools hide payloads to avoid leaking secrets. Tell-Tail captures real commands, diffs, and stack traces — and scrubs secrets across <strong>6 deterministic passes</strong> before SQLite ever writes a byte. <a class="link-accent" href="{{tellTailDocsUrl}}privacy/">Read privacy architecture</a>.
+        </p>
+      </div>
+      <div class="scrubber-lab">
+        <div class="preset-row" role="group" aria-label="Scrubber test presets">
+          <button type="button" class="button active" data-preset="openai">OpenAI + shell env</button>
+          <button type="button" class="button" data-preset="postgres">Postgres URL</button>
+          <button type="button" class="button" data-preset="github">GitHub PAT + Bearer JWT</button>
+          <button type="button" class="button" data-preset="pem">PEM Private Key</button>
+          <button type="button" class="button" data-preset="entropy">High-entropy vs Git SHA</button>
+        </div>
+        <div class="scrub-grid">
+          <div>
+            <div class="scrub-lbl">
+              <label for="scrub-input">Raw payload (editable — paste a fake secret)</label>
+              <span>Client-side only</span>
+            </div>
+            <textarea id="scrub-input" class="scrub-input" spellcheck="false">RUST_LOG=debug
+OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456
+ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY
+cargo test checkout_timeout -- --nocapture</textarea>
+          </div>
+          <div>
+            <div class="scrub-lbl">
+              <span>What hits SQLite WAL &amp; Markdown export</span>
+              <span id="scrub-stats" class="tnum scrub-stats-badge">1 redaction</span>
+            </div>
+            <div id="scrub-output" class="scrub-output" aria-live="polite">RUST_LOG=debug
+OPENAI_API_KEY=<span class="redact-tag">[REDACTED:openai_key]</span>
+ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY
+cargo test checkout_timeout -- --nocapture</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 4: Composable CLI Playbook -->
+  <section class="section" id="cli" aria-labelledby="cli-heading">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="cli-heading">Built for humans and agents alike.</h2>
+        <p class="sub">
+          Interactive TUI when you’re watching live. Clean, scriptable SQLite queries and NDJSON streams when you or your agent need to diagnose a failure programmatically. <a class="link-accent" href="{{tellTailDocsUrl}}cli/">See all commands</a>.
+        </p>
+      </div>
+      <div class="cli-layout">
+        <div class="cli-tabs" role="tablist" aria-label="CLI workflows">
+          <button type="button" role="tab" id="cli-tab-watch" aria-controls="cli-panel" class="cli-tab" data-cli="watch" aria-selected="true">
+            <strong>tt . --web --open</strong>
+            <span>Live TUI + authenticated Web UI</span>
+          </button>
+          <button type="button" role="tab" id="cli-tab-query" aria-controls="cli-panel" class="cli-tab" data-cli="query" aria-selected="false">
+            <strong>tt query</strong>
+            <span>FTS5 search over scrubbed history</span>
+          </button>
+          <button type="button" role="tab" id="cli-tab-tail" aria-controls="cli-panel" class="cli-tab" data-cli="tail" aria-selected="false">
+            <strong>tt tail - --json</strong>
+            <span>Pipe any app log into NDJSON</span>
+          </button>
+          <button type="button" role="tab" id="cli-tab-mcp" aria-controls="cli-panel" class="cli-tab" data-cli="mcp" aria-selected="false">
+            <strong>tt mcp-wrap</strong>
+            <span>Key-scoped MCP stdio tapping</span>
+          </button>
+          <button type="button" role="tab" id="cli-tab-wrap" aria-controls="cli-panel" class="cli-tab" data-cli="wrap" aria-selected="false">
+            <strong>tt wrap -- &lt;cmd&gt;</strong>
+            <span>Stream live command output</span>
+          </button>
+          <button type="button" role="tab" id="cli-tab-doctor" aria-controls="cli-panel" class="cli-tab" data-cli="doctor" aria-selected="false">
+            <strong>tt doctor</strong>
+            <span>Audit paths, WAL, UDS &amp; coverage</span>
+          </button>
+        </div>
+        <div class="cli-stage" id="cli-panel" role="tabpanel" aria-labelledby="cli-tab-watch">
+          <div class="cli-stage-hdr">
+            <span id="cli-cmd-title">$ tt . --web --open</span>
+            <button type="button" class="wb-btn" id="cli-copy-btn">Copy command</button>
+          </div>
+          <pre class="cli-stage-body" id="cli-stage-body">Tell-Tail Web UI (one-time launch URL): http://127.0.0.1:54312/auth?t=••• (0600 launcher cleaned on use)
+
+ tt tell-tail  ● LIVE  (9 events)
+ Sources: ⚡codex(1!) · 🔌github(1!) · ⚡claude-code(1) · ⚡antigravity(1) · ⚡cursor(1!) · 📄api.log(1!)
+ › ✗ 10:42:16 codex  exec_command: cargo test checkout_timeout (exit 101)  1420ms</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 5: Verified 0.8.0 Benchmarks & Honest Limits -->
+  <section class="section" id="architecture" aria-labelledby="arch-heading">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="arch-heading">Small. Audited. Honest about limits.</h2>
+        <p class="sub">
+          Every number below is measured on the stripped <code>tt</code> v{{tellTailVersion}} release binary on Apple M3 using the reproducible harness in <code>scripts/bench_v2.py</code> — never a stripped synthetic parser loop.
+        </p>
+      </div>
+      <div class="arch-grid">
+        <div class="card">
+          <div class="stat-num tnum">5.89 MiB</div>
+          <h3>Single stripped binary</h3>
+          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, and the embedded Web UI (<code>6,172,400</code> bytes). Zero runtime dependencies.</p>
+        </div>
+        <div class="card">
+          <div class="stat-num tnum">6.47 MiB RSS</div>
+          <h3>Flat idle footprint</h3>
+          <p><code>25</code> total process FDs at idle; zero open handles on historical session logs under macOS’s <code>ulimit -n 256</code>.</p>
+        </div>
+        <div class="card">
+          <div class="stat-num tnum">6.9 ms</div>
+          <h3>Cold FTS5 CLI query</h3>
+          <p>Median end-to-end <code>tt query --failed --text upstream --limit 50 --json</code> over 10,000 scrubbed events (<code>5.4 MiB</code> WAL).</p>
+        </div>
+        <div class="card">
+          <div class="stat-num tnum">25.7k rec/s</div>
+          <h3>Live scrubbed ingest</h3>
+          <p><code>25,741</code> mixed JSON/logfmt/text records/s (<code>2.53 MiB/s</code>) through all 6 scrubbing passes into SQLite WAL + FTS5.</p>
+        </div>
+      </div>
+
+      <div class="honest-box">
+        <h3>What Tell-Tail does not do (explicit limits)</h3>
+        <ul>
+          <li><strong>No cloud, telemetry, or account:</strong> Open source (MIT). Runs locally on your machine; <code>0700</code> data dir, <code>0600</code> SQLite &amp; UDS socket, loopback-only Web UI with random port &amp; one-time <code>HttpOnly</code> cookie auth.</li>
+          <li><strong>Claude Desktop chat tab:</strong> Captures Claude Desktop <em>Code</em> sessions and wrapped MCP servers; the standalone chat-only tab writes no local JSONL transcripts.</li>
+          <li><strong>Cursor Composer chat UI:</strong> Reads agent transcripts, MCP logs, and <code>state.vscdb</code> strictly read-only; opaque UI-only chat turns are not intercepted.</li>
+          <li><strong>Passive capture cadence:</strong> Codex and Claude Code events land as the host flushes JSONL lines; install opt-in <code>tt setup claude</code> for sub-second Claude Code hook timing.</li>
+        </ul>
+      </div>
+
+      <div class="bench-link-row">
+        <span>Verify on your machine: <code>python3 scripts/bench_v2.py --binary target/release/tt</code></span>
+        <span>
+          <a class="link-accent" href="{{tellTailDocsUrl}}benchmarks/">Full v{{tellTailVersion}} benchmarks</a> ·
+          <a class="link-accent" href="{{tellTailDocsUrl}}web/">Web UI security</a> ·
+          <a class="link-accent" href="/privacy">Privacy policy</a>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing CTA Band -->
+  <section class="closing-band" aria-labelledby="closing-heading">
+    <div class="wrap closing-inner">
+      <div>
+        <h2 id="closing-heading">Ready in 10 seconds. One binary. Zero cloud.</h2>
+        <p class="closing-sub">Run <code>tt .</code> in any repository or <code>tt demo --web --open</code> to explore safely in memory.</p>
+      </div>
+      <div class="closing-actions">
+        <a class="button primary" href="#install" id="closing-copy-cta">Copy install command</a>
+        <a class="button" href="{{tellTailDocsUrl}}">Read the docs</a>
+        <a class="button" href="{{tellTailRepositoryUrl}}/releases/tag/{{tellTailRelease}}">Release v{{tellTailVersion}}</a>
+      </div>
+    </div>
+  </section>
 </main>
-<footer class="wrap">
-  <a class="wordmark tell-tail-wordmark" href="/" aria-label="Tell-Tail home">
-    <img src="/assets/tell-tail/logo.svg" width="40" height="32" alt="">tell-tail
-  </a>
-  <p>Created and maintained by <a href="https://github.com/zuchka">Matt Abrams</a>.</p>
-  <a href="{{tellTailRepositoryUrl}}/blob/{{tellTailRelease}}/LICENSE">Free and open source · MIT</a>
-  <a href="{{tellTailRepositoryUrl}}/releases/tag/{{tellTailRelease}}">Download v{{tellTailVersion}} ↗</a>
+
+<footer>
+  <div class="wrap footer-inner">
+    <a class="wordmark" href="/">
+      <img src="/assets/tell-tail/logo.svg" alt="" width="32" height="25">
+      <span>Tell-Tail</span>
+    </a>
+    <a href="{{tellTailDocsUrl}}">Docs</a>
+    <a href="/privacy">Privacy</a>
+    <a href="{{tellTailRepositoryUrl}}">GitHub</a>
+    <a href="{{tellTailRepositoryUrl}}/blob/{{tellTailRelease}}/LICENSE">MIT License</a>
+    <span>Open source · Runs locally · No account · Created and maintained by <a class="link-accent" href="https://github.com/zuchka">Matt Abrams</a></span>
+  </div>
 </footer>

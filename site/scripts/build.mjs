@@ -9,7 +9,6 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import "./install.mjs";
 import tellTail from "../release.json" with { type: "json" };
-import { tellTailExample } from "./example.mjs";
 import { escapeHtml as e } from "./html.mjs";
 
 const base = new URL("../", import.meta.url);
@@ -23,7 +22,6 @@ const tellTailSocialUrl = "/assets/tell-tail/monitor-social.png?v=" + assetVersi
 const assets = new URL("assets/", out);
 rmSync(assets, { recursive: true, force: true });
 cpSync(new URL("assets/", base), assets, { recursive: true });
-cpSync(new URL("home/frames/", base), new URL("tell-tail/frames/", assets), { recursive: true });
 function tellTailAsset(name, sources) {
   const dest = new URL("tell-tail/" + name, assets);
   const content = sources.map(file => readFileSync(new URL("home/" + file, base), "utf8")).join("\n");
@@ -32,12 +30,11 @@ function tellTailAsset(name, sources) {
   writeFileSync(dest, content);
   return "/assets/tell-tail/" + name + "?v=" + assetVersion(dest);
 }
-const tellTailStyleUrl = tellTailAsset("home.css", ["style.css", "sample.css"]);
-const tellTailScriptUrl = tellTailAsset("home.js", ["home.js", "sample.js"]);
+const tellTailStyleUrl = tellTailAsset("home.css", ["style.css"]);
+const tellTailScriptUrl = tellTailAsset("home.js", ["home.js"]);
 cpSync(new URL("home/privacy.html", base), new URL("privacy.html", out));
 
 const values = {
-  tellTailExample: tellTailExample(preview, tellTail.version),
   tellTailInstaller: tellTailHome + "install.sh",
   tellTailDocsUrl: preview ? "/docs/next/" : "/docs/",
   tellTailVersion: e(tellTail.version),
@@ -51,9 +48,10 @@ const body = readFileSync(new URL("home/index.html", base), "utf8").replace(
   },
 );
 const title = "Tell-Tail — tail -f for agents";
-const description = "You tail your logs. Now tail your agents. See AI tool calls, timing and failures alongside your app logs in your terminal or browser.";
+const description = "You tail your logs. Now tail every agent. Watch Codex, Claude Code, Antigravity, Cursor, MCP servers, and local app logs in one searchable SQLite flight recorder.";
+const ogAlt = `You tail your logs. Now tail every agent. Tell-Tail v${tellTail.version} — single Rust binary with live Watch TUI, Web UI, 6-pass secret scrubbing, and SQLite FTS5.`;
 const canonical = tellTail.websiteUrl + "/";
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${title}</title><meta name="description" content="${e(description)}"><link rel="canonical" href="${canonical}"><meta property="og:title" content="${title}"><meta property="og:description" content="${e(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${tellTail.websiteUrl + tellTailSocialUrl}"><meta property="og:image:alt" content="You tail your logs. Now tail your agents. Tell-Tail is tail -f for agents. Eight synthetic Codex calls, one failure, two app logs and an MCP server."><meta name="twitter:card" content="summary_large_image">${preview ? '<meta name="robots" content="noindex,follow">' : ""}<link rel="icon" href="/assets/tell-tail/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="${tellTailStyleUrl}"><script src="${tellTailScriptUrl}" defer></script></head><body>${body}</body></html>`;
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${title}</title><meta name="description" content="${e(description)}"><link rel="canonical" href="${canonical}"><meta property="og:title" content="${title}"><meta property="og:description" content="${e(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${tellTail.websiteUrl + tellTailSocialUrl}"><meta property="og:image:alt" content="${e(ogAlt)}"><meta name="twitter:card" content="summary_large_image">${preview ? '<meta name="robots" content="noindex,follow">' : ""}<link rel="icon" href="/assets/tell-tail/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="${tellTailStyleUrl}"><script src="${tellTailScriptUrl}" defer></script></head><body>${body}</body></html>`;
 writeFileSync(new URL("index.html", out), html);
 writeFileSync(new URL("build-info.json", out), JSON.stringify({ source, tellTail, preview }, null, 2) + "\n");
 cpSync(new URL("LICENSE", base), new URL("LICENSE.txt", out));

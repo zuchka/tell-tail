@@ -2,94 +2,100 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import worker from "../worker.mjs";
+
 const tellTailDist = new URL("../dist/", import.meta.url);
 const html = readFileSync(new URL("index.html", tellTailDist), "utf8");
 const build = JSON.parse(readFileSync(new URL("build-info.json", tellTailDist)));
 const homeUrl = (build.preview ? build.tellTail.previewWebsiteUrl : build.tellTail.websiteUrl) + "/";
 const guideRoot = build.preview ? "/docs/next/" : "/docs/";
 const installer = homeUrl + "install.sh";
-test("Tell-Tail has its own install flow, repository, and license", () => {
+
+test("Tell-Tail 0.8.0 has tt install flow, repository, MIT license, and zero Ding/0.7 leftovers", () => {
   assert.match(html, /href="#install" aria-label="Install Tell-Tail"/);
-  assert.doesNotMatch(html, /Create account|>Apache-2.0</);
+  assert.doesNotMatch(html, /Create account|>Apache-2\.0<|Ding Labs|href="https:\/\/ding\.ing|21 million|9\.6 MB|tell-tail \./);
   assert.ok(html.includes(`href="${guideRoot}"`));
-  assert.ok(html.includes('Created and maintained by <a href="https://github.com/zuchka">Matt Abrams</a>'));
-  assert.doesNotMatch(html, /Ding Labs|href="https:\/\/ding\.ing/);
+  assert.ok(html.includes('Created and maintained by <a class="link-accent" href="https://github.com/zuchka">Matt Abrams</a>'));
   assert.ok(html.includes(`href="${build.tellTail.repositoryUrl}/blob/${build.tellTail.releaseRef}/LICENSE"`));
-  assert.ok(html.includes(`<code>source /dev/stdin &lt;&lt;&lt;"$(curl -fsSL ${installer})"\ntell-tail .</code>`));
+  assert.ok(html.includes(`curl -fsSL ${installer} | bash\n~/.local/bin/tt .`));
   assert.ok(html.includes(`href="${installer}"`));
-  assert.match(html, /brew install zuchka\/tell-tail\/tell-tail/);
-  assert.ok(html.includes(`cargo install tell-tail --locked`));
+  assert.ok(html.includes("brew install zuchka/tell-tail/tell-tail"));
+  assert.ok(html.includes("cargo install tell-tail --locked"));
+  assert.ok(html.includes("tt demo --web --open"));
   assert.ok(html.includes("Open source"));
   assert.ok(html.includes("Runs locally"));
   assert.ok(html.includes("No account"));
   assert.doesNotMatch(html, /\{\{\w+\}\}/);
+  assert.doesNotMatch(html, /style="/, "Strict CSP forbids inline style attributes");
 });
-test("the optional Codex catalog follows the standalone install options", () => {
-  const sectionStart = html.indexOf('<section id="use-in-codex"');
-  const cargo = html.indexOf("cargo install tell-tail");
-  assert.ok(html.indexOf("brew install zuchka/tell-tail/tell-tail") < cargo && cargo < sectionStart);
-  const section = html.slice(sectionStart, html.indexOf("</section>", sectionStart));
-  const button = section.match(/<a class="button primary" href="([^"]+)">Use in Codex<\/a>/);
-  assert.ok(button, "Use in Codex is a link styled as a button");
-  assert.equal(button[1], "codex://plugins/install/tell-tail?marketplace=tell-tail-plugins");
-  assert.ok(section.includes("Apple Silicon"));
-  assert.ok(section.includes("Add a marketplace"));
-  assert.ok(section.includes('<code id="catalog-source">zuchka/tell-tail-plugins</code>'));
-  assert.ok(section.includes('id="copy-catalog" hidden>Copy catalog</button>'));
-  assert.ok(section.includes('href="https://github.com/zuchka/tell-tail-plugins"'));
-});
-test("plugin privacy distinguishes the chat filter from capture across projects", () => {
-  const policy = readFileSync(new URL("privacy.html", tellTailDist), "utf8");
-  assert.match(policy, /across local chats and projects/);
-  assert.match(policy, /filters the results to the adjacent chat by default/);
-  assert.ok(policy.includes(`href="${build.tellTail.websiteUrl}/docs/privacy/"`));
-  assert.match(policy, /<strong>Sources<\/strong> in Watch/);
-  for (const verb of ["preview", "disable", "purge"]) {
-    assert.ok(policy.includes(`<code>tell-tail history ${verb}</code>`));
+
+test("legacy anchors (#install, #use-in-codex) and v0.8.0 interactive sections exist", () => {
+  for (const id of ["install", "workbench", "agents", "use-in-codex", "security", "cli", "architecture"]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing #${id}`);
+  }
+  assert.ok(html.includes("You tail your logs. <em>Now tail every agent.</em>"));
+  assert.ok(html.includes('<p class="tagline"><code>tail -f</code> for agents.</p>'));
+  for (const metric of ["5.89 MiB", "6.47 MiB RSS", "6.9 ms", "25.7k rec/s"]) {
+    assert.ok(html.includes(metric), `Missing verified 0.8.0 metric ${metric}`);
+  }
+  for (const page of ["install/", "agents/", "privacy/", "cli/", "benchmarks/", "web/", "migrating-from-0.7/"]) {
+    assert.ok(html.includes(`href="${guideRoot}${page}"`), `Missing link to ${guideRoot}${page}`);
   }
 });
 
-test("Tell-Tail is discoverable and has product-specific share metadata", () => {
-  assert.ok(readFileSync(new URL("sitemap.xml", tellTailDist), "utf8").includes(`<loc>${homeUrl}</loc>`));
+test("privacy page documents 0.8.0 6-stage scrubbing, loopback web auth, and purge", () => {
+  const policy = readFileSync(new URL("privacy.html", tellTailDist), "utf8");
+  assert.match(policy, /6-stage secret/i);
+  assert.ok(policy.includes('href="/docs/privacy/"'));
+  assert.ok(policy.includes("<code>tt setup claude</code>"));
+  assert.ok(policy.includes("<code>tt uninstall --purge</code>"));
+  assert.ok(policy.includes("127.0.0.1:0"));
+});
+
+test("Tell-Tail is discoverable and has 1200x630 share metadata", () => {
+  const sitemap = readFileSync(new URL("sitemap.xml", tellTailDist), "utf8");
+  assert.ok(sitemap.includes(`<loc>${homeUrl}</loc>`));
+  assert.ok(sitemap.includes(`<loc>${homeUrl}privacy</loc>`));
   assert.match(html, /rel="canonical" href="https:\/\/tell-tail\.dev\/"/);
   assert.ok(html.includes("<title>Tell-Tail — tail -f for agents</title>"));
-  assert.ok(html.includes('property="og:description" content="You tail your logs. Now tail your agents.'));
+  assert.ok(html.includes('property="og:description" content="You tail your logs. Now tail every agent.'));
   const image = readFileSync(new URL("assets/tell-tail/monitor-social.png", tellTailDist));
   assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [1200, 630]);
   const version = createHash("sha256").update(image).digest("hex").slice(0, 12);
   assert.ok(html.includes(`property="og:image" content="https://tell-tail.dev/assets/tell-tail/monitor-social.png?v=${version}"`));
-  assert.ok(html.includes('property="og:image:alt" content="You tail your logs. Now tail your agents. Tell-Tail is tail -f for agents.'));
 });
 
-test("one project command leads to the same failed call in Watch and Inspect", () => {
-  assert.match(html, /id="hero-title".*tell-tail \..*id="install".*id="features"/s);
-  assert.ok(html.includes("my-app 2&gt;&amp;1 | tell-tail"));
-  assert.ok(html.includes("tell-tail app.log --open"));
-  assert.ok(html.includes('You tail your logs. <em>Now tail your agents.</em>'));
-  assert.ok(html.includes('<p class="tagline"><code>tail -f</code> for agents.</p>'));
-  assert.ok(html.includes("21 million logs/s") && html.includes("9.6 MB"));
-  for (const page of ["sources/", "watch/#practice-with-a-browser-demo", "servers/", "privacy/", "benchmarks/"]) {
-    assert.ok(html.includes(`href="${guideRoot}${page}"`), page);
-  }
-  for (const view of ["terminal", "browser"]) {
-    for (const mode of ["watch", "inspect"]) {
-      const path = `assets/tell-tail/frames/${view}-${mode}.png`;
-      assert.ok(html.includes(`data-${view}="/${path}"`));
-      assert.ok(html.includes(`href="/${path}"`), "Available without JavaScript");
-      const image = readFileSync(new URL(path, tellTailDist));
-      assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)],
-        view === "terminal" ? [906, 600] : [1608, 1064]);
-    }
-  }
-  assert.ok(html.includes('src="/assets/tell-tail/frames/terminal-watch.png" width="906" height="600"'));
-  assert.doesNotMatch(html, /fox-lilac|--window 5|terminal-flow|--output web --open/);
-});
-
-test("the light homepage uses fingerprinted assets", () => {
-  assert.ok(html.includes('<meta name="color-scheme" content="light">'));
+test("homepage supports light/dark themes, fingerprinted assets, and stays well under JS budget", () => {
+  assert.ok(html.includes('<meta name="color-scheme" content="light dark">'));
   for (const file of ["home.css", "home.js"]) {
     const path = "assets/tell-tail/" + file;
-    const version = createHash("sha256").update(readFileSync(new URL(path, tellTailDist))).digest("hex").slice(0, 12);
+    const raw = readFileSync(new URL(path, tellTailDist));
+    const version = createHash("sha256").update(raw).digest("hex").slice(0, 12);
     assert.ok(html.includes(`"/${path}?v=${version}"`));
+    if (file === "home.js") {
+      const gz = gzipSync(raw).length;
+      assert.ok(gz < 20 * 1024, `home.js gzip size ${gz} bytes should stay under 20 KiB`);
+    }
+  }
+});
+
+test("Worker enforces 301 www apex redirect and 0.7 legacy docs redirects", async () => {
+  const www = await worker.fetch(new Request("https://www.tell-tail.dev/docs/install/?from=www"), {});
+  assert.equal(www.status, 301);
+  assert.equal(www.headers.get("location"), "https://tell-tail.dev/docs/install/?from=www");
+
+  for (const [from, to] of [
+    ["/docs/sources/", "/docs/agents/"],
+    ["/docs/watch/", "/docs/"],
+    ["/docs/servers/", "/docs/mcp/"],
+    ["/docs/commands/", "/docs/cli/"],
+    ["/docs/dashboard/", "/docs/web/"],
+    ["/docs/next/usage/", "/docs/next/cli/"],
+    ["/docs/desktop-activity/", "/docs/agents/"],
+  ]) {
+    const res = await worker.fetch(new Request("https://tell-tail.dev" + from), {});
+    assert.equal(res.status, 301, from);
+    assert.equal(res.headers.get("location"), "https://tell-tail.dev" + to, from);
   }
 });

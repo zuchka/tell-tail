@@ -3,38 +3,48 @@ title: Start here
 hide: [toc]
 ---
 
-# You tail your logs. Now tail your agents. { #tell-tail }
+# You tail your logs. Now tail every agent.
 
-**`tail -f` for agents.** See AI tool calls, timing and failures alongside your app logs.
+**`tail -f` and local SQLite flight recorder for coding agents, MCP servers, and local app logs.**
 
-<a id="install"></a>
-
-[Install Tell-Tail](install.md#install-and-try-it), then open a terminal in your project directory.
+Install `tt`, open a terminal in any project directory, and run:
 
 ```sh
-tell-tail .
+tt
 ```
 
-Choose logs and agents with **↑/↓** and **Space**. **Enter** remembers them.
-Review any Mac-wide changes, press **y** to confirm and reload the named client
-if prompted. Next time, the same command resumes Watch. Press **s** to change sources.
+Bare `tt` (or `tt .`) launches the responsive Watch TUI scoped to your current repository. Tell-Tail passively watches **Codex (CLI & Desktop)**, **Claude Code & Claude Desktop (Code)**, **Antigravity (Desktop, IDE & `agy` CLI)**, **Cursor IDE**, wrapped **MCP servers**, and local **`.log`** files—with zero global config mutations and zero open TCP ports.
 
-![Two logs, eight Codex calls and an MCP server in a 48 × 14 terminal](screens/agent-watch.png "One of eight calls failed. Select Codex and press Enter to see the process exit code. Synthetic data.")
+## Try synthetic data first
 
-Inspect holds the evidence while new events arrive. **Esc** goes back,
-**Space** catches up and **q** quits. [Try sample tool calls](watch.md#practice-with-a-browser-demo).
+Run the built-in `:memory:` demo with zero disk writes:
 
-Follow a file with `tell-tail app.log`, open it in a browser with
-`tell-tail app.log --open` or pipe a process with `my-app 2>&1 | tell-tail`.
+```sh
+tt demo
+tt demo --web --open
+```
 
-<div class="paths" id="go-further" markdown="1">
+The demo seeds realistic synthetic events from Codex, Claude Code, Claude Desktop, Antigravity, Cursor, a GitHub MCP server, and `api.log`—including multiline shell commands, colored unified diffs, a denied `.env` edit, a `403` MCP tool error, and an HTTP `504` stack trace with secrets automatically redacted.
 
-[**01** Watch a project](sources.md)
+## Essential keys in Watch
 
-[**02** Read the monitor](logs.md){ #your-first-log-stream }
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` or `j` / `k` | Select event (live inspector updates immediately) |
+| `J` / `K` | Scroll inspector body |
+| `Tab` | Cycle inspector tabs (`All`, `Input/Diff`, `Output/Err`) |
+| `/` | Live FTS5 search across summaries, commands, diffs, and errors |
+| `f` | Toggle failed & denied events only |
+| `s` | Cycle source filter |
+| `a` | Toggle **This Project** ↔ **All Projects** live |
+| `Space` | Freeze / resume live stream (ingestion continues in background) |
+| `y` | Copy scrubbed Markdown report for the selected event |
+| `q` | Quit cleanly |
 
-[**03** Investigate a failure](metrics.md#find-an-example)
+## Next steps
 
-</div>
-
-[Watch tool calls](watch.md){ #explore-ai-activity } · [Check an MCP server](servers.md){ #inspect-desktop-mcp-logs }
+- [Install `tt`](install.md) (shell installer, Homebrew, Cargo, or source build)
+- [Supported agents & honest limits](agents.md)
+- [Tap MCP servers with `tt mcp-wrap` and `tt mcp-proxy`](mcp.md)
+- [Query, pipe, and wrap CLI workflows](cli.md)
+- [Secret scrubbing & local security](privacy.md)
