@@ -1,0 +1,86 @@
+name: Tell-Tail website
+on:
+  push:
+    paths: ['site/**', '.github/workflows/site.yml']
+  pull_request:
+    paths: ['site/**', '.github/workflows/site.yml']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Worker to publish
+        type: choice
+        options: [preview, production]
+        default: preview
+permissions:
+  contents: read
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: site
+env:
+  WRANGLER_SEND_METRICS: 'false'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: npm run ${{ inputs.target == 'preview' && 'build:preview' || 'build' }}
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check:browser
+      - run: npx wrangler deploy --dry-run --env "${{ inputs.target == 'preview' && 'preview' || '' }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site
+          path: site/dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: browser-evidence
+          path: work/site/browser/
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.SITE_AUTO_DEPLOY == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.target == 'preview' && 'site-preview' || 'site-production' }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site
+          path: site/dist
+      - run: npm ci
+      - name: Publish the tested artifact
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Configure the Worker-scoped deployment token'; exit 1; }
+          npx wrangler deploy --env "${{ inputs.target == 'preview' && 'preview' || '' }}"
+      - name: Verify public routes and pinned versions after propagation
+        run: |
+          for attempt in 1 2 3 4 5; do
+            node scripts/check-live.mjs ${{ inputs.target == 'preview' && '--preview' || '' }} && exit 0
+            sleep 6
+          done
+          exit 1
