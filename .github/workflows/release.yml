@@ -190,7 +190,7 @@ jobs:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           test -n "$GH_TOKEN" || { echo 'Configure release environment secret HOMEBREW_TAP_TOKEN'; exit 1; }
-          test "$(gh api repos/ding-labs/homebrew-tap/actions/workflows/tell-tail.yml --jq .state)" = active
+          test "$(gh api repos/zuchka/homebrew-tell-tail/actions/workflows/tell-tail.yml --jq .state)" = active
       - name: Check whether this exact source is already on crates.io
         id: crate
         run: python3 scripts/release_publish.py crate-status --version "$VERSION" --commit "$CANDIDATE"
@@ -259,7 +259,7 @@ jobs:
             echo "| --- | --- |"
             echo "| [GitHub Releases](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION) | $GITHUB_RESULT |"
             echo "| [crates.io](https://crates.io/crates/tell-tail/$VERSION) | $CRATES_RESULT (install: $INSTALL_RESULT) |"
-            echo "| [Homebrew](https://github.com/ding-labs/homebrew-tap/actions/workflows/tell-tail.yml) | $HOMEBREW_RESULT |"
+            echo "| [Homebrew](https://github.com/zuchka/homebrew-tell-tail/actions/workflows/tell-tail.yml) | $HOMEBREW_RESULT |"
             echo ""
             echo 'Rerun failed jobs with the same candidate to resume; existing versions and tags are never replaced.'
           } >> "$GITHUB_STEP_SUMMARY"

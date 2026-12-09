@@ -16,17 +16,18 @@ From your project directory on an Apple Silicon Mac (macOS 14+) or
 x86_64 or ARM64 Linux, run the [installer](https://tell-tail.dev/install.sh).
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail .
+source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
+tell-tail .
 ```
 
-Run `export PATH="$HOME/.local/bin:$PATH"` to use `tell-tail` in this shell.
+The installer makes `tell-tail` available immediately in zsh or Bash.
+On macOS it also saves the PATH change for future terminals when needed.
 Check `command -v tell-tail` and `tell-tail --version` after upgrading.
 The project picker requires 0.7.0 or later.
 
-Other options are `brew install ding-labs/tap/tell-tail`,
+Other options are `brew install zuchka/tell-tail/tell-tail`,
 `cargo install tell-tail --locked` and [native archives](https://github.com/zuchka/tell-tail/releases/latest).
-For an existing Homebrew install, run `brew upgrade ding-labs/tap/tell-tail`.
+For an existing Homebrew install, run `brew upgrade zuchka/tell-tail/tell-tail`.
 [Build from source](DEVELOPMENT.md#build-and-test) · [Supported platforms](RELEASING.md)
 
 ## Project directories

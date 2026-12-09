@@ -12,12 +12,13 @@ in your terminal or browser.
 
 ## Watch a project
 
-Run these lines in your project directory on an Apple Silicon Mac
-(macOS 14+) or x86_64 or ARM64 Linux.
+Paste both lines into zsh or Bash in your project directory on an Apple
+Silicon Mac (macOS 14+) or x86_64 or ARM64 Linux. On Mac, the installer
+also saves the PATH change in your shell startup file when needed.
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail .
+source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
+tell-tail .
 ```
 
 Already installed? Run `tell-tail .`. Use **↑/↓** and **Space** to choose

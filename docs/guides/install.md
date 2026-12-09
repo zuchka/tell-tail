@@ -1,33 +1,33 @@
 # Install Tell-Tail
 
 Use an Apple Silicon Mac running macOS 14 or later, or x86_64 or ARM64 Linux.
-Open a terminal in your project directory.
+Open zsh or Bash in your project directory and paste both lines.
 
 <a id="project-build"></a>
 
 ## Install and try it
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail .
+source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
+tell-tail .
 ```
 
 Choose files and coding agents with **↑/↓** and **Space**. Press **Enter** to
 remember them. Review any Mac-wide settings, press **y** to apply and
 restart the named client if prompted. [Watch a project](sources.md)
 
-To use the short command in this shell, run these lines. Add the first
-line to your shell startup file to keep it.
+Run `tell-tail .` again to resume. To reopen the picker, press **s** in
+live Watch or run `tell-tail . --choose`.
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-command -v tell-tail
-tell-tail --version
-```
+The installer verifies the download and makes `~/.local/bin/tell-tail`
+available in this terminal immediately. On macOS, it also adds
+`~/.local/bin` to PATH for future terminals when needed. It uses `.zshrc`
+for zsh or your Bash login profile. It leaves symlinks and unwritable
+profiles alone. On Linux it only updates the current shell.
 
+To check an upgrade, run `command -v tell-tail` and `tell-tail --version`.
 Look for `~/.local/bin/tell-tail` under your home directory and version
-`{{version}}`. Run `tell-tail .` again to resume. To reopen the picker,
-press **s** in live Watch or run `tell-tail . --choose`.
+`{{version}}`.
 
 ## Try sample data
 
@@ -40,7 +40,7 @@ and press **Enter**. Press **q** to quit.
 
 ## Other ways to install
 
-Use `brew install ding-labs/tap/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade ding-labs/tap/tell-tail`.
+Use `brew install zuchka/tell-tail/tell-tail` or `cargo install tell-tail --locked`. For an existing Homebrew install, use `brew upgrade zuchka/tell-tail/tell-tail`.
 
 ### Build from source
 

@@ -56,17 +56,16 @@ caption in the initial HTML.
 ## One set of commands
 
 **Install and watch this project** is the only primary copy block. Run it
-from the project directory. Use the installed path so the first run also
-works in a fresh shell or with an older Homebrew binary on PATH.
+from the project directory. Activate the verified binary in the current
+shell, including when an older Homebrew binary is on PATH.
 
 ```sh
-curl -fsSL https://tell-tail.dev/install.sh | bash
-~/.local/bin/tell-tail .
+source /dev/stdin <<<"$(curl -fsSL https://tell-tail.dev/install.sh)"
+tell-tail .
 ```
 
-In the install guide, show how to add `~/.local/bin` to PATH and check
-`command -v tell-tail` and `tell-tail --version`. Use the short form for
-installed users. Keep the other commands where the reader needs them.
+Explain how the installer updates PATH and how to check
+`command -v tell-tail` and `tell-tail --version` in the install guide.
 
 | Goal | 0.7.0 command | Where |
 | --- | --- | --- |

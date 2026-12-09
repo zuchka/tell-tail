@@ -32,6 +32,7 @@ python3 scripts/soak.py --seconds 60 --tui
 | [Dashboard validation](TESTING-DASHBOARDS.md) | Reproducible automated checks, feature coverage, manual acceptance, and evidence expectations |
 | [Broader validation commands](TESTING-0.2.md) | Fuzzing, performance comparisons, packaging, and optional background soaks |
 | [Distribution and releases](RELEASING.md) | Build/install artifacts, supported platforms, and publishing procedures |
+| [Independent publishing plan](PLAN-INDEPENDENT-PUBLISHING.md) | Move the website, installer and Homebrew publishing out of Ding |
 | [Design](DESIGN.md) / [Dependencies](DEPENDENCIES.md) | Visual conventions and dependency choices |
 
 ## Monitor design and implementation

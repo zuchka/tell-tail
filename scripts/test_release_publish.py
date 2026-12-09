@@ -174,6 +174,7 @@ class TapTests(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):
                         publish.publish_tap(VERSION)
+                self.assertEqual(publish.TAP, 'zuchka/homebrew-tell-tail')
                 dispatch.assert_called_once_with(f'repos/{publish.TAP}/actions/workflows/tell-tail.yml/dispatches',
                                                  {'ref': 'main', 'inputs': {'tag': 'v0.2.0'}})
                 self.assertEqual(len(poll.call_args_list), 3)
