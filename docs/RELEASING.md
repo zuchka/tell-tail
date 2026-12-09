@@ -33,35 +33,25 @@ Earlier records cover [0.5](validation/0.5.0-release/publication.json),
 The public site and documentation share [tell-tail.dev](https://tell-tail.dev/).
 [Released Tell-Tail guides](https://tell-tail.dev/docs/) and the
 [unreleased preview](https://tell-tail.dev/docs/next/) are separate channels.
-The Ding website build fetches a pinned Tell-Tail revision per channel.
-Both channels take navigation, task pages and screenshots from the pinned
-`docs/guides/` directory. [Commands and alerts](COMMANDS.md) becomes
-`/docs/usage/`. Older pins without the guide bundle use Ding’s archived
-guides. Build the site and docs together so the homepage can show the
-same Watch and Inspect images as its guide. The installer always serves
-the released CLI. The preview install guide also offers a pinned source build.
+The [website build](../site/README.md) reads both guide channels from
+the local Git history. The homepage, installer, privacy page, Worker and
+guide builder ship together in this repository. The [site manifest](../site/release.json)
+sets the stable GitHub release and the two guide revisions independently.
 
 ### Publish documentation
 
-1. Make the Tell-Tail source commit available to the public docs build. In the
-   Ding website repository, update `content/tell-tail.json`: `previewRef` for
-   unreleased behavior, or `docsRef` for behavior in the released version. Both
-   are full commit SHAs. Move the stable pin only after the corresponding package release is published.
-2. Register new reference pages in `scripts/web/build_tell_tail_docs.py`.
-   Keep existing URLs and section links. Plans, audits and validation
-   evidence can remain links to the pinned source. For screenshots, build
-   Tell-Tail, install the browser test dependencies and run
-   `node browser-tests/capture-docs.mjs work/docs` from the checkout root.
-   Review the synthetic examples before adding them to the guide bundle.
-3. Run the website repository's complete docs build, strict link checks and
-   publication checks, following its `workers/README.md`. Confirm the preview
-   warning, navigation, search, screenshots, rewritten links and
-   `build-info.json` source revision. Check `usage/#webhook-alerts` in both
-   channels and verify the first command against the intended binary.
-4. Publish the docs before advertising a new hosted page. Verify HTTP 200 and
-   the expected content at the new route; the released MCP route is
-   `https://tell-tail.dev/docs/mcp/`. Keep the source pin and page map
-   together so the guide and its navigation links are published in the same build.
+1. Commit the guides, screenshots and reference changes together. Register
+   new reference pages in `site/scripts/build_tell_tail_docs.py`. Preserve
+   released links and anchors. For screenshots, run
+   `node browser-tests/capture-docs.mjs work/docs` after building Tell-Tail
+   and installing the browser dependencies. Review the synthetic examples.
+2. Pin the full guide commit in `site/release.json` in a separate commit.
+   Change `previewRef` for unreleased behavior. Advance `docsRef` only for
+   behavior in a published package. A documentation-only correction can
+   use the same release tag. The archive URL always uses `releaseRef`.
+3. Follow the [site checks and handoff](../site/README.md). Verify both
+   channels’ metadata, search, examples, install commands and the public
+   download before advertising a new URL. No CLI publication is needed.
 
 A product release also updates the website's version, release reference, stable
 page map, installation entry point and examples together. Optional background
