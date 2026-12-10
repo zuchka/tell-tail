@@ -13,6 +13,7 @@ const state = {
   otherProjectEvents: 0,
   searchText: "",
   frozen: false,
+  sseConnected: false,
 };
 
 const els = {
@@ -88,11 +89,36 @@ async function loadAll() {
   }
 }
 
+function updateLivePill() {
+  if (state.frozen) {
+    els.livePill.textContent = "⏸ FROZEN";
+    els.livePill.className = "pill frozen";
+  } else if (state.sseConnected) {
+    els.livePill.textContent = "● LIVE";
+    els.livePill.className = "pill live";
+  } else {
+    els.livePill.textContent = "⚠ RECONNECTING";
+    els.livePill.className = "pill reconnecting";
+  }
+}
+
+function selectRelative(delta) {
+  if (state.events.length === 0) return;
+  const idx = state.events.findIndex((e) => e.seq === state.selectedSeq);
+  const nextIdx = idx < 0
+    ? 0
+    : Math.max(0, Math.min(state.events.length - 1, idx + delta));
+  const nextEv = state.events[nextIdx];
+  if (nextEv) {
+    selectEvent(nextEv.seq, true);
+  }
+}
+
 let detailGen = 0;
-async function selectEvent(seq) {
+async function selectEvent(seq, focusRow = false) {
   state.selectedSeq = seq;
   const gen = ++detailGen;
-  scheduleRender();
+  renderEvents(focusRow);
   try {
     const detail = await fetchJson(`/api/event/${encodeURIComponent(seq)}`);
     if (gen !== detailGen) return;
@@ -111,24 +137,39 @@ function el(tag, className, text) {
   return node;
 }
 
+function makeInteractiveRow(node, pressed, onActivate) {
+  node.tabIndex = 0;
+  node.setAttribute("role", "button");
+  node.setAttribute("aria-pressed", String(Boolean(pressed)));
+  node.addEventListener("click", onActivate);
+  node.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onActivate();
+    }
+  });
+}
+
 function renderSources() {
   const nodes = [];
   const totalAcrossSources = state.sources.reduce((acc, s) => acc + (s.total_events || 0), 0);
-  const allItem = el("li", `source-item${state.sourceFilter == null ? " active" : ""}`);
+  const allActive = state.sourceFilter == null;
+  const allItem = el("li", `source-item${allActive ? " active" : ""}`);
   allItem.append(el("span", "", "All sources"), el("span", "muted", String(totalAcrossSources)));
-  allItem.addEventListener("click", () => {
+  makeInteractiveRow(allItem, allActive, () => {
     state.sourceFilter = null;
     loadAll();
   });
   nodes.push(allItem);
 
   for (const s of state.sources) {
-    const item = el("li", `source-item${state.sourceFilter === s.source_name ? " active" : ""}`);
+    const active = state.sourceFilter === s.source_name;
+    const item = el("li", `source-item${active ? " active" : ""}`);
     const count = s.failed_events > 0
       ? el("span", "count-err", `${s.failed_events}! / ${s.total_events}`)
       : el("span", "muted", String(s.total_events));
     item.append(el("span", "", s.source_name), count);
-    item.addEventListener("click", () => {
+    makeInteractiveRow(item, active, () => {
       state.sourceFilter = state.sourceFilter === s.source_name ? null : s.source_name;
       loadAll();
     });
@@ -137,7 +178,8 @@ function renderSources() {
   els.sourceList.replaceChildren(...nodes);
 }
 
-function renderEvents() {
+function renderEvents(focusSelected = false) {
+  const keepRowFocus = focusSelected || els.eventList.contains(document.activeElement);
   els.streamCount.textContent = `${state.events.length} events`;
   if (state.events.length === 0) {
     const empty = el("li", "event-row");
@@ -148,8 +190,11 @@ function renderEvents() {
     els.eventList.replaceChildren(empty);
     return;
   }
+  let selectedEl = null;
   const rows = state.events.map((ev) => {
-    const li = el("li", `event-row${ev.seq === state.selectedSeq ? " selected" : ""}`);
+    const selected = ev.seq === state.selectedSeq;
+    const li = el("li", `event-row${selected ? " selected" : ""}`);
+    li.dataset.seq = String(ev.seq);
     const dur = ev.duration_ms != null ? `${ev.duration_ms}ms` : "";
     const exit = ev.exit_code != null && ev.exit_code !== 0 ? `exit=${ev.exit_code}` : dur;
     li.append(
@@ -159,10 +204,23 @@ function renderEvents() {
       el("span", "summary", ev.summary),
       el("span", ev.exit_code ? "v-failed" : "muted", exit),
     );
-    li.addEventListener("click", () => selectEvent(ev.seq));
+    makeInteractiveRow(li, selected, () => selectEvent(ev.seq));
+    li.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        selectRelative(1);
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        selectRelative(-1);
+      }
+    });
+    if (selected) selectedEl = li;
     return li;
   });
   els.eventList.replaceChildren(...rows);
+  if (keepRowFocus && selectedEl) {
+    selectedEl.focus({ preventScroll: !focusSelected });
+  }
 }
 
 let renderQueued = false;
@@ -178,8 +236,8 @@ function scheduleRender() {
 function upsertEventSorted(ev) {
   const idx = state.events.findIndex((x) => x.seq === ev.seq);
   if (idx >= 0) {
-    state.events[idx] = ev;
-    return;
+    // Re-insert in sorted order because completed tool calls update `ts_ms`.
+    state.events.splice(idx, 1);
   }
   // Keep ordering identical to `/api/query` (`ts_ms DESC, seq DESC`).
   let pos = 0;
@@ -295,9 +353,25 @@ function connectSse() {
     activeEventSource.close();
   }
   const url = state.allProjects ? "/api/events?all_projects=true" : "/api/events";
+  state.sseConnected = false;
+  updateLivePill();
   const es = new EventSource(url);
   activeEventSource = es;
+  es.onopen = () => {
+    if (activeEventSource !== es) return;
+    state.sseConnected = true;
+    updateLivePill();
+  };
+  es.onerror = () => {
+    if (activeEventSource !== es) return;
+    state.sseConnected = false;
+    updateLivePill();
+  };
   es.addEventListener("event", (msg) => {
+    if (activeEventSource === es && !state.sseConnected) {
+      state.sseConnected = true;
+      updateLivePill();
+    }
     if (state.frozen) return;
     const ev = JSON.parse(msg.data);
     if (state.sourceFilter && ev.source_name !== state.sourceFilter) return;
@@ -346,8 +420,7 @@ els.freezeBtn.addEventListener("click", () => {
   state.frozen = !state.frozen;
   els.freezeBtn.textContent = state.frozen ? "Go live" : "Freeze";
   els.freezeBtn.classList.toggle("active", state.frozen);
-  els.livePill.textContent = state.frozen ? "⏸ FROZEN" : "● LIVE";
-  els.livePill.className = `pill ${state.frozen ? "frozen" : "live"}`;
+  updateLivePill();
   if (!state.frozen) loadAll();
 });
 
@@ -370,7 +443,34 @@ els.copyBtn.addEventListener("click", async () => {
     await navigator.clipboard.writeText(md);
     els.copyBtn.textContent = "Copied!";
     setTimeout(() => { els.copyBtn.textContent = "Copy scrubbed report"; }, 1800);
-  } catch {}
+  } catch {
+    els.copyBtn.textContent = "Copy failed";
+    setTimeout(() => { els.copyBtn.textContent = "Copy scrubbed report"; }, 1800);
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA") {
+    if (e.key === "Escape") {
+      document.activeElement.blur();
+    }
+    return;
+  }
+  if (e.key === "/") {
+    e.preventDefault();
+    els.searchInput.focus();
+  } else if (e.key === "j" || (e.key === "ArrowDown" && !els.eventList.contains(document.activeElement))) {
+    e.preventDefault();
+    selectRelative(1);
+  } else if (e.key === "k" || (e.key === "ArrowUp" && !els.eventList.contains(document.activeElement))) {
+    e.preventDefault();
+    selectRelative(-1);
+  } else if (e.key === "f") {
+    e.preventDefault();
+    els.failedBtn.click();
+  }
 });
 
 async function init() {

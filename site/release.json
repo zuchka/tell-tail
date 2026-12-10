@@ -5,6 +5,6 @@
   "version": "0.8.0",
   "repositoryUrl": "https://github.com/zuchka/tell-tail",
   "releaseRef": "v0.8.0",
-  "docsRef": "838ad1cb6cf198e39cbaf03d603323e823bf4563",
-  "previewRef": "838ad1cb6cf198e39cbaf03d603323e823bf4563"
+  "docsRef": "HEAD",
+  "previewRef": "HEAD"
 }
