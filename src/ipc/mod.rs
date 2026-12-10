@@ -119,22 +119,25 @@ mod unix_ipc {
         )))
     }
 
-    /// Resilient primary/secondary UDS loop for `tt watch`:
-    /// tries to bind as primary daemon; if another `tt watch` already owns the socket,
+    /// Resilient primary/secondary UDS loop for `tt watch` / `tt tail`:
+    /// tries to bind as primary daemon; if another instance already owns the socket,
     /// subscribes to its live broadcast stream and automatically promotes itself to
     /// primary if the original owner exits.
+    /// Returns `(is_primary_rx, handle)` so global passive watchers run on the primary only.
     pub fn spawn_ipc_resilient(
         socket_path: PathBuf,
         store: Arc<Store>,
         mut shutdown: watch::Receiver<bool>,
-    ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+    ) -> (watch::Receiver<bool>, tokio::task::JoinHandle<()>) {
+        let (primary_tx, primary_rx) = watch::channel(false);
+        let handle = tokio::spawn(async move {
             loop {
                 if *shutdown.borrow() {
                     break;
                 }
                 match try_bind_listener(&socket_path).await {
                     Ok((listener, bound_id)) => {
+                        let _ = primary_tx.send(true);
                         run_accept_loop(
                             listener,
                             bound_id,
@@ -161,16 +164,20 @@ mod unix_ipc {
                         }
                     }
                     Err(_) => {
+                        // Cannot bind UDS (e.g. restricted sandbox or read-only runtime dir):
+                        // fall back to local primary ownership so passive watchers still run.
+                        let _ = primary_tx.send(true);
                         tokio::select! {
                             _ = shutdown.changed() => {
                                 if *shutdown.borrow() { break; }
                             }
-                            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+                            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
                         }
                     }
                 }
             }
-        })
+        });
+        (primary_rx, handle)
     }
 
     async fn run_subscriber_stream(
@@ -394,10 +401,12 @@ mod unix_ipc {
         _socket_path: PathBuf,
         _store: Arc<Store>,
         mut shutdown: watch::Receiver<bool>,
-    ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+    ) -> (watch::Receiver<bool>, tokio::task::JoinHandle<()>) {
+        let (_tx, rx) = watch::channel(true);
+        let handle = tokio::spawn(async move {
             let _ = shutdown.changed().await;
-        })
+        });
+        (rx, handle)
     }
 
     pub async fn send_request(_socket_path: &PathBuf, _req: &Request) -> io::Result<Response> {
@@ -594,7 +603,8 @@ mod tests {
         let mut sub_rx = store_secondary.subscribe();
 
         let (stop_p_tx, stop_p_rx) = watch::channel(false);
-        let primary = spawn_ipc_resilient(sock.clone(), store_primary.clone(), stop_p_rx);
+        let (_primary_p_rx, primary) =
+            spawn_ipc_resilient(sock.clone(), store_primary.clone(), stop_p_rx);
 
         // Wait until primary binds the UDS socket.
         let mut ready = false;
@@ -609,7 +619,9 @@ mod tests {
 
         // Launch secondary watcher: must subscribe to primary and receive live pushes.
         let (stop_s_tx, stop_s_rx) = watch::channel(false);
-        let secondary = spawn_ipc_resilient(sock.clone(), store_secondary.clone(), stop_s_rx);
+        let (primary_s_rx, secondary) =
+            spawn_ipc_resilient(sock.clone(), store_secondary.clone(), stop_s_rx);
+        assert!(!*primary_s_rx.borrow(), "secondary must start non-primary");
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         let make_ev = |call_id: &str, msg: &str| NewEvent {
@@ -660,6 +672,10 @@ mod tests {
         assert!(
             promoted,
             "secondary UDS watcher failed to promote after primary exit"
+        );
+        assert!(
+            *primary_s_rx.borrow(),
+            "secondary primary_rx must flip to true after promotion"
         );
 
         let sock2 = sock.clone();

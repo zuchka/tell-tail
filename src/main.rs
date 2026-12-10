@@ -29,7 +29,7 @@ use tell_tail::{
         },
         watcher::{
             WatchLogConfig, scan_reader_once_with_hook, spawn_log_watcher,
-            spawn_project_log_watcher,
+            spawn_project_log_watcher_with_role,
         },
         wrap::run_wrapped,
     },
@@ -469,66 +469,23 @@ async fn run(cli: Cli) -> io::Result<i32> {
 
             let mut handles = Vec::new();
             if paths.is_empty() {
-                // Tail live Codex + Claude (CLI & Desktop Code) + Antigravity + Cursor + UDS events
-                if let Some(dir) = default_codex_sessions_dir()
-                    && let Ok(h) = spawn_session_watcher(
-                        dir,
-                        CodexParser::new(None),
-                        store.clone(),
-                        stop_rx.clone(),
-                    )
-                {
+                // Tail live Codex + Claude (CLI & Desktop Code) + Antigravity + Cursor + UDS events.
+                // Only the primary UDS owner runs global agent watchers; secondaries subscribe over UDS
+                // and promote automatically if the primary exits.
+                let primary_rx = if !ephemeral && let Ok(sock) = platform::socket_path() {
+                    let (rx, h) = ipc::spawn_ipc_resilient(sock, store.clone(), stop_rx.clone());
                     handles.push(h);
-                }
-                if let Some(dir) = default_claude_projects_dir()
-                    && let Ok(h) = spawn_session_watcher(
-                        dir,
-                        ClaudeParser::new(None),
-                        store.clone(),
-                        stop_rx.clone(),
-                    )
-                {
-                    handles.push(h);
-                }
-                let ag_roots = default_antigravity_roots();
-                if !ag_roots.is_empty() {
-                    let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
-                    if let Ok(h) = spawn_multi_root_session_watcher(
-                        root_paths,
-                        AntigravityParser::with_roots(None, ag_roots),
-                        SessionWatchLimits::default(),
-                        store.clone(),
-                        stop_rx.clone(),
-                    ) {
-                        handles.push(h);
-                    }
-                }
-                if let Some(dir) = default_cursor_projects_dir()
-                    && let Ok(h) = spawn_multi_root_session_watcher(
-                        vec![dir],
-                        CursorTranscriptParser::new(None),
-                        SessionWatchLimits {
-                            max_watched_files: 8,
-                            max_watched_dirs: 8,
-                        },
-                        store.clone(),
-                        stop_rx.clone(),
-                    )
-                {
-                    handles.push(h);
-                }
-                if let Some(vscdb) = default_cursor_global_vscdb_path()
-                    && let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
-                {
-                    handles.push(h);
-                }
-                if !ephemeral && let Ok(sock) = platform::socket_path() {
-                    handles.push(ipc::spawn_ipc_resilient(
-                        sock,
-                        store.clone(),
-                        stop_rx.clone(),
-                    ));
-                }
+                    Some(rx)
+                } else {
+                    None
+                };
+                handles.push(spawn_primary_agent_watchers(
+                    primary_rx,
+                    true,
+                    false,
+                    store.clone(),
+                    stop_rx.clone(),
+                ));
             } else {
                 for p in paths {
                     if p.is_dir() {
@@ -605,109 +562,40 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 .unwrap_or_else(|| target.display().to_string());
 
             let mut discovery_notes: Vec<String> = Vec::new();
+            let mut primary_rx: Option<watch::Receiver<bool>> = None;
             if is_dir {
+                if !ephemeral && let Ok(sock) = platform::socket_path() {
+                    let (rx, h) = ipc::spawn_ipc_resilient(sock, store.clone(), stop_rx.clone());
+                    handles.push(h);
+                    primary_rx = Some(rx);
+                }
                 if !no_logs
-                    && let Ok((log_count, h)) = spawn_project_log_watcher(
+                    && let Ok((log_count, h)) = spawn_project_log_watcher_with_role(
                         canonical_target.clone(),
                         project_id_str.clone(),
                         from_start,
                         store.clone(),
+                        primary_rx.clone(),
                         stop_rx.clone(),
                     )
                 {
                     handles.push(h);
                     discovery_notes.push(format!(
-                            "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
-                            canonical_target.display()
-                        ));
+                        "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
+                        canonical_target.display()
+                    ));
                 }
                 if !no_agents {
-                    // Ingest all recent (24h) Codex & Claude sessions tagged with each
-                    // session's verified project_id so pressing `a` in TUI/Web toggles
-                    // This Project <-> All Projects live with zero restart!
-                    let mut agent_parts = Vec::new();
-                    if let Some(dir) = default_codex_sessions_dir() {
-                        let exists = dir.exists();
-                        if let Ok(h) = spawn_session_watcher(
-                            dir.clone(),
-                            CodexParser::new(None),
-                            store.clone(),
-                            stop_rx.clone(),
-                        ) {
-                            handles.push(h);
-                            agent_parts.push(format!(
-                                "Codex ({}{})",
-                                dir.display(),
-                                if exists { "" } else { " — waiting" }
-                            ));
-                        }
-                    }
-                    if let Some(dir) = default_claude_projects_dir() {
-                        let exists = dir.exists();
-                        if let Ok(h) = spawn_session_watcher(
-                            dir.clone(),
-                            ClaudeParser::new(None),
-                            store.clone(),
-                            stop_rx.clone(),
-                        ) {
-                            handles.push(h);
-                            agent_parts.push(format!(
-                                "Claude CLI/Desktop ({}{})",
-                                dir.display(),
-                                if exists { "" } else { " — waiting" }
-                            ));
-                        }
-                    }
-                    let ag_roots = default_antigravity_roots();
-                    if !ag_roots.is_empty() {
-                        let any_exists = ag_roots.iter().any(|(_, p)| p.exists());
-                        let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
-                        if let Ok(h) = spawn_multi_root_session_watcher(
-                            root_paths,
-                            AntigravityParser::with_roots(None, ag_roots),
-                            SessionWatchLimits::default(),
-                            store.clone(),
-                            stop_rx.clone(),
-                        ) {
-                            handles.push(h);
-                            agent_parts.push(format!(
-                                "Antigravity/agy ({})",
-                                if any_exists { "passive" } else { "waiting" }
-                            ));
-                        }
-                    }
-                    if let Some(dir) = default_cursor_projects_dir() {
-                        let exists = dir.exists();
-                        if let Ok(h) = spawn_multi_root_session_watcher(
-                            vec![dir.clone()],
-                            CursorTranscriptParser::new(None),
-                            SessionWatchLimits {
-                                max_watched_files: 8,
-                                max_watched_dirs: 8,
-                            },
-                            store.clone(),
-                            stop_rx.clone(),
-                        ) {
-                            handles.push(h);
-                            agent_parts.push(format!(
-                                "Cursor ({})",
-                                if exists { "passive" } else { "waiting" }
-                            ));
-                        }
-                    }
-                    if let Some(vscdb) = default_cursor_global_vscdb_path()
-                        && let Ok(h) =
-                            spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
-                    {
-                        handles.push(h);
-                    }
+                    let agent_parts = describe_agent_roots();
                     if !agent_parts.is_empty() {
                         discovery_notes.push(format!("Agents: {}", agent_parts.join(" · ")));
                     }
                 }
-                if !ephemeral && let Ok(sock) = platform::socket_path() {
-                    handles.push(ipc::spawn_ipc_resilient(
-                        sock,
+                if !no_agents || !ephemeral {
+                    handles.push(spawn_primary_agent_watchers(
+                        primary_rx.clone(),
+                        !no_agents,
+                        !ephemeral,
                         store.clone(),
                         stop_rx.clone(),
                     ));
@@ -720,6 +608,15 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 )?;
                 handles.push(h);
                 discovery_notes.push(format!("Watching file: {}", canonical_target.display()));
+                if !ephemeral {
+                    handles.push(spawn_primary_agent_watchers(
+                        None,
+                        false,
+                        true,
+                        store.clone(),
+                        stop_rx.clone(),
+                    ));
+                }
             }
 
             for extra in extra_files {
@@ -729,32 +626,6 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     stop_rx.clone(),
                 )?;
                 handles.push(h);
-            }
-
-            // Background periodic pruning (ONLY on writer schedule, never on GET!).
-            if !ephemeral {
-                let st_prune = store.clone();
-                let mut stop_prune = stop_rx.clone();
-                handles.push(tokio::spawn(async move {
-                    let period = Duration::from_secs(60);
-                    let mut ticker =
-                        tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-                    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                    loop {
-                        tokio::select! {
-                            _ = stop_prune.changed() => {
-                                if *stop_prune.borrow() { break; }
-                            }
-                            _ = ticker.tick() => {
-                                let st = st_prune.clone();
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    st.prune(DEFAULT_RETENTION_DAYS, DEFAULT_MAX_DB_BYTES)
-                                })
-                                .await;
-                            }
-                        }
-                    }
-                }));
             }
 
             let web_project_id = (!all_projects).then(|| project_id_str.clone()).flatten();
@@ -860,6 +731,163 @@ async fn run(cli: Cli) -> io::Result<i32> {
             Ok(0)
         }
     }
+}
+
+fn describe_agent_roots() -> Vec<String> {
+    let mut parts = Vec::new();
+    if let Some(dir) = default_codex_sessions_dir() {
+        let exists = dir.exists();
+        parts.push(format!(
+            "Codex ({}{})",
+            dir.display(),
+            if exists { "" } else { " — waiting" }
+        ));
+    }
+    if let Some(dir) = default_claude_projects_dir() {
+        let exists = dir.exists();
+        parts.push(format!(
+            "Claude CLI/Desktop ({}{})",
+            dir.display(),
+            if exists { "" } else { " — waiting" }
+        ));
+    }
+    let ag_roots = default_antigravity_roots();
+    if !ag_roots.is_empty() {
+        let any_exists = ag_roots.iter().any(|(_, p)| p.exists());
+        parts.push(format!(
+            "Antigravity/agy ({})",
+            if any_exists { "passive" } else { "waiting" }
+        ));
+    }
+    if let Some(dir) = default_cursor_projects_dir() {
+        let exists = dir.exists();
+        parts.push(format!(
+            "Cursor ({})",
+            if exists { "passive" } else { "waiting" }
+        ));
+    }
+    parts
+}
+
+/// Spawn global passive agent watchers and periodic SQLite pruning ONLY once
+/// this process owns the primary UDS daemon role (or immediately in ephemeral/single mode).
+/// Prevents secondary `tt watch`/`tt tail` windows from duplicating FDs and writes,
+/// while automatically starting them if this secondary promotes to primary.
+fn spawn_primary_agent_watchers(
+    primary_rx: Option<watch::Receiver<bool>>,
+    enable_agents: bool,
+    enable_pruner: bool,
+    store: Arc<Store>,
+    mut stop_rx: watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        if let Some(mut rx) = primary_rx {
+            while !*rx.borrow() {
+                tokio::select! {
+                    _ = stop_rx.changed() => {
+                        if *stop_rx.borrow() {
+                            return;
+                        }
+                    }
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        if *stop_rx.borrow() {
+            return;
+        }
+
+        let mut inner = Vec::new();
+        if enable_agents {
+            if let Some(dir) = default_codex_sessions_dir()
+                && let Ok(h) = spawn_session_watcher(
+                    dir,
+                    CodexParser::new(None),
+                    store.clone(),
+                    stop_rx.clone(),
+                )
+            {
+                inner.push(h);
+            }
+            if let Some(dir) = default_claude_projects_dir()
+                && let Ok(h) = spawn_session_watcher(
+                    dir,
+                    ClaudeParser::new(None),
+                    store.clone(),
+                    stop_rx.clone(),
+                )
+            {
+                inner.push(h);
+            }
+            let ag_roots = default_antigravity_roots();
+            if !ag_roots.is_empty() {
+                let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
+                if let Ok(h) = spawn_multi_root_session_watcher(
+                    root_paths,
+                    AntigravityParser::with_roots(None, ag_roots),
+                    SessionWatchLimits::default(),
+                    store.clone(),
+                    stop_rx.clone(),
+                ) {
+                    inner.push(h);
+                }
+            }
+            if let Some(dir) = default_cursor_projects_dir()
+                && let Ok(h) = spawn_multi_root_session_watcher(
+                    vec![dir],
+                    CursorTranscriptParser::new(None),
+                    SessionWatchLimits {
+                        max_watched_files: 8,
+                        max_watched_dirs: 8,
+                    },
+                    store.clone(),
+                    stop_rx.clone(),
+                )
+            {
+                inner.push(h);
+            }
+            if let Some(vscdb) = default_cursor_global_vscdb_path()
+                && let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
+            {
+                inner.push(h);
+            }
+        }
+
+        if enable_pruner {
+            let st_prune = store.clone();
+            let mut stop_prune = stop_rx.clone();
+            inner.push(tokio::spawn(async move {
+                let period = Duration::from_secs(60);
+                let mut ticker =
+                    tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        _ = stop_prune.changed() => {
+                            if *stop_prune.borrow() {
+                                break;
+                            }
+                        }
+                        _ = ticker.tick() => {
+                            let st = st_prune.clone();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                st.prune(DEFAULT_RETENTION_DAYS, DEFAULT_MAX_DB_BYTES)
+                            })
+                            .await;
+                        }
+                    }
+                }
+            }));
+        }
+
+        for h in inner {
+            let _ = h.await;
+        }
+    })
 }
 
 #[allow(unused_variables)]

@@ -1308,3 +1308,65 @@ fn ephemeral_mode_never_binds_uds_socket_or_swallows_persistent_hook_events() {
     );
     assert_eq!(doc["events"][0]["call_id"], "tu_eph_persist");
 }
+
+#[cfg(unix)]
+#[test]
+fn concurrent_log_watchers_deduplicate_identical_log_lines() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+    let logf = tmp.path().join("app.log");
+    std::fs::write(&logf, "INFO boot\n").unwrap();
+
+    let mut p1 = Command::new(tt_bin())
+        .args(["tail", logf.to_str().unwrap()])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut p2 = Command::new(tt_bin())
+        .args(["tail", logf.to_str().unwrap()])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(350));
+
+    {
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&logf)
+            .unwrap();
+        writeln!(f, "ERROR single_checkout_timeout").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(450));
+
+    let _ = p1.kill();
+    let _ = p2.kill();
+    let _ = p1.wait();
+    let _ = p2.wait();
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(
+        doc["count"], 1,
+        "two concurrent watchers following the same file must record 1 row, not duplicates: {doc}"
+    );
+}
