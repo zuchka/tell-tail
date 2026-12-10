@@ -229,7 +229,7 @@ pub enum Command {
         disable: bool,
     },
 
-    /// Remove all key-scoped hooks and optionally purge the local SQLite archive.
+    /// Remove all key-scoped hooks and wrapped MCP servers, and optionally purge the local SQLite archive.
     Uninstall {
         /// Also delete local `events.sqlite3` and socket files.
         #[arg(long)]

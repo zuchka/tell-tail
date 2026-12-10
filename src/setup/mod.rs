@@ -564,14 +564,11 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
     let db_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
 
     let total_events = if db_exists {
-        rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        crate::store::Store::open_read_only(&db_path)
             .ok()
-            .and_then(|c| {
-                let _ = c.execute_batch("PRAGMA query_only = ON;");
-                c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get::<_, i64>(0))
-                    .ok()
-            })
-            .unwrap_or(0) as u64
+            .and_then(|s| s.health().ok())
+            .map(|h| h.total_events)
+            .unwrap_or(0)
     } else {
         0
     };
@@ -819,8 +816,8 @@ fn count_jsonl_files(root: &Path) -> usize {
     total
 }
 
-/// Clean uninstall: removes our key-scoped Claude hooks (even after unrelated edits)
-/// and optionally purges the local SQLite database.
+/// Clean uninstall: removes our key-scoped Claude hooks, unwraps any `tt mcp-wrap`
+/// MCP server entries across known client configs, and optionally purges the local SQLite database.
 pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
     let mut actions = Vec::new();
     if let Ok(settings) = claude_settings_path()
@@ -828,6 +825,7 @@ pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
     {
         actions.push(format!("Removed tt hooks from {}", settings.display()));
     }
+    unwrap_all_known_mcp_configs(&mut actions)?;
     if purge_data {
         let dir = platform::data_dir()?;
         for name in [
@@ -850,6 +848,86 @@ pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
         }
     }
     Ok(actions)
+}
+
+fn unwrap_all_known_mcp_configs(actions: &mut Vec<String>) -> io::Result<()> {
+    let mut json_paths = Vec::new();
+    if let Some(p) = default_claude_desktop_config_path() {
+        json_paths.push(p);
+    }
+    if let Ok(h) = platform::home_dir() {
+        json_paths.push(h.join(".gemini/config/mcp_config.json"));
+    }
+    if let Some(p) = default_cursor_mcp_config_path() {
+        json_paths.push(p);
+    }
+
+    for path in json_paths {
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let Some(map) = doc.get("mcpServers").and_then(Value::as_object) else {
+            continue;
+        };
+        let wrapped_servers: Vec<String> = map
+            .iter()
+            .filter_map(|(name, entry)| {
+                let is_wrapped = entry
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    == Some("mcp-proxy");
+                is_wrapped.then(|| name.clone())
+            })
+            .collect();
+        for server in wrapped_servers {
+            if crate::ingest::mcp_proxy::unwrap_mcp_json_config(&path, &server)? {
+                actions.push(format!(
+                    "Unwrapped MCP server '{server}' in {}",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    if let Ok(toml_path) = codex_config_path()
+        && toml_path.is_file()
+        && let Ok(raw) = std::fs::read_to_string(&toml_path)
+        && let Ok(doc) = raw.parse::<toml_edit::DocumentMut>()
+        && let Some(tbl) = doc
+            .get("mcp_servers")
+            .and_then(toml_edit::Item::as_table_like)
+    {
+        let wrapped_servers: Vec<String> = tbl
+            .iter()
+            .filter_map(|(name, item)| {
+                let is_wrapped = item
+                    .as_table_like()
+                    .and_then(|sub| sub.get("args"))
+                    .and_then(toml_edit::Item::as_array)
+                    .and_then(|a| a.get(0))
+                    .and_then(toml_edit::Value::as_str)
+                    == Some("mcp-proxy");
+                is_wrapped.then(|| name.to_string())
+            })
+            .collect();
+        for server in wrapped_servers {
+            if crate::ingest::mcp_proxy::unwrap_codex_mcp_toml(&toml_path, &server)? {
+                actions.push(format!(
+                    "Unwrapped MCP server '{server}' in {}",
+                    toml_path.display()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

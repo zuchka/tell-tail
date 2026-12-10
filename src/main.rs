@@ -353,7 +353,6 @@ async fn run(cli: Cli) -> io::Result<i32> {
             limit,
             json,
         } => {
-            let store = Store::open_default(false)?;
             let since_ms = match since {
                 Some(spec) => {
                     let dur = parse_duration_ms(&spec)
@@ -366,17 +365,20 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
                 ProjectScope::from_cwd(&canon).primary_id()
             });
-            let events = store.query(&QueryFilter {
-                project_id,
-                source_name: source,
-                tool_name: tool,
-                failed_only: failed,
-                exit_nonzero,
-                since_ms,
-                text,
-                limit,
-                ..Default::default()
-            })?;
+            let events = match Store::open_default_read_only()? {
+                Some(store) => store.query(&QueryFilter {
+                    project_id,
+                    source_name: source,
+                    tool_name: tool,
+                    failed_only: failed,
+                    exit_nonzero,
+                    since_ms,
+                    text,
+                    limit,
+                    ..Default::default()
+                })?,
+                None => Vec::new(),
+            };
             if json {
                 println!(
                     "{}",
@@ -398,11 +400,15 @@ async fn run(cli: Cli) -> io::Result<i32> {
             Ok(0)
         }
         Command::Inspect { target, json } => {
-            let store = Store::open_default(false)?;
-            let detail = if let Ok(seq) = target.trim_start_matches('#').parse::<u64>() {
-                store.detail(seq)?
-            } else {
-                store.find_by_call_id(&target)?
+            let detail = match Store::open_default_read_only()? {
+                Some(store) => {
+                    if let Ok(seq) = target.trim_start_matches('#').parse::<u64>() {
+                        store.detail(seq)?
+                    } else {
+                        store.find_by_call_id(&target)?
+                    }
+                }
+                None => None,
             };
             let Some(detail) = detail else {
                 return Err(io::Error::new(

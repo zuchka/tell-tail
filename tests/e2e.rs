@@ -1424,3 +1424,190 @@ fn wrap_sigint_terminates_cleanly_as_cancelled_without_ghost_running_row() {
     assert_eq!(evs[0]["verdict"], "cancelled");
     assert_eq!(evs[0]["exit_code"], 130);
 }
+
+#[cfg(unix)]
+#[test]
+fn doctor_query_inspect_are_strictly_read_only_and_uninstall_unwraps_mcp_configs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("fresh-data");
+    let sock = tmp.path().join("no.sock");
+
+    // 1. `tt query` and `tt inspect` on a fresh machine MUST create zero files!
+    let q_fresh = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q_fresh.status.success());
+    let qdoc: Value = serde_json::from_slice(&q_fresh.stdout).unwrap();
+    assert_eq!(qdoc["count"], 0);
+    assert!(
+        !data.exists(),
+        "tt query on fresh dir must not create TT_DATA_DIR or events.sqlite3"
+    );
+
+    let insp_fresh = Command::new(tt_bin())
+        .args(["inspect", "1"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!insp_fresh.status.success());
+    assert!(
+        !data.exists(),
+        "tt inspect on fresh dir must not create TT_DATA_DIR"
+    );
+
+    // 2. Seed 3 real events, cleanly checkpoint & remove -wal/-shm, then prove `tt doctor`
+    //    creates ZERO sidecars AND still counts all 3 events on a 0500 read-only dir!
+    let mut pipe = Command::new(tt_bin())
+        .args(["tail", "-", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = pipe.stdin.take().unwrap();
+        writeln!(stdin, "ERROR one\nERROR two\nERROR three").unwrap();
+    }
+    assert!(pipe.wait().unwrap().success());
+
+    let db_path = data.join("events.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+    }
+    let _ = std::fs::remove_file(data.join("events.sqlite3-wal"));
+    let _ = std::fs::remove_file(data.join("events.sqlite3-shm"));
+
+    let doc_out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(doc_out.status.success());
+    let doc: Value = serde_json::from_slice(&doc_out.stdout).unwrap();
+    assert_eq!(doc["total_events"], 3);
+    assert!(
+        !data.join("events.sqlite3-wal").exists() && !data.join("events.sqlite3-shm").exists(),
+        "tt doctor must not create -wal or -shm on a checkpointed WAL DB"
+    );
+
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let doc_ro_out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let q_ro_out = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(doc_ro_out.status.success());
+    let doc_ro: Value = serde_json::from_slice(&doc_ro_out.stdout).unwrap();
+    assert_eq!(
+        doc_ro["total_events"], 3,
+        "tt doctor on 0500 read-only dir must report exact event count, not 0"
+    );
+    assert!(q_ro_out.status.success());
+    let q_ro: Value = serde_json::from_slice(&q_ro_out.stdout).unwrap();
+    assert_eq!(q_ro["count"], 3);
+
+    // 3. `tt uninstall` MUST cleanly unwrap wrapped MCP configs (Codex TOML + Cursor JSON).
+    let codex_cfg = home.join(".codex/config.toml");
+    std::fs::create_dir_all(codex_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &codex_cfg,
+        "[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"-y\", \"server-github\"]\n",
+    )
+    .unwrap();
+    let cursor_cfg = home.join(".cursor/mcp.json");
+    std::fs::create_dir_all(cursor_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &cursor_cfg,
+        r#"{"mcpServers":{"pg":{"command":"node","args":["pg.js"]}}}"#,
+    )
+    .unwrap();
+
+    assert!(
+        Command::new(tt_bin())
+            .args([
+                "mcp-wrap",
+                "--config",
+                codex_cfg.to_str().unwrap(),
+                "--server",
+                "github"
+            ])
+            .env("HOME", &home)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new(tt_bin())
+            .args([
+                "mcp-wrap",
+                "--config",
+                cursor_cfg.to_str().unwrap(),
+                "--server",
+                "pg"
+            ])
+            .env("HOME", &home)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        std::fs::read_to_string(&codex_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(
+        std::fs::read_to_string(&cursor_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+
+    let uninst = Command::new(tt_bin())
+        .args(["uninstall", "--purge"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(uninst.status.success());
+    let uninst_s = String::from_utf8_lossy(&uninst.stdout);
+    assert!(uninst_s.contains("Unwrapped MCP server 'github'"));
+    assert!(uninst_s.contains("Unwrapped MCP server 'pg'"));
+    assert!(
+        !std::fs::read_to_string(&codex_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(
+        !std::fs::read_to_string(&cursor_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(!db_path.exists());
+}

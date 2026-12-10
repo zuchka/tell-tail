@@ -139,6 +139,32 @@ impl Store {
         }
     }
 
+    /// Strictly read-only open of an existing archive without creating directories,
+    /// database files, or `-wal`/`-shm` sidecars on checkpointed or read-only dirs.
+    /// Returns `Ok(None)` when `events.sqlite3` does not exist yet.
+    pub fn open_default_read_only() -> io::Result<Option<Arc<Self>>> {
+        let dir = platform::data_dir()?;
+        let path = dir.join("events.sqlite3");
+        if !path.is_file() {
+            return Ok(None);
+        }
+        Self::open_read_only(&path).map(Some)
+    }
+
+    pub fn open_read_only(path: impl AsRef<Path>) -> io::Result<Arc<Self>> {
+        let path = path.as_ref().to_path_buf();
+        let conn = open_read_only_connection(&path)?;
+        let latest_seq = query_latest_seq(&conn)?;
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        Ok(Arc::new(Self {
+            writer: Mutex::new(conn),
+            reader: None,
+            db_path: Some(path),
+            latest_seq: AtomicU64::new(latest_seq),
+            tx,
+        }))
+    }
+
     /// Subscribe to real-time push events (zero polling!).
     pub fn is_ephemeral(&self) -> bool {
         self.db_path.is_none()
@@ -1208,6 +1234,66 @@ fn fts_escape(input: &str) -> String {
 
 fn sqlite_err(err: rusqlite::Error) -> io::Error {
     io::Error::other(format!("sqlite error: {err}"))
+}
+
+fn open_read_only_connection(path: &Path) -> io::Result<Connection> {
+    let mut wal_os = path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    let has_active_wal = std::fs::metadata(PathBuf::from(wal_os))
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false);
+
+    if has_active_wal
+        && let Ok(conn) = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+    {
+        let _ = conn.busy_timeout(std::time::Duration::from_millis(5000));
+        let _ = conn.execute_batch("PRAGMA query_only = ON;");
+        if query_latest_seq(&conn).is_ok() {
+            return Ok(conn);
+        }
+    }
+
+    // Checkpointed WAL (no active `-wal`) or read-only directory (`0500`):
+    // open with SQLite URI `immutable=1` so SQLite never creates `-wal`/`-shm` sidecars!
+    let uri = sqlite_immutable_uri(path);
+    let conn = Connection::open_with_flags(
+        &uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(sqlite_err)?;
+    let _ = conn.execute_batch("PRAGMA query_only = ON;");
+    Ok(conn)
+}
+
+fn sqlite_immutable_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let normalized = if cfg!(windows) {
+        let slash = raw.replace('\\', "/");
+        if slash.starts_with('/') {
+            slash
+        } else {
+            format!("/{slash}")
+        }
+    } else {
+        raw.into_owned()
+    };
+    let mut encoded = String::with_capacity(normalized.len() + 32);
+    encoded.push_str("file:");
+    for ch in normalized.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '?' => encoded.push_str("%3F"),
+            '#' => encoded.push_str("%23"),
+            c => encoded.push(c),
+        }
+    }
+    encoded.push_str("?mode=ro&immutable=1");
+    encoded
 }
 
 #[cfg(test)]
