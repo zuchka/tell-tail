@@ -1,14 +1,17 @@
 //! Responsive TUI state and layout renderer.
 //!
-//! Solves every TUI regression from Tell-Tail v0.7:
-//! - Wide-but-short IDE terminals (e.g. `160x20`) get a full-width 45%/55% split —
-//!   NEVER hardcoded 48-column clipping!
-//! - Multiline commands preserve real newlines (NEVER `escape_debug()`!).
-//! - Unified diffs get green/coral syntax highlighting.
-//! - Freeze (`Space`) holds the list stably while ingestion continues (zero 410s).
+//! - Wide-but-short IDE terminals (e.g. `160x20`) get a full-width 46%/54% split —
+//!   NEVER hardcoded 48-column clipping.
+//! - Responsive full-width 60s `ACTIVITY` histogram:
+//!   - 2-row stacked Unicode bar chart (16 vertical levels) + time axis on desktop (`>= 24` rows, `>= 76` cols).
+//!   - Auto-collapses cleanly to 1 full-width compact row on smaller panes (`12..23` rows or `< 76` cols).
+//! - Semantic `SourceKind` color chips (`Agents` = Bell Green, `MCP` = Violet, `Logs` = Steel Blue,
+//!   `Procs` = Neutral Slate) grouped cleanly in the Sources bar and fixed-width aligned in Stream rows.
+//! - Multiline commands preserve real newlines, unified diffs get subtle row tints,
+//!   and `[REDACTED:*]` tokens render as Amber chips (all degrading cleanly under `NO_COLOR`).
 
 use crate::{
-    event::{Blob, BlobKind, Event, EventDetail, SourceKind, Verdict},
+    event::{Blob, BlobKind, Event, EventDetail, SourceKind, Verdict, now_ms},
     store::SourceSummary,
     tui::theme::Palette,
 };
@@ -17,7 +20,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Wrap},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,43 +192,56 @@ pub fn draw(frame: &mut Frame<'_>, app: &AppState) {
         return;
     }
 
-    // Header (1) + optional source bar (1 if height >= 16) + Body + Footer (1)
-    let show_sources_bar = area.height >= 16 && !app.sources.is_empty();
-    let constraints = if show_sources_bar {
-        vec![
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(4),
-            Constraint::Length(1),
-        ]
+    // Responsive activity strip height:
+    // - Desktop (>= 24 rows, >= 76 cols): 3 rows (2-row 16-level full-width histogram + time axis)
+    // - Compact panes (12..23 rows or < 76 cols): 1 full-width row
+    // - Tiny (< 12 rows): hidden to preserve Stream/Inspector rows
+    let activity_rows: u16 = if area.height >= 24 && area.width >= 76 {
+        3
+    } else if area.height >= 12 {
+        1
     } else {
-        vec![
-            Constraint::Length(1),
-            Constraint::Min(4),
-            Constraint::Length(1),
-        ]
+        0
     };
+    let show_sources_bar = area.height >= 16 && !app.sources.is_empty();
+
+    let mut constraints = vec![Constraint::Length(1)];
+    if activity_rows > 0 {
+        constraints.push(Constraint::Length(activity_rows));
+    }
+    if show_sources_bar {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.push(Constraint::Min(4));
+    constraints.push(Constraint::Length(1));
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints(constraints)
         .split(area);
 
-    draw_header(frame, chunks[0], app);
+    let mut idx = 0;
+    draw_header(frame, chunks[idx], app);
+    idx += 1;
 
-    let (body_area, footer_area) = if show_sources_bar {
-        draw_sources_bar(frame, chunks[1], app);
-        (chunks[2], chunks[3])
-    } else {
-        (chunks[1], chunks[2])
-    };
+    if activity_rows > 0 {
+        draw_activity_panel(frame, chunks[idx], app, now_ms());
+        idx += 1;
+    }
+    if show_sources_bar {
+        draw_sources_bar(frame, chunks[idx], app);
+        idx += 1;
+    }
+
+    let body_area = chunks[idx];
+    let footer_area = chunks[idx + 1];
 
     // Responsive split: ANY terminal >= 80 columns wide gets side-by-side split,
     // including wide-but-short IDE bottom panes like 160x20!
     if body_area.width >= 80 {
         let panes = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(45), Constraint::Percentage(55)])
+            .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
             .split(body_area);
         draw_stream(frame, panes[0], app);
         draw_inspector(frame, panes[1], app);
@@ -240,30 +256,25 @@ pub fn draw(frame: &mut Frame<'_>, app: &AppState) {
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let p = app.palette;
-    let mode_badge = if app.frozen {
-        Span::styled(" ⏸ FROZEN ", p.verdict(Verdict::Warn))
-    } else {
-        Span::styled(" ● LIVE ", p.verdict(Verdict::Ok))
-    };
+    let rail = p.rail();
 
-    let mut spans = vec![
-        Span::styled(" tt ", p.brand()),
-        Span::styled(&app.title, p.text()),
-        Span::raw("  "),
-        mode_badge,
+    let mut left_spans = vec![
+        Span::styled(" tt ", p.brand_chip()),
+        Span::styled(" ", rail),
+        Span::styled(&app.title, rail.add_modifier(Modifier::BOLD)),
     ];
 
     if app.all_projects {
-        spans.push(Span::styled(" [ALL PROJECTS]", p.accent()));
+        left_spans.push(Span::styled(" [ALL PROJECTS]", p.accent()));
     }
     if app.failed_only {
-        spans.push(Span::styled(" [FAILED ONLY]", p.verdict(Verdict::Failed)));
+        left_spans.push(Span::styled(" [FAILED ONLY]", p.verdict(Verdict::Failed)));
     }
     if let Some(src) = &app.source_filter {
-        spans.push(Span::styled(format!(" [src:{src}]"), p.accent()));
+        left_spans.push(Span::styled(format!(" [src:{src}]"), p.accent()));
     }
     if !app.search_query.is_empty() {
-        spans.push(Span::styled(
+        left_spans.push(Span::styled(
             format!(" [/{}]", app.search_query),
             p.accent(),
         ));
@@ -278,46 +289,400 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             .strip_prefix("http://")
             .unwrap_or(url)
             .trim_end_matches("/auth");
-        spans.push(Span::styled(format!("  web:{safe}"), p.muted()));
+        left_spans.push(Span::styled(format!("  web:{safe}"), p.muted()));
     }
-    spans.push(Span::styled(
-        format!("  ({} events)", app.events.len()),
-        p.muted(),
-    ));
 
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let pill_text = if app.frozen {
+        format!(" ❚❚ FROZEN · {} ", app.events.len())
+    } else {
+        format!(" ● LIVE · {} ", app.events.len())
+    };
+    let pill_style = if app.frozen {
+        p.frozen_pill()
+    } else {
+        p.live_pill()
+    };
+
+    let left_w: usize = left_spans.iter().map(|s| s.content.chars().count()).sum();
+    let right_w = pill_text.chars().count();
+    let total_w = area.width as usize;
+
+    let mut spans = left_spans;
+    if total_w > left_w + right_w {
+        spans.push(Span::styled(" ".repeat(total_w - left_w - right_w), rail));
+    } else {
+        spans.push(Span::styled(" ", rail));
+    }
+    spans.push(Span::styled(pill_text, pill_style));
+
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(rail), area);
 }
 
-fn draw_sources_bar(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
-    let p = app.palette;
-    let mut spans = vec![Span::styled(" Sources: ", p.muted())];
-    for (idx, s) in app.sources.iter().take(6).enumerate() {
-        if idx > 0 {
-            spans.push(Span::styled(" · ", p.muted()));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BucketStatus {
+    Quiet,
+    Ok,
+    Error,
+    Recovery,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActivityBucket {
+    pub count: usize,
+    pub status: BucketStatus,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ActivitySummary {
+    pub buckets: Vec<ActivityBucket>,
+    pub max_count: usize,
+    pub window_events: usize,
+    pub window_errors: usize,
+    pub has_recovery: bool,
+}
+
+/// Bucket events into a 60-second rolling time-strip (oldest on left, newest on right),
+/// preserving exact per-bucket counts, error spikes, and confirmed recoveries.
+pub fn build_activity_summary(
+    events: &[Event],
+    now_ms_val: i64,
+    bucket_count: usize,
+) -> ActivitySummary {
+    const WINDOW_MS: i64 = 60_000;
+    let n = bucket_count.max(1);
+    let newest_ts = events.iter().map(|e| e.ts_ms).max();
+    let end_ms = match newest_ts {
+        Some(ts) if now_ms_val.saturating_sub(ts) > WINDOW_MS => ts,
+        Some(ts) => now_ms_val.max(ts),
+        None => now_ms_val,
+    };
+    let start_ms = end_ms - WINDOW_MS;
+    let bucket_ms = (WINDOW_MS / n as i64).max(1);
+
+    let mut counts = vec![0usize; n];
+    let mut errors = vec![0usize; n];
+    let mut oks = vec![0usize; n];
+    let mut window_events = 0usize;
+    let mut window_errors = 0usize;
+
+    for ev in events {
+        if ev.ts_ms < start_ms || ev.ts_ms > end_ms {
+            continue;
         }
-        let active = app.source_filter.as_deref() == Some(s.source_name.as_str());
-        let name_style = if active { p.brand() } else { p.text() };
-        let icon = match s.source_kind {
-            SourceKind::Agent => "⚡",
-            SourceKind::Mcp => "🔌",
-            SourceKind::Log => "📄",
-            SourceKind::Process => "⚙",
-        };
-        spans.push(Span::styled(format!("{icon}{}", s.source_name), name_style));
-        if s.failed_events > 0 {
-            spans.push(Span::styled(
-                format!("({}!)", s.failed_events),
-                p.verdict(Verdict::Failed),
-            ));
-        } else {
-            spans.push(Span::styled(format!("({})", s.total_events), p.muted()));
+        window_events += 1;
+        let offset = (ev.ts_ms - start_ms).max(0);
+        let idx = ((offset / bucket_ms) as usize).min(n - 1);
+        counts[idx] += 1;
+        match ev.verdict {
+            Verdict::Failed | Verdict::Denied => {
+                errors[idx] += 1;
+                window_errors += 1;
+            }
+            Verdict::Ok => {
+                oks[idx] += 1;
+            }
+            _ => {}
         }
     }
-    if app.sources.len() > 6 {
-        spans.push(Span::styled(
-            format!(" · +{} more", app.sources.len() - 6),
+
+    let max_count = counts.iter().copied().max().unwrap_or(1).max(1);
+    let mut buckets = Vec::with_capacity(n);
+    let mut had_error = false;
+    let mut has_recovery = false;
+    for i in 0..n {
+        let status = if errors[i] > 0 {
+            had_error = true;
+            BucketStatus::Error
+        } else if had_error && oks[i] > 0 {
+            had_error = false;
+            has_recovery = true;
+            BucketStatus::Recovery
+        } else if counts[i] == 0 {
+            BucketStatus::Quiet
+        } else {
+            BucketStatus::Ok
+        };
+        buckets.push(ActivityBucket {
+            count: counts[i],
+            status,
+        });
+    }
+
+    ActivitySummary {
+        buckets,
+        max_count,
+        window_events,
+        window_errors,
+        has_recovery,
+    }
+}
+
+const BLOCK_GLYPHS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+
+fn draw_activity_panel(frame: &mut Frame<'_>, area: Rect, app: &AppState, now_ms_val: i64) {
+    let p = app.palette;
+    let rail = p.rail();
+    let total_w = area.width as usize;
+
+    if area.height >= 3 && total_w >= 76 {
+        // Full-width 2-row stacked Unicode histogram (16 vertical levels) + time axis row!
+        let left_w = 10usize; // " ACTIVITY "
+        let right_w = 18usize; // "  18 in 60s " / "  2 errors  "
+        let chart_cols = total_w.saturating_sub(left_w + right_w).max(16);
+        // Use 2-char chunky bars on wide panes (>= 72 chart cols) so sparse sessions stay bold & crisp
+        let bar_w = if chart_cols >= 72 { 2 } else { 1 };
+        let bucket_count = (chart_cols / bar_w).max(12);
+        let actual_chart_w = bucket_count * bar_w;
+        let pad_after_chart = total_w.saturating_sub(left_w + actual_chart_w + right_w);
+
+        let summary = build_activity_summary(&app.events, now_ms_val, bucket_count);
+        // Scale to 16 vertical units (2 rows × 8 eighths); keep sparse single-event buckets
+        // nicely legible (at least 6/16 when max_count == 1, proportional when bursts occur).
+        let scale_max = summary.max_count.max(2);
+
+        let mut lines: Vec<Line<'static>> = Vec::with_capacity(3);
+        for row_from_bottom in [1usize, 0usize] {
+            let mut spans = Vec::with_capacity(bucket_count + 4);
+            if row_from_bottom == 1 {
+                spans.push(Span::styled(" ACTIVITY ", p.muted()));
+            } else {
+                spans.push(Span::styled(" −60s     ", p.axis()));
+            }
+
+            let row_low = row_from_bottom * 8;
+            for b in &summary.buckets {
+                let units = if b.count == 0 {
+                    0
+                } else {
+                    ((b.count * 16).div_ceil(scale_max)).clamp(2, 16)
+                };
+                let fill = units.saturating_sub(row_low).min(8);
+
+                let (sym, st) = if row_from_bottom == 0 && b.count == 0 {
+                    ("·", p.strip_quiet())
+                } else if fill == 0 {
+                    (" ", rail)
+                } else {
+                    let st = match b.status {
+                        BucketStatus::Error => p.strip_error(),
+                        BucketStatus::Recovery => p.strip_recovery(),
+                        BucketStatus::Ok if row_from_bottom == 0 && fill <= 4 => p.strip_mid(),
+                        BucketStatus::Ok => p.strip_high(),
+                        BucketStatus::Quiet => p.strip_quiet(),
+                    };
+                    (BLOCK_GLYPHS[fill], st)
+                };
+                if bar_w == 2 {
+                    spans.push(Span::styled(format!("{sym}{sym}"), st));
+                } else {
+                    spans.push(Span::styled(sym, st));
+                }
+            }
+
+            if pad_after_chart > 0 {
+                spans.push(Span::styled(" ".repeat(pad_after_chart), rail));
+            }
+
+            if row_from_bottom == 1 {
+                let txt = format!(" {:>4} in 60s ", summary.window_events);
+                spans.push(Span::styled(
+                    format!("{txt:>right_w$}"),
+                    p.text().add_modifier(Modifier::BOLD),
+                ));
+            } else if summary.window_errors > 0 {
+                let err_word = if summary.window_errors == 1 {
+                    "error"
+                } else {
+                    "errors"
+                };
+                let txt = format!(" {} {err_word} ", summary.window_errors);
+                spans.push(Span::styled(format!("{txt:>right_w$}"), p.strip_error()));
+            } else if summary.has_recovery {
+                let txt = " + recovered ";
+                spans.push(Span::styled(format!("{txt:>right_w$}"), p.strip_recovery()));
+            } else {
+                let txt = " 0 errors ";
+                spans.push(Span::styled(format!("{txt:>right_w$}"), p.muted()));
+            }
+            lines.push(Line::from(spans));
+        }
+
+        // Row 3: Clean time axis aligned flush beneath the histogram columns
+        let mid_label = " −30s ";
+        let end_label = " now";
+        let axis_inner = actual_chart_w
+            .saturating_sub(1 + mid_label.chars().count() + end_label.chars().count());
+        let left_dash = axis_inner / 2;
+        let right_dash = axis_inner - left_dash;
+        let axis_str = format!(
+            "└{}{}{}{}",
+            "─".repeat(left_dash),
+            mid_label,
+            "─".repeat(right_dash),
+            end_label
+        );
+        let right_legend = if summary.window_errors > 0 {
+            " ! error · + ok "
+        } else {
+            " 60s window "
+        };
+        let mut axis_spans = vec![
+            Span::styled(" ".repeat(left_w), rail),
+            Span::styled(axis_str, p.axis()),
+        ];
+        if pad_after_chart > 0 {
+            axis_spans.push(Span::styled(" ".repeat(pad_after_chart), rail));
+        }
+        axis_spans.push(Span::styled(format!("{right_legend:>right_w$}"), p.axis()));
+        lines.push(Line::from(axis_spans));
+
+        frame.render_widget(Paragraph::new(lines).style(rail), area);
+        return;
+    }
+
+    // Compact 1-row full-width fallback for short IDE drawers (e.g. 160x20) or narrow panes (48x14)
+    let left_label = " ACTIVITY ";
+    let right_preview_w = if total_w >= 64 { 20 } else { 8 };
+    let chart_cols = total_w
+        .saturating_sub(left_label.chars().count() + right_preview_w)
+        .max(10);
+    let summary = build_activity_summary(&app.events, now_ms_val, chart_cols);
+
+    let mut spans = vec![Span::styled(left_label, p.muted())];
+    for b in &summary.buckets {
+        let (sym, st) = match b.status {
+            BucketStatus::Quiet => ("·", p.strip_quiet()),
+            BucketStatus::Error => ("!", p.strip_error()),
+            BucketStatus::Recovery => ("+", p.strip_recovery()),
+            BucketStatus::Ok => {
+                let lvl = ((b.count * 7).div_ceil(summary.max_count)).clamp(1, 7);
+                let st = if lvl <= 3 {
+                    p.strip_mid()
+                } else {
+                    p.strip_high()
+                };
+                (BLOCK_GLYPHS[lvl + 1], st)
+            }
+        };
+        spans.push(Span::styled(sym, st));
+    }
+
+    let mut right_spans = Vec::new();
+    if total_w >= 64 {
+        right_spans.push(Span::styled(
+            format!(" {} in 60s", summary.window_events),
             p.muted(),
         ));
+        if summary.window_errors > 0 {
+            right_spans.push(Span::styled(" · ", p.muted()));
+            right_spans.push(Span::styled(
+                format!("{}!", summary.window_errors),
+                p.strip_error(),
+            ));
+        }
+        right_spans.push(Span::styled(" ", rail));
+    } else if summary.window_errors > 0 {
+        right_spans.push(Span::styled(
+            format!(" {}! ", summary.window_errors),
+            p.strip_error(),
+        ));
+    } else {
+        right_spans.push(Span::styled(" 60s ", p.muted()));
+    }
+
+    let left_w: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let right_w: usize = right_spans.iter().map(|s| s.content.chars().count()).sum();
+    if total_w > left_w + right_w {
+        spans.push(Span::styled(" ".repeat(total_w - left_w - right_w), rail));
+    }
+    spans.extend(right_spans);
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(rail), area);
+}
+
+/// Group sources by semantic `SourceKind` (`Agents │ MCP │ Logs │ Procs`) so the
+/// color coding is immediately self-documenting on screen, while stopping cleanly
+/// before the right edge without clipping chips mid-word.
+fn draw_sources_bar(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
+    let p = app.palette;
+    let max_w = area.width as usize;
+    let groups: &[(SourceKind, &str)] = &[
+        (SourceKind::Agent, "Agents"),
+        (SourceKind::Mcp, "MCP"),
+        (SourceKind::Log, "Logs"),
+        (SourceKind::Process, "Procs"),
+    ];
+
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1usize;
+    let mut shown = 0usize;
+    let mut groups_drawn = 0usize;
+
+    for &(kind, heading) in groups {
+        let members: Vec<&SourceSummary> = app
+            .sources
+            .iter()
+            .filter(|s| s.source_kind == kind)
+            .collect();
+        if members.is_empty() {
+            continue;
+        }
+
+        let sep = if groups_drawn > 0 { " │ " } else { "" };
+        let header_w = sep.chars().count() + heading.chars().count() + 1;
+        let first_m = members[0];
+        let first_count = if first_m.failed_events > 0 {
+            format!(" {}!", first_m.failed_events)
+        } else {
+            format!(" {}", first_m.total_events)
+        };
+        let first_w = first_m.source_name.chars().count() + 2 + first_count.chars().count();
+        if used + header_w + first_w + 6 > max_w && shown > 0 {
+            break;
+        }
+
+        if !sep.is_empty() {
+            spans.push(Span::styled(sep, p.border_active()));
+        }
+        spans.push(Span::styled(heading, p.category_label(kind)));
+        spans.push(Span::raw(" "));
+        used += header_w;
+        groups_drawn += 1;
+
+        for (idx, s) in members.iter().enumerate() {
+            let count_txt = if s.failed_events > 0 {
+                format!(" {}!", s.failed_events)
+            } else {
+                format!(" {}", s.total_events)
+            };
+            let chip_txt = format!(" {} ", s.source_name);
+            let space_w = usize::from(idx > 0);
+            let item_w = space_w + chip_txt.chars().count() + count_txt.chars().count();
+            let remaining = app.sources.len().saturating_sub(shown + 1);
+            let reserve = if remaining > 0 { 8 } else { 0 };
+            if used + item_w + reserve > max_w && shown > 0 {
+                break;
+            }
+            if idx > 0 {
+                spans.push(Span::raw(" "));
+            }
+            let active = app.source_filter.as_deref() == Some(s.source_name.as_str());
+            spans.push(Span::styled(chip_txt, p.source_chip(s.source_kind, active)));
+            if s.failed_events > 0 {
+                spans.push(Span::styled(count_txt, p.verdict(Verdict::Failed)));
+            } else {
+                spans.push(Span::styled(count_txt, p.muted()));
+            }
+            used += item_w;
+            shown += 1;
+        }
+    }
+
+    let hidden = app.sources.len().saturating_sub(shown);
+    if hidden > 0 {
+        let more = format!(" · +{hidden}");
+        if used + more.chars().count() <= max_w {
+            spans.push(Span::styled(more, p.muted()));
+        }
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -327,7 +692,8 @@ fn draw_stream(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let block = Block::default()
         .title(Span::styled(" Stream ", p.brand()))
         .borders(Borders::ALL)
-        .border_style(p.border());
+        .border_type(BorderType::Rounded)
+        .border_style(p.border_active());
     let inner = block.inner(area);
 
     if app.events.is_empty() {
@@ -378,10 +744,11 @@ fn draw_stream(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         .map(|ev| format_stream_row(ev, max_width, p))
         .collect();
 
+    let highlight_sym = if p.color { "▌ " } else { "› " };
     let list = List::new(items)
         .block(block)
         .highlight_style(p.selected())
-        .highlight_symbol("› ");
+        .highlight_symbol(highlight_sym);
 
     let mut state = ListState::default();
     state.select(Some(
@@ -411,20 +778,44 @@ fn format_stream_row(ev: &Event, max_width: usize, p: Palette) -> ListItem<'_> {
         .map(|c| format!(" exit={c}"))
         .unwrap_or_default();
 
-    let src_tag = truncate_chars(&ev.source_name, 14);
-    let prefix_len = 2 + time_s.len() + 1 + 2 + src_tag.len() + 1 + dur_s.len() + exit_s.len();
-    let summary_budget = max_width.saturating_sub(prefix_len + 2).max(12);
+    // Fixed-width semantic RGB source chip so summaries align in a clean vertical column
+    let chip_width = if max_width >= 54 {
+        11
+    } else if max_width >= 42 {
+        9
+    } else {
+        7
+    };
+    let chip_label = pad_center(&truncate_chars(&ev.source_name, chip_width), chip_width);
+    let chip_style = p.source_chip(ev.source_kind, false);
+
+    // Reserve exact display width: highlight_symbol(2) + badge(2) + time(9) + chip + space(1) + exit + dur
+    let fixed_len = 2 + 2 + time_s.chars().count() + 1 + chip_width + 1;
+    let suffix_len = exit_s.chars().count() + dur_s.chars().count();
+    let show_suffix = max_width >= fixed_len + suffix_len + 10;
+    let summary_budget = if show_suffix {
+        max_width.saturating_sub(fixed_len + suffix_len).max(8)
+    } else {
+        max_width.saturating_sub(fixed_len).max(8)
+    };
     let summary = truncate_chars(&ev.summary, summary_budget);
 
-    let line = Line::from(vec![
+    let mut spans = vec![
         Span::styled(format!("{badge} "), p.verdict(ev.verdict)),
         Span::styled(format!("{time_s} "), p.muted()),
-        Span::styled(format!("{src_tag} "), p.accent()),
+        Span::styled(chip_label, chip_style),
+        Span::raw(" "),
         Span::styled(summary, p.text()),
-        Span::styled(exit_s, p.verdict(Verdict::Failed)),
-        Span::styled(dur_s, p.muted()),
-    ]);
-    ListItem::new(line)
+    ];
+    if show_suffix {
+        if !exit_s.is_empty() {
+            spans.push(Span::styled(exit_s, p.verdict(Verdict::Failed)));
+        }
+        if !dur_s.is_empty() {
+            spans.push(Span::styled(dur_s, p.muted()));
+        }
+    }
+    ListItem::new(Line::from(spans))
 }
 
 fn draw_inspector(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
@@ -433,6 +824,7 @@ fn draw_inspector(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let block = Block::default()
         .title(Span::styled(title, p.brand()))
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .border_style(p.border());
 
     let Some(detail) = &app.selected_detail else {
@@ -462,13 +854,17 @@ pub fn build_inspector_lines(
     let ev = &detail.event;
     let mut lines: Vec<Line<'static>> = Vec::new();
 
-    // Header verdict + source + tool + timing — ALWAYS visible on line 1 (never pushed below fold!)
+    // Header verdict pill + semantic source chip + tool + timing — ALWAYS visible on line 1
     let mut header = vec![
         Span::styled(
-            format!("[{}] ", ev.verdict.as_str().to_uppercase()),
-            p.verdict(ev.verdict),
+            format!(" {} ", ev.verdict.as_str().to_uppercase()),
+            p.verdict_pill(ev.verdict),
         ),
-        Span::styled(ev.source_name.clone(), p.brand()),
+        Span::raw(" "),
+        Span::styled(
+            format!(" {} ", ev.source_name),
+            p.source_chip(ev.source_kind, false),
+        ),
     ];
     if let Some(tool) = &ev.tool_name {
         header.push(Span::styled(format!(" · {tool}"), p.text()));
@@ -487,7 +883,12 @@ pub fn build_inspector_lines(
     lines.push(Line::from(header));
 
     // Compact metadata row
-    let mut meta = format!("seq #{} · {}", ev.seq, format_hms(ev.ts_ms));
+    let mut meta = format!(
+        "seq #{} · {} · {}",
+        ev.seq,
+        format_hms(ev.ts_ms),
+        ev.source_kind.as_str()
+    );
     if let Some(host) = ev.host_status {
         meta.push_str(&format!(" · host:{}", host.as_str()));
     }
@@ -498,7 +899,11 @@ pub fn build_inspector_lines(
         meta.push_str(&format!(" · id:{}", truncate_chars(cid, 20)));
     }
     lines.push(Line::from(Span::styled(meta, p.muted())));
-    lines.push(Line::from(Span::styled(ev.summary.clone(), p.text())));
+    lines.push(Line::from(highlight_redacted_spans(
+        &ev.summary,
+        p.text(),
+        p,
+    )));
 
     if matches!(tab, InspectorTab::All | InspectorTab::Input)
         && let Some(inp) = &detail.input
@@ -535,11 +940,39 @@ fn section_header(label: &str, truncated: bool, p: Palette) -> Line<'static> {
     ))
 }
 
-/// Renders multiline blobs preserving REAL newlines, colored unified diffs,
-/// formatted commands, and highlighted stack-trace error frames.
+/// Split any line containing `[REDACTED]` or `[REDACTED:<kind>]` into spans so
+/// scrubbed secrets stand out clearly as Amber chips without altering underlying text.
+pub fn highlight_redacted_spans(line: &str, base: Style, p: Palette) -> Vec<Span<'static>> {
+    if !line.contains("[REDACTED") {
+        return vec![Span::styled(line.to_string(), base)];
+    }
+    let mut spans = Vec::new();
+    let mut rest = line;
+    while let Some(start) = rest.find("[REDACTED") {
+        if start > 0 {
+            spans.push(Span::styled(rest[..start].to_string(), base));
+        }
+        let after = &rest[start..];
+        if let Some(end_rel) = after.find(']') {
+            let token = &after[..=end_rel];
+            spans.push(Span::styled(token.to_string(), p.redacted_chip()));
+            rest = &after[end_rel + 1..];
+        } else {
+            spans.push(Span::styled(after.to_string(), base));
+            rest = "";
+            break;
+        }
+    }
+    if !rest.is_empty() {
+        spans.push(Span::styled(rest.to_string(), base));
+    }
+    spans
+}
+
+/// Renders multiline blobs preserving REAL newlines, tinted unified diffs,
+/// formatted commands, highlighted `[REDACTED:*]` chips, and stack-trace error frames.
 fn render_blob_lines(blob: &Blob, p: Palette, out: &mut Vec<Line<'static>>) {
     for raw_line in blob.content.lines() {
-        let line_str = raw_line.to_string();
         let style: Style = match blob.kind {
             BlobKind::Diff => {
                 if raw_line.starts_with('+') && !raw_line.starts_with("+++") {
@@ -562,6 +995,7 @@ fn render_blob_lines(blob: &Blob, p: Palette, out: &mut Vec<Line<'static>>) {
                 if t.starts_with("Caused by:")
                     || t.starts_with("FAILED")
                     || t.starts_with("Error:")
+                    || t.starts_with("ERROR")
                     || t.starts_with("AssertionError")
                     || t.starts_with("ValueError")
                     || t.contains("panicked at")
@@ -575,12 +1009,13 @@ fn render_blob_lines(blob: &Blob, p: Palette, out: &mut Vec<Line<'static>>) {
             }
             BlobKind::Json => p.text(),
         };
-        out.push(Line::from(Span::styled(line_str, style)));
+        out.push(Line::from(highlight_redacted_spans(raw_line, style, p)));
     }
 }
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
     let p = app.palette;
+    let rail = p.rail();
     if app.search_editing {
         let line = Line::from(vec![
             Span::styled(" /", p.brand()),
@@ -588,28 +1023,56 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             Span::styled("█  ", p.brand()),
             Span::styled("Enter apply · Esc cancel", p.muted()),
         ]);
-        frame.render_widget(Paragraph::new(line), area);
+        frame.render_widget(Paragraph::new(line).style(rail), area);
         return;
     }
 
     if let Some(flash) = &app.status_flash {
         frame.render_widget(
-            Paragraph::new(Span::styled(format!(" {flash}"), p.brand())),
+            Paragraph::new(Span::styled(format!(" ✓ {flash}"), p.brand())).style(rail),
             area,
         );
         return;
     }
 
-    let help = if area.width < 80 {
+    let pairs: &[(&str, &str)] = if area.width < 80 {
         if app.narrow_inspect {
-            " Esc Back · J/K Scroll · Tab View · y Copy · q Quit"
+            &[
+                ("Esc", "Back"),
+                ("J/K", "Scroll"),
+                ("Tab", "View"),
+                ("y", "Copy"),
+                ("q", "Quit"),
+            ]
         } else {
-            " ↑↓ Move · Enter Inspect · / Search · f Fail · a All · Space Freeze · q Quit"
+            &[
+                ("↑↓", "Move"),
+                ("↵", "Inspect"),
+                ("/", "Search"),
+                ("Space", "Freeze"),
+                ("q", "Quit"),
+            ]
         }
     } else {
-        " ↑↓/jk Select · J/K Scroll · Tab View · / Search · f Failed · s Source · a All · Space Freeze · y Copy · q Quit"
+        &[
+            ("↑↓", "Select"),
+            ("Space", "Freeze"),
+            ("/", "Search"),
+            ("f", "Failed"),
+            ("s", "Source"),
+            ("a", "All"),
+            ("Tab", "View"),
+            ("y", "Copy"),
+            ("q", "Quit"),
+        ]
     };
-    frame.render_widget(Paragraph::new(Span::styled(help, p.muted())), area);
+
+    let mut spans = vec![Span::styled(" ", rail)];
+    for (key, label) in pairs {
+        spans.push(Span::styled(format!(" {key} "), p.keycap()));
+        spans.push(Span::styled(format!(" {label}  "), p.muted()));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(rail), area);
 }
 
 pub fn format_hms(ts_ms: i64) -> String {
@@ -661,6 +1124,17 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
         out.push('…');
         out
     }
+}
+
+fn pad_center(s: &str, width: usize) -> String {
+    let len = s.chars().count();
+    if len >= width {
+        return s.to_string();
+    }
+    let total = width - len;
+    let left = total / 2;
+    let right = total - left;
+    format!("{}{}{}", " ".repeat(left), s, " ".repeat(right))
 }
 
 #[cfg(test)]
@@ -729,7 +1203,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_short_ide_terminal_160x20_renders_split_view_with_multiline_command_and_diff() {
+    fn wide_short_ide_terminal_160x20_renders_split_view_with_compact_1row_activity() {
         let detail = sample_detail();
         let mut app = AppState::new("my-repo".into(), Palette::plain());
         app.events.push(detail.event.clone());
@@ -739,6 +1213,9 @@ mod tests {
         // Both Stream and Inspect must be side-by-side in 160x20 (NO 48-col fallback!)
         assert!(screen.contains("Stream"));
         assert!(screen.contains("Inspect [All]"));
+        // Compact 1-row ACTIVITY strip on short (<24 row) IDE panes (no −30s axis taking extra rows)
+        assert!(screen.contains("ACTIVITY"));
+        assert!(!screen.contains("−30s"));
         // Real multiline command — NEVER escape_debug() literal `\n`!
         assert!(screen.contains("set -euo pipefail"));
         assert!(screen.contains("cargo test --lib"));
@@ -746,6 +1223,43 @@ mod tests {
         // Diff content visible right away (never pushed below fold!)
         assert!(screen.contains("+let ok = true;"));
         assert!(screen.contains("exit 101"));
+    }
+
+    #[test]
+    fn desktop_124x28_renders_2row_histogram_time_axis_and_grouped_sources() {
+        let detail = sample_detail();
+        let mut app = AppState::new("acme-api".into(), Palette::plain());
+        app.events.push(detail.event.clone());
+        app.selected_detail = Some(detail);
+        app.sources = vec![
+            SourceSummary {
+                source_name: "codex".into(),
+                source_kind: SourceKind::Agent,
+                total_events: 4,
+                failed_events: 1,
+            },
+            SourceSummary {
+                source_name: "postgres".into(),
+                source_kind: SourceKind::Mcp,
+                total_events: 2,
+                failed_events: 0,
+            },
+            SourceSummary {
+                source_name: "api.log".into(),
+                source_kind: SourceKind::Log,
+                total_events: 3,
+                failed_events: 0,
+            },
+        ];
+
+        let screen = render_text(124, 28, &app);
+        assert!(screen.contains("ACTIVITY"));
+        assert!(screen.contains("−60s"));
+        assert!(screen.contains("−30s"));
+        assert!(screen.contains("now"));
+        assert!(screen.contains("Agents"));
+        assert!(screen.contains("MCP"));
+        assert!(screen.contains("Logs"));
     }
 
     #[test]
@@ -757,6 +1271,7 @@ mod tests {
 
         let stream_screen = render_text(48, 14, &app);
         assert!(stream_screen.contains("Stream"));
+        assert!(stream_screen.contains("ACTIVITY"));
         assert!(stream_screen.contains("codex"));
 
         app.narrow_inspect = true;
@@ -778,5 +1293,75 @@ mod tests {
         assert!(screen.contains("14 recent event(s) in other folders"));
         assert!(screen.contains("Press 'a' to toggle All Projects"));
         assert!(screen.contains("Logs: 0 .log files"));
+    }
+
+    #[test]
+    fn activity_strip_marks_failures_and_confirmed_recoveries() {
+        let base_ts = 1_733_700_060_000i64;
+        let mut ev_ok_early = sample_detail().event;
+        ev_ok_early.ts_ms = base_ts - 40_000;
+        ev_ok_early.verdict = Verdict::Ok;
+
+        let mut ev_fail = sample_detail().event;
+        ev_fail.ts_ms = base_ts - 10_000;
+        ev_fail.verdict = Verdict::Failed;
+
+        let mut ev_recover = sample_detail().event;
+        ev_recover.ts_ms = base_ts - 2_000;
+        ev_recover.verdict = Verdict::Ok;
+
+        let summary = build_activity_summary(&[ev_recover, ev_fail, ev_ok_early], base_ts, 30);
+        assert_eq!(summary.buckets.len(), 30);
+        assert_eq!(summary.window_events, 3);
+        assert_eq!(summary.window_errors, 1);
+        assert!(summary.has_recovery);
+        assert!(
+            summary
+                .buckets
+                .iter()
+                .any(|b| b.status == BucketStatus::Error)
+        );
+        assert!(
+            summary
+                .buckets
+                .iter()
+                .any(|b| b.status == BucketStatus::Recovery)
+        );
+    }
+
+    #[test]
+    fn semantic_source_chip_groups_all_agents_mcps_and_logs_consistently() {
+        let p = Palette { color: true };
+        assert_eq!(
+            p.source_chip(SourceKind::Agent, false),
+            p.source_chip(SourceKind::Agent, false)
+        );
+        assert_ne!(
+            p.source_chip(SourceKind::Agent, false),
+            p.source_chip(SourceKind::Mcp, false)
+        );
+        assert_ne!(
+            p.source_chip(SourceKind::Mcp, false),
+            p.source_chip(SourceKind::Log, false)
+        );
+        assert_ne!(
+            p.source_chip(SourceKind::Agent, false),
+            p.source_chip(SourceKind::Log, false)
+        );
+    }
+
+    #[test]
+    fn redacted_tokens_highlight_as_distinct_spans() {
+        let p = Palette { color: true };
+        let spans = highlight_redacted_spans(
+            "Authorization: Bearer [REDACTED:openai] and [REDACTED:secret]",
+            p.text(),
+            p,
+        );
+        assert_eq!(spans.len(), 4);
+        assert_eq!(spans[1].content, "[REDACTED:openai]");
+        assert_eq!(spans[1].style, p.redacted_chip());
+        assert_eq!(spans[3].content, "[REDACTED:secret]");
+        assert_eq!(spans[3].style, p.redacted_chip());
     }
 }

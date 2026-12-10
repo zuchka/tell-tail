@@ -332,7 +332,13 @@ fn refresh_state(
     project_id: Option<&str>,
     project_path_prefix: Option<&str>,
 ) -> io::Result<()> {
-    let prev_seq = app.selected_seq();
+    // Follow the newest event automatically while LIVE at row 0; pin the inspected event
+    // whenever the user scrolls down (`selected_idx > 0`) or freezes (`Space`).
+    let prev_seq = if app.selected_idx > 0 || app.frozen {
+        app.selected_seq()
+    } else {
+        None
+    };
     let active_project = (!app.all_projects).then_some(project_id).flatten();
     let active_prefix = (!app.all_projects).then_some(project_path_prefix).flatten();
     let filter = QueryFilter {
