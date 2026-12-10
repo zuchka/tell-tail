@@ -11,7 +11,7 @@ use crate::{
             multiline::{GroupedRecord, MultilineGrouper},
         },
     },
-    platform,
+    ipc, platform,
     store::Store,
 };
 use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -32,6 +32,7 @@ const MAX_LINE_BYTES: usize = 1024 * 1024;
 pub const MAX_DISCOVER_FILES: usize = 16;
 const MAX_DISCOVER_DIRS: usize = 12;
 const MAX_DISCOVER_DEPTH: usize = 4;
+const MAX_KNOWN_OFFSETS: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct WatchLogConfig {
@@ -69,6 +70,7 @@ struct WakeState {
 struct FileFollower {
     cfg: WatchLogConfig,
     offset: u64,
+    line_cursor: u64,
     identity: Option<(u64, u64)>,
     framer: Framer,
     classifier: Classifier,
@@ -80,7 +82,20 @@ impl FileFollower {
         Self {
             cfg,
             offset: 0,
+            line_cursor: 0,
             identity: None,
+            framer: Framer::new(MAX_LINE_BYTES),
+            classifier: Classifier,
+            grouper: MultilineGrouper::default(),
+        }
+    }
+
+    fn new_at_offset(cfg: WatchLogConfig, identity: (u64, u64), offset: u64) -> Self {
+        Self {
+            cfg,
+            offset,
+            line_cursor: offset,
+            identity: Some(identity),
             framer: Framer::new(MAX_LINE_BYTES),
             classifier: Classifier,
             grouper: MultilineGrouper::default(),
@@ -101,6 +116,7 @@ impl FileFollower {
         {
             self.identity = Some(platform::file_identity(&meta));
             self.offset = if self.cfg.from_start { 0 } else { meta.len() };
+            self.line_cursor = self.offset;
             drop(file);
             if self.cfg.from_start {
                 return self.drain();
@@ -128,13 +144,16 @@ impl FileFollower {
             }
             self.framer.clear();
             self.offset = 0;
+            self.line_cursor = 0;
             self.identity = Some(path_id);
         } else if self.identity.is_none() {
             self.identity = Some(path_id);
             self.offset = 0;
+            self.line_cursor = 0;
         } else if file_len < self.offset {
             // Copytruncate shrinkage
             self.offset = 0;
+            self.line_cursor = 0;
             self.framer.clear();
         }
 
@@ -154,23 +173,28 @@ impl FileFollower {
                     self.offset += n as u64;
                     let classifier = &self.classifier;
                     let grouper = &mut self.grouper;
-                    self.framer.feed(&buf[..n], |line, oversized| {
-                        if oversized {
-                            raw_records.push(GroupedRecord {
-                                severity: Severity::Unknown,
-                                headline: "[oversized log line skipped]".into(),
-                                body: None,
-                                line_count: 1,
-                            });
-                            return;
-                        }
-                        let text = String::from_utf8_lossy(line);
-                        if text.trim().is_empty() {
-                            return;
-                        }
-                        let sev = classifier.classify(line).level;
-                        raw_records.extend(grouper.push(sev, &text));
-                    });
+                    let line_cursor = &mut self.line_cursor;
+                    self.framer
+                        .feed_counted(&buf[..n], |line, oversized, consumed| {
+                            let start_offset = *line_cursor;
+                            *line_cursor = line_cursor.saturating_add(consumed);
+                            if oversized {
+                                raw_records.push(GroupedRecord {
+                                    severity: Severity::Unknown,
+                                    headline: "[oversized log line skipped]".into(),
+                                    body: None,
+                                    line_count: 1,
+                                    start_offset,
+                                });
+                                return;
+                            }
+                            let text = String::from_utf8_lossy(line);
+                            if text.trim().is_empty() {
+                                return;
+                            }
+                            let sev = classifier.classify(line);
+                            raw_records.extend(grouper.push_at(sev, &text, start_offset));
+                        });
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -192,11 +216,14 @@ impl FileFollower {
         let mut out = Vec::new();
         let classifier = &self.classifier;
         let grouper = &mut self.grouper;
-        self.framer.finish(|line, oversized| {
+        let line_cursor = &mut self.line_cursor;
+        self.framer.finish_counted(|line, oversized, consumed| {
+            let start_offset = *line_cursor;
+            *line_cursor = line_cursor.saturating_add(consumed);
             if !oversized && !line.is_empty() {
                 let text = String::from_utf8_lossy(line);
-                let sev = classifier.classify(line).level;
-                for rec in grouper.push(sev, &text) {
+                let sev = classifier.classify(line);
+                for rec in grouper.push_at(sev, &text, start_offset) {
                     out.push(rec);
                 }
             }
@@ -215,13 +242,20 @@ impl FileFollower {
                 (rec.headline.len() > 200 || rec.severity.is_failure())
                     .then(|| RawBlob::new(BlobKind::Output, rec.headline.clone()))
             });
+        // Deterministic `(dev, ino, byte_offset, headline_hash8)` identity lets SQLite
+        // deduplicate identical log lines across concurrent `tt watch`/`tt tail` windows
+        // without creating a shadow cache or failing on copytruncate reuse of offset 0.
+        let call_id = self.identity.map(|(dev, ino)| {
+            let hash = blake3::hash(rec.headline.as_bytes()).to_hex();
+            format!("log:{dev}:{ino}:{}:{}", rec.start_offset, &hash[..8])
+        });
         NewEvent {
             ts_ms: now_ms(),
             project_id: self.cfg.project_id.clone(),
             source_kind: SourceKind::Log,
             source_name: self.cfg.label.clone(),
             session_id: None,
-            call_id: None,
+            call_id,
             parent_call_id: None,
             event_kind: EventKind::LogRecord,
             tool_name: None,
@@ -374,19 +408,39 @@ pub fn spawn_log_watcher(
     }))
 }
 
+fn deliver_log_batch(
+    batch: Vec<NewEvent>,
+    store: &Store,
+    is_primary: Option<&watch::Receiver<bool>>,
+) {
+    if batch.is_empty() {
+        return;
+    }
+    if is_primary.is_some_and(|r| !*r.borrow()) && !store.is_ephemeral() {
+        for ev in batch {
+            ipc::deliver_event_best_effort(ev, Some(store));
+        }
+    } else {
+        let _ = store.ingest_batch(batch);
+    }
+}
+
 /// Unified, FD-bounded project `.log` watcher:
 /// Uses ONE `notify::RecommendedWatcher` on ONE blocking thread, capping watched
 /// directories (`<= 12`) and watched `.log` files (`<= 16`, newest mtime first),
-/// holding ZERO open `File` handles when idle, and confining opens with `O_NOFOLLOW`.
-pub fn spawn_project_log_watcher(
+/// holding ZERO open `File` handles when idle, confining opens with `O_NOFOLLOW`,
+/// and preserving byte offsets across `>16` eviction churn so files never replay byte 0.
+pub fn spawn_project_log_watcher_with_role(
     root: PathBuf,
     project_id: Option<String>,
     from_start: bool,
     store: Arc<Store>,
+    is_primary: Option<watch::Receiver<bool>>,
     shutdown: watch::Receiver<bool>,
 ) -> io::Result<(usize, tokio::task::JoinHandle<()>)> {
-    let initial_logs = discover_project_logs(&root);
-    let initial_count = initial_logs.len();
+    let initial_all = discover_project_logs_detailed(&root, MAX_KNOWN_OFFSETS);
+    let initial_count = initial_all.len().min(MAX_DISCOVER_FILES);
+    let mut has_overflow = initial_all.len() > MAX_DISCOVER_FILES;
 
     let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
     let notify_sig = signal.clone();
@@ -414,17 +468,27 @@ pub fn spawn_project_log_watcher(
 
     let handle = tokio::task::spawn_blocking(move || {
         let mut followers: HashMap<PathBuf, FileFollower> = HashMap::new();
+        let mut known_offsets: HashMap<PathBuf, ((u64, u64), u64)> = HashMap::new();
         let mut watched_dirs: HashSet<PathBuf> = HashSet::new();
         let mut watched_files: HashSet<PathBuf> = HashSet::new();
 
+        // Seed pre-startup EOF offsets for ALL discovered `.log` files (0 extra FDs!)
+        // so files beyond the top-16 watch cap never replay pre-startup history if promoted.
+        if !from_start {
+            for (path, id, len) in &initial_all {
+                known_offsets.insert(path.clone(), (*id, *len));
+            }
+        }
+
         // Register initial top <= 16 discovered `.log` files.
-        for path in initial_logs {
+        for (path, _, _) in initial_all.into_iter().take(MAX_DISCOVER_FILES) {
             let mut cfg = WatchLogConfig::for_file(path.clone(), project_id.clone(), from_start);
             cfg.project_root = Some(root.clone());
             let mut follower = FileFollower::new(cfg);
             let init_events = follower.init();
-            if !init_events.is_empty() {
-                let _ = store.ingest_batch(init_events);
+            deliver_log_batch(init_events, &store, is_primary.as_ref());
+            if let Some(id) = follower.identity {
+                known_offsets.insert(path.clone(), (id, follower.line_cursor));
             }
             followers.insert(path, follower);
         }
@@ -438,12 +502,13 @@ pub fn spawn_project_log_watcher(
 
         let mut last_rescan = Instant::now();
         let rescan_debounce = Duration::from_millis(200);
+        let overflow_poll = Duration::from_secs(2);
         let mut rescan_pending = false;
         let (lock, cvar) = &*signal;
 
         loop {
             let has_pending_multiline = followers.values().any(|f| f.grouper.has_pending());
-            let timeout = match (has_pending_multiline, rescan_pending) {
+            let mut timeout = match (has_pending_multiline, rescan_pending) {
                 (true, true) => Some(
                     Duration::from_millis(70)
                         .min(rescan_debounce.saturating_sub(last_rescan.elapsed())),
@@ -452,6 +517,13 @@ pub fn spawn_project_log_watcher(
                 (false, true) => Some(rescan_debounce.saturating_sub(last_rescan.elapsed())),
                 (false, false) => None,
             };
+            if has_overflow {
+                let rem = overflow_poll.saturating_sub(last_rescan.elapsed());
+                timeout = Some(match timeout {
+                    Some(cur) => cur.min(rem),
+                    None => rem,
+                });
+            }
             let (should_stop, woke) = {
                 let guard = lock.lock().unwrap();
                 let mut st = if let Some(dur) = timeout {
@@ -472,13 +544,13 @@ pub fn spawn_project_log_watcher(
                 for follower in followers.values_mut() {
                     tail.extend(follower.flush_all());
                 }
-                if !tail.is_empty() {
-                    let _ = store.ingest_batch(tail);
-                }
+                deliver_log_batch(tail, &store, is_primary.as_ref());
                 break;
             }
 
-            let due_rescan = (woke || rescan_pending) && last_rescan.elapsed() >= rescan_debounce;
+            let overflow_due = has_overflow && last_rescan.elapsed() >= overflow_poll;
+            let due_rescan = ((woke || rescan_pending) && last_rescan.elapsed() >= rescan_debounce)
+                || overflow_due;
             if woke && !due_rescan {
                 rescan_pending = true;
             }
@@ -490,17 +562,61 @@ pub fn spawn_project_log_watcher(
                 if due_rescan {
                     rescan_pending = false;
                     last_rescan = Instant::now();
-                    let discovered = discover_project_logs(&root);
-                    let desired_set: HashSet<PathBuf> = discovered.iter().cloned().collect();
-                    followers.retain(|p, _| desired_set.contains(p));
-                    for path in discovered {
+                    let discovered_all = discover_project_logs_detailed(&root, MAX_KNOWN_OFFSETS);
+                    has_overflow = discovered_all.len() > MAX_DISCOVER_FILES;
+                    let top: Vec<_> = discovered_all
+                        .into_iter()
+                        .take(MAX_DISCOVER_FILES)
+                        .collect();
+                    let desired_set: HashSet<PathBuf> =
+                        top.iter().map(|(p, _, _)| p.clone()).collect();
+
+                    // Save exact byte offsets before evicting displaced followers so
+                    // re-admitted files resume cleanly instead of replaying from byte 0.
+                    let evicted: Vec<PathBuf> = followers
+                        .keys()
+                        .filter(|p| !desired_set.contains(*p))
+                        .cloned()
+                        .collect();
+                    let mut evict_flushed = Vec::new();
+                    for p in evicted {
+                        if let Some(mut f) = followers.remove(&p) {
+                            if let Some(ev) = f.grouper.flush().map(|r| f.to_event(r)) {
+                                evict_flushed.push(ev);
+                            }
+                            if let Some(id) = f.identity {
+                                if known_offsets.len() >= MAX_KNOWN_OFFSETS
+                                    && !known_offsets.contains_key(&p)
+                                    && let Some(first) = known_offsets.keys().next().cloned()
+                                {
+                                    known_offsets.remove(&first);
+                                }
+                                known_offsets.insert(p, (id, f.line_cursor));
+                            }
+                        }
+                    }
+                    deliver_log_batch(evict_flushed, &store, is_primary.as_ref());
+
+                    for (path, cur_id, cur_len) in top {
                         if let std::collections::hash_map::Entry::Vacant(e) =
                             followers.entry(path.clone())
                         {
-                            // Newly created after startup -> read from byte 0 so initial lines aren't lost.
-                            let mut cfg = WatchLogConfig::for_file(path, project_id.clone(), true);
+                            let mut cfg =
+                                WatchLogConfig::for_file(path.clone(), project_id.clone(), true);
                             cfg.project_root = Some(root.clone());
-                            e.insert(FileFollower::new(cfg));
+                            let follower = match known_offsets.get(&path) {
+                                Some(&(saved_id, saved_off))
+                                    if saved_id == cur_id && saved_off <= cur_len =>
+                                {
+                                    FileFollower::new_at_offset(cfg, saved_id, saved_off)
+                                }
+                                _ => {
+                                    // Brand-new file created after startup (or rotated/truncated):
+                                    // read from byte 0 so initial lines are never lost.
+                                    FileFollower::new(cfg)
+                                }
+                            };
+                            e.insert(follower);
                         }
                     }
                     sync_project_watches(
@@ -518,6 +634,9 @@ pub fn spawn_project_log_watcher(
                 for (path, follower) in followers.iter_mut() {
                     let prev_id = follower.identity;
                     batch.extend(follower.drain());
+                    if let Some(id) = follower.identity {
+                        known_offsets.insert(path.clone(), (id, follower.line_cursor));
+                    }
                     if follower.identity != prev_id {
                         rotated_paths.push(path.clone());
                     }
@@ -529,9 +648,7 @@ pub fn spawn_project_log_watcher(
                         watched_files.insert(path);
                     }
                 }
-                if !batch.is_empty() {
-                    let _ = store.ingest_batch(batch);
-                }
+                deliver_log_batch(batch, &store, is_primary.as_ref());
             }
             if !woke {
                 let mut flushed = Vec::new();
@@ -540,9 +657,7 @@ pub fn spawn_project_log_watcher(
                         flushed.push(ev);
                     }
                 }
-                if !flushed.is_empty() {
-                    let _ = store.ingest_batch(flushed);
-                }
+                deliver_log_batch(flushed, &store, is_primary.as_ref());
             }
         }
     });
@@ -655,7 +770,7 @@ where
             if text.trim().is_empty() {
                 return;
             }
-            let sev = classifier.classify(line).level;
+            let sev = classifier.classify(line);
             for rec in grouper.push(sev, &text) {
                 batch.push(grouped_to_event(rec, source_name, project_id.clone()));
             }
@@ -666,7 +781,7 @@ where
     framer.finish(|line, oversized| {
         if !oversized && !line.is_empty() {
             let text = String::from_utf8_lossy(line);
-            let sev = classifier.classify(line).level;
+            let sev = classifier.classify(line);
             for rec in grouper.push(sev, &text) {
                 tail.push(grouped_to_event(rec, source_name, project_id.clone()));
             }
@@ -712,9 +827,8 @@ fn grouped_to_event(rec: GroupedRecord, source_name: &str, project_id: Option<St
 /// Discover safe regular `.log` files under a project directory,
 /// skipping hidden dirs, build caches, symlinks, and `.jsonl` data fixtures
 /// (pass `.jsonl`/`.ndjson` explicitly via `--add` if desired).
-/// Returns at most `MAX_DISCOVER_FILES` (16), prioritizing most recently modified files.
-pub fn discover_project_logs(root: &Path) -> Vec<PathBuf> {
-    let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
+fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u64, u64), u64)> {
+    let mut candidates: Vec<(SystemTime, PathBuf, (u64, u64), u64)> = Vec::new();
     let skip_dirs = [
         ".git",
         "node_modules",
@@ -754,20 +868,23 @@ pub fn discover_project_logs(root: &Path) -> Vec<PathBuf> {
                     .and_then(|e| e.to_str())
                     .unwrap_or("")
                     .to_ascii_lowercase();
-                if ext == "log" {
-                    let mtime = entry
-                        .metadata()
-                        .ok()
-                        .and_then(|m| m.modified().ok())
-                        .unwrap_or(SystemTime::UNIX_EPOCH);
-                    candidates.push((mtime, path));
+                if ext == "log"
+                    && let Ok(meta) = entry.metadata()
+                {
+                    let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    let id = platform::file_identity(&meta);
+                    let len = meta.len();
+                    candidates.push((mtime, path, id, len));
                 }
             }
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    candidates.truncate(MAX_DISCOVER_FILES);
-    candidates.into_iter().map(|(_, p)| p).collect()
+    candidates.truncate(limit);
+    candidates
+        .into_iter()
+        .map(|(_, p, id, len)| (p, id, len))
+        .collect()
 }
 
 #[cfg(test)]
@@ -840,7 +957,7 @@ mod tests {
             )
             .unwrap();
         }
-        let discovered = discover_project_logs(&root);
+        let discovered = discover_project_logs_detailed(&root, MAX_DISCOVER_FILES);
         assert_eq!(discovered.len(), MAX_DISCOVER_FILES);
 
         // Also test dynamic creation inside an initially empty project.
@@ -850,11 +967,12 @@ mod tests {
         let mut rx = store.subscribe();
         let (stop_tx, stop_rx) = watch::channel(false);
 
-        let (init_cnt, handle) = spawn_project_log_watcher(
+        let (init_cnt, handle) = spawn_project_log_watcher_with_role(
             root2.clone(),
             Some("proj_dyn".into()),
             true,
             store.clone(),
+            None,
             stop_rx,
         )
         .unwrap();
@@ -880,5 +998,96 @@ mod tests {
         let _ = stop_tx.send(true);
         let _ = handle.await;
         assert!(saw, "expected dynamically created logs/dev.log event");
+    }
+
+    #[tokio::test]
+    async fn project_log_watcher_over_16_files_never_replays_history_on_churn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        // Create 17 `.log` files with 3 pre-existing lines each (ordered oldest svc_00 -> newest svc_16).
+        for i in 0..17 {
+            let p = root.join(format!("svc_{i:02}.log"));
+            std::fs::write(
+                &p,
+                format!("ERROR svc_{i:02} old_0\nERROR svc_{i:02} old_1\nERROR svc_{i:02} old_2\n"),
+            )
+            .unwrap();
+            let ts = filetime_unix(1_700_000_000 + i as i64 * 10);
+            set_mtime(&p, ts);
+        }
+
+        let store = Store::ephemeral().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let (init_cnt, handle) = spawn_project_log_watcher_with_role(
+            root.clone(),
+            Some("proj_17".into()),
+            false,
+            store.clone(),
+            None,
+            stop_rx,
+        )
+        .unwrap();
+        assert_eq!(init_cnt, MAX_DISCOVER_FILES);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(store.query(&QueryFilter::default()).unwrap().is_empty());
+
+        // Append 1 live line to unwatched #17 (`svc_00.log`) + 1 live line to watched `svc_01.log`
+        // (triggering rescan promotion of `svc_00.log` and eviction of `svc_02.log`).
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(root.join("svc_00.log"))
+                .unwrap();
+            writeln!(f, "ERROR svc_00 live_1").unwrap();
+        }
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(root.join("svc_01.log"))
+                .unwrap();
+            writeln!(f, "ERROR svc_01 live_1").unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(450)).await;
+
+        // Now append 1 live line to evicted `svc_02.log` + 1 live line to `svc_03.log`.
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(root.join("svc_02.log"))
+                .unwrap();
+            writeln!(f, "ERROR svc_02 live_1").unwrap();
+        }
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(root.join("svc_03.log"))
+                .unwrap();
+            writeln!(f, "ERROR svc_03 live_1").unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(450)).await;
+
+        let _ = stop_tx.send(true);
+        let _ = handle.await;
+
+        let events = store.query(&QueryFilter::default()).unwrap();
+        let summaries: Vec<&str> = events.iter().map(|e| e.summary.as_str()).collect();
+        assert_eq!(
+            events.len(),
+            4,
+            "must capture ONLY the 4 live lines with zero historical byte-0 replay: {summaries:?}"
+        );
+        assert!(
+            summaries.iter().all(|s| !s.contains("old_")),
+            "historical pre-startup lines must never replay: {summaries:?}"
+        );
+    }
+
+    fn filetime_unix(secs: i64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(secs.max(0) as u64)
+    }
+
+    fn set_mtime(path: &Path, t: SystemTime) {
+        let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        let _ = f.set_modified(t);
     }
 }

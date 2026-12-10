@@ -349,12 +349,54 @@ pub fn compute_verdict(
     Verdict::Unknown
 }
 
-/// Sanitize a single-line summary for safe display in terminals (strips
-/// control characters and Unicode BiDi spoofing overrides).
+/// Skip an ANSI CSI (`ESC [ ... final`) or OSC (`ESC ] ... BEL|ST`) escape sequence
+/// starting at `bytes[i] == 0x1b`, returning the index immediately after the sequence.
+fn skip_ansi_escape(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i) != Some(&0x1b) {
+        return None;
+    }
+    match bytes.get(i + 1) {
+        Some(&b'[') => {
+            let mut j = i + 2;
+            while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
+                j += 1;
+            }
+            if j < bytes.len() {
+                j += 1;
+            }
+            Some(j)
+        }
+        Some(&b']') => {
+            let mut j = i + 2;
+            while j < bytes.len() && bytes[j] != 0x07 {
+                if bytes[j] == 0x1b && bytes.get(j + 1) == Some(&b'\\') {
+                    return Some(j + 2);
+                }
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == 0x07 {
+                j += 1;
+            }
+            Some(j)
+        }
+        _ => None,
+    }
+}
+
+/// Sanitize a single-line summary for safe display in terminals (strips ANSI
+/// escape sequences, control characters, and Unicode BiDi spoofing overrides).
 pub fn sanitize_summary(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len().min(MAX_SUMMARY_BYTES));
     let mut prev_space = false;
-    for ch in raw.chars() {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(next_i) = skip_ansi_escape(bytes, i) {
+            i = next_i;
+            continue;
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        i += ch.len_utf8();
         let ch =
             if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
                 ' '
@@ -388,31 +430,9 @@ pub fn sanitize_multiline(raw: &str, max_bytes: usize) -> (String, bool) {
     let bytes = raw.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        // Strip ANSI CSI / OSC escape sequences cleanly rather than mangling text.
-        if bytes[i] == 0x1b {
-            if bytes.get(i + 1) == Some(&b'[') {
-                i += 2;
-                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
-                    i += 1;
-                }
-                if i < bytes.len() {
-                    i += 1;
-                }
-                continue;
-            } else if bytes.get(i + 1) == Some(&b']') {
-                i += 2;
-                while i < bytes.len() && bytes[i] != 0x07 {
-                    if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
-                        i += 2;
-                        break;
-                    }
-                    i += 1;
-                }
-                if i < bytes.len() && bytes[i] == 0x07 {
-                    i += 1;
-                }
-                continue;
-            }
+        if let Some(next_i) = skip_ansi_escape(bytes, i) {
+            i = next_i;
+            continue;
         }
         let ch = raw[i..].chars().next().unwrap();
         i += ch.len_utf8();
@@ -464,5 +484,11 @@ mod tests {
         let (clean, trunc) = sanitize_multiline(raw, 1024);
         assert!(!trunc);
         assert_eq!(clean, "error: failed\n\tat main.rs:42\n\tdetail");
+    }
+
+    #[test]
+    fn summary_strips_ansi_csi_osc_and_bidi_cleanly() {
+        let raw = "\x1b[31mERROR\x1b[0m \x1b]0;evil title\x07connection \u{202e}reset\nnext";
+        assert_eq!(sanitize_summary(raw), "ERROR connection reset next");
     }
 }

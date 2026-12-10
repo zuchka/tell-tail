@@ -17,6 +17,7 @@ pub struct GroupedRecord {
     pub headline: String,
     pub body: Option<String>,
     pub line_count: usize,
+    pub start_offset: u64,
 }
 
 #[derive(Default)]
@@ -29,12 +30,23 @@ struct PendingGroup {
     headline: String,
     lines: Vec<String>,
     bytes: usize,
+    start_offset: u64,
     updated: Instant,
 }
 
 impl MultilineGrouper {
     /// Feed one classified line. Returns any completed record(s) ready to emit.
     pub fn push(&mut self, severity: Severity, raw_line: &str) -> Vec<GroupedRecord> {
+        self.push_at(severity, raw_line, 0)
+    }
+
+    /// Feed one classified line tagged with its starting byte offset in the source file.
+    pub fn push_at(
+        &mut self,
+        severity: Severity,
+        raw_line: &str,
+        start_offset: u64,
+    ) -> Vec<GroupedRecord> {
         let mut out = Vec::new();
         let now = Instant::now();
 
@@ -66,6 +78,7 @@ impl MultilineGrouper {
                 headline: raw_line.to_string(),
                 lines: vec![raw_line.to_string()],
                 bytes: raw_line.len(),
+                start_offset,
                 updated: now,
             });
         } else {
@@ -74,6 +87,7 @@ impl MultilineGrouper {
                 headline: raw_line.to_string(),
                 body: None,
                 line_count: 1,
+                start_offset,
             });
         }
         out
@@ -114,6 +128,7 @@ impl PendingGroup {
             headline: self.headline,
             body,
             line_count,
+            start_offset: self.start_offset,
         }
     }
 }
@@ -198,7 +213,7 @@ mod tests {
         ];
         let mut records = Vec::new();
         for line in lines {
-            let sev = clf.classify(line.as_bytes()).level;
+            let sev = clf.classify(line.as_bytes());
             records.extend(grouper.push(sev, line));
         }
         if let Some(last) = grouper.flush() {

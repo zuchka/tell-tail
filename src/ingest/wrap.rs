@@ -9,13 +9,13 @@ use crate::{
         framing::Framer,
         parse::{Classifier, multiline::MultilineGrouper},
     },
-    ipc,
+    ipc, platform,
     store::Store,
 };
 use std::{
     io::{self, Write},
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc::SyncSender},
     time::{Duration, Instant},
 };
 use tokio::{io::AsyncReadExt, process::Command};
@@ -62,11 +62,71 @@ impl RollingTail {
     }
 }
 
+fn spawn_wrap_delivery_thread(
+    explicit_store: Option<Arc<Store>>,
+) -> (SyncSender<NewEvent>, std::thread::JoinHandle<()>) {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<NewEvent>(1024);
+    let handle = std::thread::spawn(move || {
+        let mut fallback_store = explicit_store;
+        while let Ok(ev) = rx.recv() {
+            if !fallback_store.as_deref().is_some_and(Store::is_ephemeral)
+                && let Ok(sock) = platform::socket_path()
+                && ipc::send_ingest_sync(&sock, ev.clone()).is_ok()
+            {
+                continue;
+            }
+            if fallback_store.is_none() {
+                fallback_store = Store::open_default(false).ok();
+            }
+            if let Some(st) = fallback_store.as_deref() {
+                let _ = st.ingest(ev);
+            }
+        }
+    });
+    (tx, handle)
+}
+
+async fn wait_for_termination_signal() -> i32 {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => 130,
+            _ = async {
+                match sigterm.as_mut() {
+                    Some(s) => { let _ = s.recv().await; }
+                    None => std::future::pending::<()>().await,
+                }
+            } => 143,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        130
+    }
+}
+
+fn exit_status_code(status: std::process::ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        return code;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return 128 + sig;
+        }
+    }
+    1
+}
+
 pub async fn run_wrapped(
     program: &str,
     args: &[String],
     project_id: Option<String>,
-    store: Arc<Store>,
+    fallback_store: Option<Arc<Store>>,
 ) -> io::Result<i32> {
     let full_cmd = if args.is_empty() {
         program.to_string()
@@ -79,46 +139,54 @@ pub async fn run_wrapped(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.to_string());
 
-    // Spawn BEFORE emitting `HostStatus::Running` so spawn failures never leave ghost Running rows!
-    let mut child = Command::new(program)
-        .args(args)
+    // Spawn in a dedicated process group on Unix so `SIGINT`/`SIGTERM` cleans up
+    // grandchildren (e.g. `sh -c "sleep 20"`) instead of leaving orphan processes.
+    // Spawn BEFORE emitting `HostStatus::Running` so spawn failures never leave ghost rows.
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd.spawn()?;
+    let child_pid = child.id();
+
+    let (ev_tx, deliver_thread) = spawn_wrap_delivery_thread(fallback_store);
+    let cwd_str = std::env::current_dir()
+        .ok()
+        .map(|p| p.canonicalize().unwrap_or(p).to_string_lossy().into_owned());
 
     let started = Instant::now();
-    ipc::deliver_event_best_effort(
-        NewEvent {
-            ts_ms: now_ms(),
-            project_id: project_id.clone(),
-            source_kind: SourceKind::Process,
-            source_name: source_name.clone(),
-            session_id: None,
-            call_id: Some(call_id.clone()),
-            parent_call_id: None,
-            event_kind: EventKind::ToolCall,
-            tool_name: Some(source_name.clone()),
-            host_status: Some(HostStatus::Running),
-            tool_error: None,
-            exit_code: None,
-            duration_ms: None,
-            severity: None,
-            summary: format!("$ {full_cmd}"),
-            input: Some(RawBlob::new(BlobKind::Command, full_cmd.clone())),
-            output: None,
-            metadata: Some(serde_json::json!({ "wrapped": true })),
-        },
-        Some(&store),
-    );
+    let _ = ev_tx.send(NewEvent {
+        ts_ms: now_ms(),
+        project_id: project_id.clone(),
+        source_kind: SourceKind::Process,
+        source_name: source_name.clone(),
+        session_id: None,
+        call_id: Some(call_id.clone()),
+        parent_call_id: None,
+        event_kind: EventKind::ToolCall,
+        tool_name: Some(source_name.clone()),
+        host_status: Some(HostStatus::Running),
+        tool_error: None,
+        exit_code: None,
+        duration_ms: None,
+        severity: None,
+        summary: format!("$ {full_cmd}"),
+        input: Some(RawBlob::new(BlobKind::Command, full_cmd.clone())),
+        output: None,
+        metadata: Some(serde_json::json!({ "wrapped": true, "cwd": cwd_str })),
+    });
 
     let mut child_out = child.stdout.take().expect("piped stdout");
     let mut child_err = child.stderr.take().expect("piped stderr");
     let tail = Arc::new(Mutex::new(RollingTail::default()));
 
-    let store_out = store.clone();
+    let tx_out = ev_tx.clone();
     let src_out = source_name.clone();
     let proj_out = project_id.clone();
+    let cwd_out = cwd_str.clone();
     let tail_out = tail.clone();
     let out_task = tokio::spawn(async move {
         tap_stream(
@@ -126,15 +194,17 @@ pub async fn run_wrapped(
             false,
             &src_out,
             proj_out,
-            store_out,
+            cwd_out,
+            tx_out,
             tail_out,
         )
         .await
     });
 
-    let store_err = store.clone();
+    let tx_err = ev_tx.clone();
     let src_err = source_name.clone();
     let proj_err = project_id.clone();
+    let cwd_err = cwd_str.clone();
     let tail_err = tail.clone();
     let err_task = tokio::spawn(async move {
         tap_stream(
@@ -142,7 +212,8 @@ pub async fn run_wrapped(
             true,
             &src_err,
             proj_err,
-            store_err,
+            cwd_err,
+            tx_err,
             tail_err,
         )
         .await
@@ -152,7 +223,7 @@ pub async fn run_wrapped(
     // so `tt watch .` shows real-time progress for long-running builds/tests.
     let (done_tx, mut done_rx) = tokio::sync::watch::channel(false);
     let live_tail = tail.clone();
-    let live_store = store.clone();
+    let live_tx = ev_tx.clone();
     let live_src = source_name.clone();
     let live_proj = project_id.clone();
     let live_call_id = call_id.clone();
@@ -171,69 +242,110 @@ pub async fn run_wrapped(
                     let chunk = live_tail.lock().unwrap().take_if_dirty();
                     if let Some(snapshot) = chunk {
                         let elapsed = started.elapsed().as_millis() as i64;
-                        ipc::deliver_event_best_effort(
-                            NewEvent {
-                                ts_ms: now_ms(),
-                                project_id: live_proj.clone(),
-                                source_kind: SourceKind::Process,
-                                source_name: live_src.clone(),
-                                session_id: None,
-                                call_id: Some(live_call_id.clone()),
-                                parent_call_id: None,
-                                event_kind: EventKind::ToolCall,
-                                tool_name: Some(live_src.clone()),
-                                host_status: Some(HostStatus::Running),
-                                tool_error: None,
-                                exit_code: None,
-                                duration_ms: Some(elapsed),
-                                severity: None,
-                                summary: format!("$ {live_cmd} (running, {elapsed}ms)"),
-                                input: None,
-                                output: Some(RawBlob::new(BlobKind::Output, snapshot)),
-                                metadata: Some(serde_json::json!({ "wrapped": true, "streaming": true })),
-                            },
-                            Some(&live_store),
-                        );
+                        let _ = live_tx.try_send(NewEvent {
+                            ts_ms: now_ms(),
+                            project_id: live_proj.clone(),
+                            source_kind: SourceKind::Process,
+                            source_name: live_src.clone(),
+                            session_id: None,
+                            call_id: Some(live_call_id.clone()),
+                            parent_call_id: None,
+                            event_kind: EventKind::ToolCall,
+                            tool_name: Some(live_src.clone()),
+                            host_status: Some(HostStatus::Running),
+                            tool_error: None,
+                            exit_code: None,
+                            duration_ms: Some(elapsed),
+                            severity: None,
+                            summary: format!("$ {live_cmd} (running, {elapsed}ms)"),
+                            input: None,
+                            output: Some(RawBlob::new(BlobKind::Output, snapshot)),
+                            metadata: Some(serde_json::json!({ "wrapped": true, "streaming": true })),
+                        });
                     }
                 }
             }
         }
     });
 
-    let status = child.wait().await?;
-    let _ = out_task.await;
-    let _ = err_task.await;
+    let (cancelled, code) = tokio::select! {
+        res = child.wait() => {
+            let status = res?;
+            (false, exit_status_code(status))
+        }
+        sig_code = wait_for_termination_signal() => {
+            #[cfg(unix)]
+            if let Some(pid) = child_pid.and_then(|raw| rustix::process::Pid::from_raw(raw as i32)) {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+            }
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            (true, sig_code)
+        }
+    };
+
+    if cancelled {
+        let mut out_task = out_task;
+        let mut err_task = err_task;
+        if tokio::time::timeout(Duration::from_millis(200), &mut out_task)
+            .await
+            .is_err()
+        {
+            out_task.abort();
+            let _ = out_task.await;
+        }
+        if tokio::time::timeout(Duration::from_millis(200), &mut err_task)
+            .await
+            .is_err()
+        {
+            err_task.abort();
+            let _ = err_task.await;
+        }
+    } else {
+        let _ = out_task.await;
+        let _ = err_task.await;
+    }
     let _ = done_tx.send(true);
     let _ = live_task.await;
 
     let final_output = tail.lock().unwrap().snapshot();
-    let code = status.code().unwrap_or(1);
     let duration_ms = started.elapsed().as_millis() as i64;
+    let (host_status, tool_error, summary) = if cancelled {
+        (
+            HostStatus::Cancelled,
+            Some(false),
+            format!("$ {full_cmd} (cancelled, {duration_ms}ms)"),
+        )
+    } else {
+        (
+            HostStatus::Completed,
+            Some(code != 0),
+            format!("$ {full_cmd} (exit {code}, {duration_ms}ms)"),
+        )
+    };
 
-    ipc::deliver_event_best_effort(
-        NewEvent {
-            ts_ms: now_ms(),
-            project_id,
-            source_kind: SourceKind::Process,
-            source_name: source_name.clone(),
-            session_id: None,
-            call_id: Some(call_id),
-            parent_call_id: None,
-            event_kind: EventKind::ToolCall,
-            tool_name: Some(source_name),
-            host_status: Some(HostStatus::Completed),
-            tool_error: Some(code != 0),
-            exit_code: Some(code),
-            duration_ms: Some(duration_ms),
-            severity: None,
-            summary: format!("$ {full_cmd} (exit {code}, {duration_ms}ms)"),
-            input: Some(RawBlob::new(BlobKind::Command, full_cmd)),
-            output: (!final_output.is_empty())
-                .then(|| RawBlob::new(BlobKind::Output, final_output)),
-            metadata: Some(serde_json::json!({ "wrapped": true })),
-        },
-        Some(&store),
-    );
+    let _ = ev_tx.send(NewEvent {
+        ts_ms: now_ms(),
+        project_id,
+        source_kind: SourceKind::Process,
+        source_name: source_name.clone(),
+        session_id: None,
+        call_id: Some(call_id),
+        parent_call_id: None,
+        event_kind: EventKind::ToolCall,
+        tool_name: Some(source_name),
+        host_status: Some(host_status),
+        tool_error,
+        exit_code: Some(code),
+        duration_ms: Some(duration_ms),
+        severity: None,
+        summary,
+        input: Some(RawBlob::new(BlobKind::Command, full_cmd)),
+        output: (!final_output.is_empty()).then(|| RawBlob::new(BlobKind::Output, final_output)),
+        metadata: Some(serde_json::json!({ "wrapped": true, "cwd": cwd_str })),
+    });
+    drop(ev_tx);
+    let _ = deliver_thread.join();
 
     Ok(code)
 }
@@ -243,7 +355,8 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
     is_stderr: bool,
     source_name: &str,
     project_id: Option<String>,
-    store: Arc<Store>,
+    cwd: Option<String>,
+    ev_tx: SyncSender<NewEvent>,
     tail: Arc<Mutex<RollingTail>>,
 ) {
     let mut buf = [0u8; 8192];
@@ -272,7 +385,7 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
             let text = String::from_utf8_lossy(line);
             tail.lock().unwrap().push_line(&text);
 
-            let mut sev = classifier.classify(line).level;
+            let mut sev = classifier.classify(line);
             if !grouper.has_pending()
                 && is_stderr
                 && sev == Severity::Unknown
@@ -301,14 +414,16 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
                         input: None,
                         output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
                         metadata: Some(serde_json::json!({
-                            "stream": if is_stderr { "stderr" } else { "stdout" }
+                            "stream": if is_stderr { "stderr" } else { "stdout" },
+                            "cwd": cwd.as_deref(),
                         })),
                     });
                 }
             }
         });
         for ev in batch {
-            ipc::deliver_event_best_effort(ev, Some(&store));
+            // Non-blocking enqueue so high-volume error bursts never stall child stdio.
+            let _ = ev_tx.try_send(ev);
         }
     }
     let mut eof_batch = Vec::new();
@@ -318,7 +433,7 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
         }
         let text = String::from_utf8_lossy(line);
         tail.lock().unwrap().push_line(&text);
-        let mut sev = classifier.classify(line).level;
+        let mut sev = classifier.classify(line);
         if !grouper.has_pending()
             && is_stderr
             && sev == Severity::Unknown
@@ -347,43 +462,42 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
                     input: None,
                     output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
                     metadata: Some(serde_json::json!({
-                        "stream": if is_stderr { "stderr" } else { "stdout" }
+                        "stream": if is_stderr { "stderr" } else { "stdout" },
+                        "cwd": cwd.as_deref(),
                     })),
                 });
             }
         }
     });
     for ev in eof_batch {
-        ipc::deliver_event_best_effort(ev, Some(&store));
+        let _ = ev_tx.try_send(ev);
     }
     if let Some(rec) = grouper.flush()
         && (rec.severity.is_failure() || rec.severity == Severity::Warn)
     {
-        ipc::deliver_event_best_effort(
-            NewEvent {
-                ts_ms: now_ms(),
-                project_id,
-                source_kind: SourceKind::Process,
-                source_name: source_name.to_string(),
-                session_id: None,
-                call_id: None,
-                parent_call_id: None,
-                event_kind: EventKind::ProcessOutput,
-                tool_name: None,
-                host_status: None,
-                tool_error: None,
-                exit_code: None,
-                duration_ms: None,
-                severity: Some(rec.severity),
-                summary: rec.headline,
-                input: None,
-                output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
-                metadata: Some(serde_json::json!({
-                    "stream": if is_stderr { "stderr" } else { "stdout" }
-                })),
-            },
-            Some(&store),
-        );
+        let _ = ev_tx.try_send(NewEvent {
+            ts_ms: now_ms(),
+            project_id,
+            source_kind: SourceKind::Process,
+            source_name: source_name.to_string(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::ProcessOutput,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(rec.severity),
+            summary: rec.headline,
+            input: None,
+            output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
+            metadata: Some(serde_json::json!({
+                "stream": if is_stderr { "stderr" } else { "stdout" },
+                "cwd": cwd.as_deref(),
+            })),
+        });
     }
 }
 
@@ -407,7 +521,7 @@ mod tests {
                     "echo 'step 1 building'; sleep 0.45; echo 'step 2 done'".into(),
                 ],
                 Some("p1".into()),
-                store_for_cmd,
+                Some(store_for_cmd),
             )
             .await
             .unwrap()

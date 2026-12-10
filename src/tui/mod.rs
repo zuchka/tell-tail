@@ -58,6 +58,7 @@ pub fn available() -> bool {
 pub async fn run_tui(
     title: String,
     project_id: Option<String>,
+    project_path_prefix: Option<String>,
     store: Arc<Store>,
     initial_failed_only: bool,
     initial_all_projects: bool,
@@ -75,7 +76,12 @@ pub async fn run_tui(
     app.web_url = web_url;
 
     let mut rx = store.subscribe();
-    refresh_state(&mut app, &store, project_id.as_deref())?;
+    refresh_state(
+        &mut app,
+        &store,
+        project_id.as_deref(),
+        project_path_prefix.as_deref(),
+    )?;
 
     // Dedicated blocking terminal input reader thread (true OS-level sleep on tty fd —
     // ZERO 50ms polling wakeups when idle!).
@@ -123,7 +129,12 @@ pub async fn run_tui(
         tokio::select! {
             _ = debounce_wait => {
                 while rx.try_recv().is_ok() {}
-                refresh_state(&mut app, &store, project_id.as_deref())?;
+                refresh_state(
+                    &mut app,
+                    &store,
+                    project_id.as_deref(),
+                    project_path_prefix.as_deref(),
+                )?;
                 pending_live = false;
                 last_refresh = Instant::now();
                 dirty = true;
@@ -134,7 +145,12 @@ pub async fn run_tui(
                         if !app.frozen {
                             if last_refresh.elapsed() >= COALESCE_WINDOW {
                                 while rx.try_recv().is_ok() {}
-                                refresh_state(&mut app, &store, project_id.as_deref())?;
+                                refresh_state(
+                                    &mut app,
+                                    &store,
+                                    project_id.as_deref(),
+                                    project_path_prefix.as_deref(),
+                                )?;
                                 pending_live = false;
                                 last_refresh = Instant::now();
                                 dirty = true;
@@ -162,12 +178,22 @@ pub async fn run_tui(
                             match key.code {
                                 KeyCode::Enter => {
                                     app.search_editing = false;
-                                    refresh_state(&mut app, &store, project_id.as_deref())?;
+                                    refresh_state(
+                                        &mut app,
+                                        &store,
+                                        project_id.as_deref(),
+                                        project_path_prefix.as_deref(),
+                                    )?;
                                 }
                                 KeyCode::Esc => {
                                     app.search_editing = false;
                                     app.search_query.clear();
-                                    refresh_state(&mut app, &store, project_id.as_deref())?;
+                                    refresh_state(
+                                        &mut app,
+                                        &store,
+                                        project_id.as_deref(),
+                                        project_path_prefix.as_deref(),
+                                    )?;
                                 }
                                 KeyCode::Backspace => {
                                     app.search_query.pop();
@@ -265,16 +291,23 @@ pub async fn run_tui(
                             }
                             KeyCode::Char('y') => {
                                 if let Some(report) = app.format_copy_report() {
-                                    copy_to_clipboard(&report);
-                                    app.status_flash =
-                                        Some("Copied scrubbed diagnostic report to clipboard".into());
+                                    app.status_flash = Some(if copy_to_clipboard(&report) {
+                                        "Copied scrubbed diagnostic report to clipboard".into()
+                                    } else {
+                                        "Clipboard copy failed".into()
+                                    });
                                 }
                             }
                             _ => {}
                         }
 
                         if need_refresh {
-                            refresh_state(&mut app, &store, project_id.as_deref())?;
+                            refresh_state(
+                                &mut app,
+                                &store,
+                                project_id.as_deref(),
+                                project_path_prefix.as_deref(),
+                            )?;
                             pending_live = false;
                             last_refresh = Instant::now();
                         } else if need_detail {
@@ -293,11 +326,18 @@ pub async fn run_tui(
     Ok(())
 }
 
-fn refresh_state(app: &mut AppState, store: &Store, project_id: Option<&str>) -> io::Result<()> {
+fn refresh_state(
+    app: &mut AppState,
+    store: &Store,
+    project_id: Option<&str>,
+    project_path_prefix: Option<&str>,
+) -> io::Result<()> {
     let prev_seq = app.selected_seq();
     let active_project = (!app.all_projects).then_some(project_id).flatten();
+    let active_prefix = (!app.all_projects).then_some(project_path_prefix).flatten();
     let filter = QueryFilter {
         project_id: active_project.map(str::to_string),
+        project_path_prefix: active_prefix.map(str::to_string),
         include_unscoped_mcp: active_project.is_some(),
         source_name: app.source_filter.clone(),
         failed_only: app.failed_only,
@@ -306,7 +346,7 @@ fn refresh_state(app: &mut AppState, store: &Store, project_id: Option<&str>) ->
         ..Default::default()
     };
     app.events = store.query(&filter)?;
-    app.sources = store.sources(active_project)?;
+    app.sources = store.sources(active_project, active_prefix)?;
     app.other_project_events = if app.events.is_empty() && active_project.is_some() {
         store.health().map(|h| h.total_events).unwrap_or(0)
     } else {
@@ -324,24 +364,25 @@ fn refresh_selected_detail(app: &mut AppState, store: &Store) -> io::Result<()> 
     Ok(())
 }
 
-fn copy_to_clipboard(text: &str) {
+fn copy_to_clipboard(text: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         if let Ok(mut child) = std::process::Command::new("pbcopy")
             .stdin(std::process::Stdio::piped())
             .spawn()
         {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
+            let wrote = child
+                .stdin
+                .take()
+                .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+            if child.wait().is_ok_and(|s| s.success()) && wrote {
+                return true;
             }
-            let _ = child.wait();
-            return;
         }
     }
     // Fallback: OSC 52 terminal clipboard escape sequence (works over SSH/tmux too).
     let encoded = base64_encode(text.as_bytes());
-    let _ = write!(io::stdout(), "\x1b]52;c;{encoded}\x07");
-    let _ = io::stdout().flush();
+    write!(io::stdout(), "\x1b]52;c;{encoded}\x07").is_ok() && io::stdout().flush().is_ok()
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

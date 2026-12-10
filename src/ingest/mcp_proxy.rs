@@ -341,6 +341,67 @@ impl McpTracker {
             })),
         })
     }
+
+    /// Terminate any still-pending RPCs from an HTTP request whose upstream returned
+    /// a non-2xx plain-text/HTML error or transport failure (preventing ghost `Running` rows).
+    #[cfg(feature = "web")]
+    pub fn fail_pending_http(
+        &mut self,
+        call_ids: &[String],
+        status_code: u16,
+        body_text: &str,
+    ) -> Vec<NewEvent> {
+        let mut out = Vec::new();
+        let trimmed = body_text.trim();
+        for cid in call_ids {
+            let id_key = cid.strip_prefix("rpc:").unwrap_or(cid.as_str());
+            let Some(pending) = self.pending.remove(id_key) else {
+                continue;
+            };
+            let duration_ms = pending.started_at.elapsed().as_millis() as i64;
+            let label = pending.tool_name.as_deref().unwrap_or(&pending.method);
+            let summary = if status_code > 0 {
+                format!("{label} — HTTP {status_code} ({duration_ms}ms)")
+            } else {
+                format!("{label} — upstream error ({duration_ms}ms)")
+            };
+            let output_blob = if !trimmed.is_empty() {
+                Some(RawBlob::new(BlobKind::Output, trimmed.to_string()))
+            } else if status_code > 0 {
+                Some(RawBlob::new(
+                    BlobKind::Output,
+                    format!("Upstream returned HTTP {status_code} with empty body"),
+                ))
+            } else {
+                None
+            };
+            out.push(NewEvent {
+                ts_ms: now_ms(),
+                project_id: self.project_id.clone(),
+                source_kind: SourceKind::Mcp,
+                source_name: self.server_name.clone(),
+                session_id: Some(self.session_id.clone()),
+                call_id: Some(pending.call_id),
+                parent_call_id: None,
+                event_kind: EventKind::McpRpc,
+                tool_name: pending.tool_name,
+                host_status: Some(HostStatus::Failed),
+                tool_error: Some(true),
+                exit_code: None,
+                duration_ms: Some(duration_ms),
+                severity: None,
+                summary: sanitize_summary(&summary),
+                input: pending.input_blob,
+                output: output_blob,
+                metadata: Some(serde_json::json!({
+                    "transport": self.transport,
+                    "method": pending.method,
+                    "http_status": status_code,
+                })),
+            });
+        }
+        out
+    }
 }
 
 fn json_id_key(v: &Value) -> String {
@@ -566,7 +627,7 @@ where
                 }
                 tail.push_str(&text);
             }
-            let mut sev = classifier.classify(line).level;
+            let mut sev = classifier.classify(line);
             if !grouper.has_pending()
                 && sev == Severity::Unknown
                 && (text.contains("Error")
@@ -1072,6 +1133,21 @@ fn host_header_allowed(bound: std::net::SocketAddr, raw_host: &str) -> bool {
 }
 
 #[cfg(feature = "web")]
+fn origin_header_allowed(bound: std::net::SocketAddr, raw_origin: &str) -> bool {
+    let trimmed = raw_origin.trim();
+    let authority = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"));
+    let Some(host) = authority else {
+        return false;
+    };
+    if host.contains('/') || host.contains('?') || host.contains('#') {
+        return false;
+    }
+    host_header_allowed(bound, host)
+}
+
+#[cfg(feature = "web")]
 pub async fn spawn_http_proxy(
     server_name: &str,
     upstream_url: &str,
@@ -1124,7 +1200,7 @@ pub async fn spawn_http_proxy(
     }
 
     async fn forward(State(st): State<ProxyState>, req: Request<Body>) -> Response {
-        // Defend against DNS rebinding into the local MCP proxy.
+        // Defend against DNS rebinding and cross-origin browser CSRF into the local MCP proxy.
         let hosts: Vec<_> = req.headers().get_all(header::HOST).iter().collect();
         let host_ok = hosts.len() == 1
             && hosts[0]
@@ -1133,6 +1209,16 @@ pub async fn spawn_http_proxy(
                 .is_some_and(|h| host_header_allowed(st.bound, h));
         if !host_ok {
             return (StatusCode::FORBIDDEN, "invalid host").into_response();
+        }
+        let origins: Vec<_> = req.headers().get_all(header::ORIGIN).iter().collect();
+        if !origins.is_empty()
+            && (origins.len() != 1
+                || !origins[0]
+                    .to_str()
+                    .ok()
+                    .is_some_and(|o| origin_header_allowed(st.bound, o)))
+        {
+            return (StatusCode::FORBIDDEN, "invalid origin").into_response();
         }
 
         let method = req.method().clone();
@@ -1174,9 +1260,13 @@ pub async fn spawn_http_proxy(
             }
         };
 
+        let mut pending_call_ids: Vec<String> = Vec::new();
         if !body_bytes.is_empty() {
             let req_events = st.tracker.lock().unwrap().on_client_line(&body_bytes);
             for ev in req_events {
+                if let Some(cid) = &ev.call_id {
+                    pending_call_ids.push(cid.clone());
+                }
                 (st.emit)(ev);
             }
         }
@@ -1338,36 +1428,69 @@ pub async fn spawn_http_proxy(
                                 (st.emit)(ev);
                             }
                         }
+                        if !status.is_success() && !pending_call_ids.is_empty() {
+                            let body_text = String::from_utf8_lossy(&resp_body);
+                            let failed_events = st.tracker.lock().unwrap().fail_pending_http(
+                                &pending_call_ids,
+                                status.as_u16(),
+                                &body_text,
+                            );
+                            for ev in failed_events {
+                                (st.emit)(ev);
+                            }
+                        }
                         builder
                             .header(header::CONTENT_LENGTH, resp_body.len())
                             .body(Body::from(resp_body))
                             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
                     }
                     Err(err) => {
+                        let err_s = err.to_string();
+                        if !pending_call_ids.is_empty() {
+                            let failed_events = st.tracker.lock().unwrap().fail_pending_http(
+                                &pending_call_ids,
+                                502,
+                                &err_s,
+                            );
+                            for ev in failed_events {
+                                (st.emit)(ev);
+                            }
+                        }
                         let ev = st.tracker.lock().unwrap().lifecycle_event(
                             HostStatus::Failed,
-                            format!("MCP upstream read error: {err}"),
+                            format!("MCP upstream read error: {err_s}"),
                             None,
-                            Some(RawBlob::new(BlobKind::Output, err.to_string())),
+                            Some(RawBlob::new(BlobKind::Output, err_s.clone())),
                         );
                         (st.emit)(ev);
                         (
                             StatusCode::BAD_GATEWAY,
-                            format!("upstream read error: {err}"),
+                            format!("upstream read error: {err_s}"),
                         )
                             .into_response()
                     }
                 }
             }
             Err(err) => {
+                let err_s = err.to_string();
+                if !pending_call_ids.is_empty() {
+                    let failed_events = st.tracker.lock().unwrap().fail_pending_http(
+                        &pending_call_ids,
+                        502,
+                        &err_s,
+                    );
+                    for ev in failed_events {
+                        (st.emit)(ev);
+                    }
+                }
                 let ev = st.tracker.lock().unwrap().lifecycle_event(
                     HostStatus::Failed,
-                    format!("MCP upstream HTTP error: {err}"),
+                    format!("MCP upstream HTTP error: {err_s}"),
                     None,
-                    Some(RawBlob::new(BlobKind::Output, err.to_string())),
+                    Some(RawBlob::new(BlobKind::Output, err_s.clone())),
                 );
                 (st.emit)(ev);
-                (StatusCode::BAD_GATEWAY, format!("upstream error: {err}")).into_response()
+                (StatusCode::BAD_GATEWAY, format!("upstream error: {err_s}")).into_response()
             }
         }
     }
@@ -1956,7 +2079,7 @@ mod tests {
         let mock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mock_addr = mock.local_addr().unwrap();
         let mock_task = tokio::spawn(async move {
-            for idx in 0..2 {
+            for idx in 0..3 {
                 let Ok((mut s, _)) = mock.accept().await else {
                     break;
                 };
@@ -1978,7 +2101,7 @@ mod tests {
                         let _ = s.flush().await;
                         // Hold socket open 2s (keep-alive) — proxy MUST NOT wait for EOF!
                         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                    } else {
+                    } else if idx == 1 {
                         let sse = "data: {\"jsonrpc\":\"2.0\",\"id\":43,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"streamed pong\"}]}}\n\n";
                         let chunk = format!("{:x}\r\n{sse}\r\n", sse.len());
                         let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
@@ -1987,6 +2110,14 @@ mod tests {
                         let _ = s.flush().await;
                         // Keep SSE stream open 2s — client MUST receive first frame immediately!
                         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    } else {
+                        let body = "Internal Server Error: upstream gateway exploded";
+                        let resp = format!(
+                            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = s.write_all(resp.as_bytes()).await;
+                        let _ = s.flush().await;
                     }
                 });
             }
@@ -2015,6 +2146,19 @@ mod tests {
         assert!(
             evil_resp.starts_with("HTTP/1.1 403"),
             "expected 403, got: {evil_resp}"
+        );
+
+        // 1b. Cross-origin browser Origin MUST be rejected with 403
+        let mut xorig = tokio::net::TcpStream::connect(proxy_addr).await.unwrap();
+        let xorig_req = format!(
+            "POST / HTTP/1.1\r\nHost: {proxy_addr}\r\nOrigin: https://evil.attacker\r\nConnection: close\r\n\r\n"
+        );
+        xorig.write_all(xorig_req.as_bytes()).await.unwrap();
+        let mut xorig_resp = String::new();
+        xorig.read_to_string(&mut xorig_resp).await.unwrap();
+        assert!(
+            xorig_resp.starts_with("HTTP/1.1 403"),
+            "expected 403 for cross-origin POST, got: {xorig_resp}"
         );
 
         // 2. Valid POST / resolves cleanly to exact `/mcp` and returns in <1s despite keep-alive!
@@ -2060,6 +2204,18 @@ mod tests {
         assert!(sse_started.elapsed() < std::time::Duration::from_millis(1000));
         drop(sse_client);
 
+        // 4. Non-JSON upstream HTTP 500 MUST transition pending RPC to Failed (no ghost Running!)
+        let mut err_client = tokio::net::TcpStream::connect(proxy_addr).await.unwrap();
+        let err_body = r#"{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"charge","arguments":{"amt":99}}}"#;
+        let err_req = format!(
+            "POST / HTTP/1.1\r\nHost: {proxy_addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}",
+            err_body.len()
+        );
+        err_client.write_all(err_req.as_bytes()).await.unwrap();
+        let mut err_resp = String::new();
+        err_client.read_to_string(&mut err_resp).await.unwrap();
+        assert!(err_resp.starts_with("HTTP/1.1 500"), "got: {err_resp}");
+
         let _ = stop_tx.send(true);
         let _ = proxy_task.await;
         mock_task.abort();
@@ -2100,5 +2256,49 @@ mod tests {
                 .content,
             "streamed pong"
         );
+
+        let err_events = store
+            .query(&QueryFilter {
+                tool_name: Some("local-http-mcp.charge".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(err_events.len(), 1);
+        assert_eq!(err_events[0].verdict, Verdict::Failed);
+        assert_eq!(err_events[0].host_status, Some(HostStatus::Failed));
+        assert!(
+            store
+                .detail(err_events[0].seq)
+                .unwrap()
+                .unwrap()
+                .output
+                .unwrap()
+                .content
+                .contains("upstream gateway exploded")
+        );
+    }
+
+    #[cfg(feature = "web")]
+    #[test]
+    fn origin_header_guard_and_http_error_termination_work_unit() {
+        let bound: std::net::SocketAddr = "127.0.0.1:8081".parse().unwrap();
+        assert!(origin_header_allowed(bound, "http://127.0.0.1:8081"));
+        assert!(origin_header_allowed(bound, "http://localhost:8081"));
+        assert!(!origin_header_allowed(bound, "https://evil.attacker"));
+        assert!(!origin_header_allowed(bound, "http://127.0.0.1:3000"));
+        assert!(!origin_header_allowed(bound, "null"));
+
+        let mut tracker = McpTracker::new_http("billing", None);
+        let reqs = tracker.on_client_line(
+            br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"charge","arguments":{}}}"#,
+        );
+        assert_eq!(reqs.len(), 1);
+        let cids: Vec<String> = reqs.iter().filter_map(|e| e.call_id.clone()).collect();
+        let failed = tracker.fail_pending_http(&cids, 503, "Service Unavailable");
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].host_status, Some(HostStatus::Failed));
+        assert_eq!(failed[0].tool_error, Some(true));
+        assert!(failed[0].summary.contains("HTTP 503"));
+        assert!(tracker.fail_pending_http(&cids, 503, "again").is_empty());
     }
 }

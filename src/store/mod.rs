@@ -29,6 +29,10 @@ pub const DEFAULT_MAX_DB_BYTES: u64 = 256 * 1024 * 1024;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct QueryFilter {
     pub project_id: Option<String>,
+    /// For non-Git directories (`!scope.has_git_root()`), canonical directory path
+    /// prefix so events emitted inside subdirectories still match the watched parent.
+    #[serde(default)]
+    pub project_path_prefix: Option<String>,
     /// When scoped to a project, also include global/Desktop MCP events (`project_id IS NULL`).
     #[serde(default)]
     pub include_unscoped_mcp: bool,
@@ -75,6 +79,7 @@ pub struct Store {
     /// descriptors on every read (eliminates EMFILE / connection-churn crashes).
     reader: Option<Mutex<Connection>>,
     db_path: Option<PathBuf>,
+    has_cwd_col: bool,
     latest_seq: AtomicU64,
     tx: broadcast::Sender<Event>,
 }
@@ -110,6 +115,7 @@ impl Store {
             writer: Mutex::new(conn),
             reader: Some(Mutex::new(read_conn)),
             db_path: Some(path),
+            has_cwd_col: true,
             latest_seq: AtomicU64::new(latest_seq),
             tx,
         }))
@@ -124,6 +130,7 @@ impl Store {
             writer: Mutex::new(conn),
             reader: None,
             db_path: None,
+            has_cwd_col: true,
             latest_seq: AtomicU64::new(0),
             tx,
         }))
@@ -137,6 +144,34 @@ impl Store {
             let dir = platform::data_dir()?;
             Self::open(dir.join("events.sqlite3"))
         }
+    }
+
+    /// Strictly read-only open of an existing archive without creating directories,
+    /// database files, or `-wal`/`-shm` sidecars on checkpointed or read-only dirs.
+    /// Returns `Ok(None)` when `events.sqlite3` does not exist yet.
+    pub fn open_default_read_only() -> io::Result<Option<Arc<Self>>> {
+        let dir = platform::data_dir()?;
+        let path = dir.join("events.sqlite3");
+        if !path.is_file() {
+            return Ok(None);
+        }
+        Self::open_read_only(&path).map(Some)
+    }
+
+    pub fn open_read_only(path: impl AsRef<Path>) -> io::Result<Arc<Self>> {
+        let path = path.as_ref().to_path_buf();
+        let conn = open_read_only_connection(&path)?;
+        let latest_seq = query_latest_seq(&conn)?;
+        let has_cwd_col = table_has_column(&conn, "events", "cwd");
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        Ok(Arc::new(Self {
+            writer: Mutex::new(conn),
+            reader: None,
+            db_path: Some(path),
+            has_cwd_col,
+            latest_seq: AtomicU64::new(latest_seq),
+            tx,
+        }))
     }
 
     /// Subscribe to real-time push events (zero polling!).
@@ -226,6 +261,8 @@ impl Store {
             return Ok(Vec::new());
         }
         // Scrub outside the DB lock so CPU work never stalls SQLite commits.
+        let mut cwd_cache: std::collections::HashMap<String, Option<String>> =
+            std::collections::HashMap::new();
         let prepared: Vec<_> = items
             .into_iter()
             .map(|item| {
@@ -245,6 +282,7 @@ impl Store {
                     .as_ref()
                     .and_then(|v| serde_json::to_string(v).ok())
                     .map(|s| scrub_text(&s).0);
+                let cwd = extract_event_cwd_cached(&item, &mut cwd_cache);
                 (
                     item,
                     received_ms,
@@ -253,6 +291,7 @@ impl Store {
                     output_blob,
                     verdict,
                     metadata_str,
+                    cwd,
                 )
             })
             .collect();
@@ -262,7 +301,7 @@ impl Store {
         {
             let mut conn = self.writer.lock().unwrap();
             let tx = conn.transaction().map_err(sqlite_err)?;
-            for (item, received_ms, summary, input_blob, output_blob, verdict, metadata_str) in
+            for (item, received_ms, summary, input_blob, output_blob, verdict, metadata_str, cwd) in
                 prepared
             {
                 if let Some(blob) = &input_blob {
@@ -438,21 +477,23 @@ impl Store {
                         tx.execute(
                             "UPDATE events SET
                                 project_id = ?1,
-                                source_name = ?2,
-                                tool_name = ?3,
-                                host_status = ?4,
-                                tool_error = ?5,
-                                exit_code = ?6,
-                                duration_ms = ?7,
-                                severity = ?8,
-                                verdict = ?9,
-                                summary = ?10,
-                                input_blob_id = ?11,
-                                output_blob_id = ?12,
-                                metadata_json = ?13
-                             WHERE seq = ?14",
+                                cwd = COALESCE(cwd, ?2),
+                                source_name = ?3,
+                                tool_name = ?4,
+                                host_status = ?5,
+                                tool_error = ?6,
+                                exit_code = ?7,
+                                duration_ms = ?8,
+                                severity = ?9,
+                                verdict = ?10,
+                                summary = ?11,
+                                input_blob_id = ?12,
+                                output_blob_id = ?13,
+                                metadata_json = ?14
+                             WHERE seq = ?15",
                             params![
                                 merged_project_id,
+                                cwd,
                                 merged_source_name,
                                 merged_tool_name,
                                 merged_host_status.map(HostStatus::as_str),
@@ -541,24 +582,26 @@ impl Store {
                             ts_ms = COALESCE(?1, ts_ms),
                             received_ms = ?2,
                             project_id = COALESCE(?3, project_id),
-                            source_name = ?4,
-                            parent_call_id = COALESCE(?5, parent_call_id),
-                            tool_name = COALESCE(?6, tool_name),
-                            host_status = COALESCE(?7, host_status),
-                            tool_error = COALESCE(?8, tool_error),
-                            exit_code = COALESCE(?9, exit_code),
-                            duration_ms = COALESCE(?10, duration_ms),
-                            severity = COALESCE(?11, severity),
-                            verdict = ?12,
-                            summary = CASE WHEN ?13 != '' THEN ?13 ELSE summary END,
-                            input_blob_id = COALESCE(?14, input_blob_id),
-                            output_blob_id = COALESCE(?15, output_blob_id),
-                            metadata_json = COALESCE(?16, metadata_json)
-                         WHERE seq = ?17",
+                            cwd = COALESCE(?4, cwd),
+                            source_name = ?5,
+                            parent_call_id = COALESCE(?6, parent_call_id),
+                            tool_name = COALESCE(?7, tool_name),
+                            host_status = COALESCE(?8, host_status),
+                            tool_error = COALESCE(?9, tool_error),
+                            exit_code = COALESCE(?10, exit_code),
+                            duration_ms = COALESCE(?11, duration_ms),
+                            severity = COALESCE(?12, severity),
+                            verdict = ?13,
+                            summary = CASE WHEN ?14 != '' THEN ?14 ELSE summary END,
+                            input_blob_id = COALESCE(?15, input_blob_id),
+                            output_blob_id = COALESCE(?16, output_blob_id),
+                            metadata_json = COALESCE(?17, metadata_json)
+                         WHERE seq = ?18",
                         params![
                             item.ts_ms,
                             received_ms,
                             item.project_id,
+                            cwd,
                             merged_source_name,
                             item.parent_call_id,
                             item.tool_name,
@@ -622,15 +665,16 @@ impl Store {
                     };
                     tx.execute(
                         "INSERT INTO events (
-                            ts_ms, received_ms, project_id, source_kind, source_name,
+                            ts_ms, received_ms, project_id, cwd, source_kind, source_name,
                             session_id, call_id, parent_call_id, event_kind, tool_name,
                             host_status, tool_error, exit_code, duration_ms, severity,
                             verdict, summary, input_blob_id, output_blob_id, metadata_json
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
                         params![
                             item.ts_ms,
                             received_ms,
                             item.project_id,
+                            cwd,
                             item.source_kind.as_str(),
                             item.source_name,
                             item.session_id,
@@ -760,12 +804,24 @@ impl Store {
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
 
-            // Hot path: project-scoped + unscoped Desktop MCP without FTS5.
+            let cwd_bounds = if self.has_cwd_col {
+                filter
+                    .project_path_prefix
+                    .as_deref()
+                    .and_then(cwd_prefix_bounds)
+            } else {
+                None
+            };
+
+            // Hot path: Git-scoped + unscoped Desktop MCP without FTS5 or cwd-prefix scan.
             // Use a bounded UNION ALL of two indexed top-N scans (`idx_events_project_ts`
             // and `idx_events_unscoped_mcp`) instead of an OR scan that sorts the entire history!
-            if let (Some(p), true, None) =
-                (&filter.project_id, filter.include_unscoped_mcp, text_query)
-            {
+            if let (Some(p), true, None, None) = (
+                &filter.project_id,
+                filter.include_unscoped_mcp,
+                text_query,
+                &cwd_bounds,
+            ) {
                 let extra = if shared_clauses.is_empty() {
                     String::new()
                 } else {
@@ -807,16 +863,23 @@ impl Store {
                 clauses.push("events_fts MATCH ?".into());
                 values.push(rusqlite::types::Value::Text(fts_escape(text)));
             }
-            if let Some(p) = &filter.project_id {
-                if filter.include_unscoped_mcp {
-                    clauses.push(
-                        "(e.project_id = ? OR (e.source_kind = 'mcp' AND e.project_id IS NULL))"
-                            .into(),
-                    );
-                } else {
-                    clauses.push("e.project_id = ?".into());
+            if filter.project_id.is_some() || cwd_bounds.is_some() {
+                let mut scope_parts: Vec<&str> = Vec::new();
+                if let Some(p) = &filter.project_id {
+                    scope_parts.push("e.project_id = ?");
+                    values.push(rusqlite::types::Value::Text(p.clone()));
                 }
-                values.push(rusqlite::types::Value::Text(p.clone()));
+                if let Some((exact, lo, hi)) = cwd_bounds {
+                    scope_parts.push("e.cwd = ?");
+                    scope_parts.push("(e.cwd >= ? AND e.cwd < ?)");
+                    values.push(rusqlite::types::Value::Text(exact));
+                    values.push(rusqlite::types::Value::Text(lo));
+                    values.push(rusqlite::types::Value::Text(hi));
+                }
+                if filter.include_unscoped_mcp {
+                    scope_parts.push("(e.source_kind = 'mcp' AND e.project_id IS NULL)");
+                }
+                clauses.push(format!("({})", scope_parts.join(" OR ")));
             }
             clauses.extend(shared_clauses);
             values.extend(shared_values);
@@ -830,6 +893,27 @@ impl Store {
 
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(rusqlite::params_from_iter(values), row_to_event)?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })
+    }
+
+    /// Fetch committed events strictly after `after_seq` in ascending sequence order
+    /// (O(log N + K) primary-key scan) so `tt tail` catches up cleanly on broadcast lag
+    /// without dropping `--from-start` lines.
+    pub fn events_after_seq_asc(&self, after_seq: u64, limit: usize) -> io::Result<Vec<Event>> {
+        let limit = limit.clamp(1, 2000) as i64;
+        self.read_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, ts_ms, received_ms, project_id, source_kind, source_name,
+                        session_id, call_id, parent_call_id, event_kind, tool_name,
+                        host_status, tool_error, exit_code, duration_ms, severity,
+                        verdict, summary, input_blob_id, output_blob_id, metadata_json
+                 FROM events
+                 WHERE seq > ?1
+                 ORDER BY seq ASC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![after_seq as i64, limit], row_to_event)?;
             rows.collect::<Result<Vec<_>, _>>()
         })
     }
@@ -870,25 +954,17 @@ impl Store {
         }
     }
 
-    pub fn sources(&self, project_id: Option<&str>) -> io::Result<Vec<SourceSummary>> {
+    pub fn sources(
+        &self,
+        project_id: Option<&str>,
+        project_path_prefix: Option<&str>,
+    ) -> io::Result<Vec<SourceSummary>> {
+        let cwd_bounds = if self.has_cwd_col {
+            project_path_prefix.and_then(cwd_prefix_bounds)
+        } else {
+            None
+        };
         self.read_conn(|conn| {
-            let sql = if project_id.is_some() {
-                "SELECT source_kind, source_name,
-                        COUNT(*) AS total,
-                        SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
-                 FROM events
-                 WHERE project_id = ?1 OR (source_kind = 'mcp' AND project_id IS NULL)
-                 GROUP BY source_kind, source_name
-                 ORDER BY MAX(seq) DESC"
-            } else {
-                "SELECT source_kind, source_name,
-                        COUNT(*) AS total,
-                        SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
-                 FROM events
-                 GROUP BY source_kind, source_name
-                 ORDER BY MAX(seq) DESC"
-            };
-            let mut stmt = conn.prepare(sql)?;
             let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<SourceSummary> {
                 let kind_s: String = r.get(0)?;
                 Ok(SourceSummary {
@@ -898,11 +974,47 @@ impl Store {
                     failed_events: r.get::<_, i64>(3)? as u64,
                 })
             };
-            if let Some(pid) = project_id {
-                stmt.query_map(params![pid], map_row)?
-                    .collect::<Result<Vec<_>, _>>()
-            } else {
-                stmt.query_map([], map_row)?.collect::<Result<Vec<_>, _>>()
+            match (project_id, cwd_bounds) {
+                (Some(pid), Some((exact, lo, hi))) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT source_kind, source_name,
+                                COUNT(*) AS total,
+                                SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
+                         FROM events
+                         WHERE project_id = ?1
+                            OR cwd = ?2
+                            OR (cwd >= ?3 AND cwd < ?4)
+                            OR (source_kind = 'mcp' AND project_id IS NULL)
+                         GROUP BY source_kind, source_name
+                         ORDER BY MAX(seq) DESC",
+                    )?;
+                    stmt.query_map(params![pid, exact, lo, hi], map_row)?
+                        .collect::<Result<Vec<_>, _>>()
+                }
+                (Some(pid), None) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT source_kind, source_name,
+                                COUNT(*) AS total,
+                                SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
+                         FROM events
+                         WHERE project_id = ?1 OR (source_kind = 'mcp' AND project_id IS NULL)
+                         GROUP BY source_kind, source_name
+                         ORDER BY MAX(seq) DESC",
+                    )?;
+                    stmt.query_map(params![pid], map_row)?
+                        .collect::<Result<Vec<_>, _>>()
+                }
+                (None, _) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT source_kind, source_name,
+                                COUNT(*) AS total,
+                                SUM(CASE WHEN verdict IN ('failed','denied') THEN 1 ELSE 0 END) AS failed
+                         FROM events
+                         GROUP BY source_kind, source_name
+                         ORDER BY MAX(seq) DESC",
+                    )?;
+                    stmt.query_map([], map_row)?.collect::<Result<Vec<_>, _>>()
+                }
             }
         })
     }
@@ -1032,13 +1144,118 @@ fn init_connection(conn: &Connection, ephemeral: bool) -> io::Result<()> {
     };
     conn.execute_batch(pragmas).map_err(sqlite_err)?;
     conn.execute_batch(SCHEMA_SQL).map_err(sqlite_err)?;
-    // Graceful migration for existing v2 DBs created before session_id/cwd checkpoint columns.
+    // Graceful migrations for existing v2 DBs created before newer columns/indexes.
     let _ = conn.execute(
         "ALTER TABLE session_checkpoints ADD COLUMN session_id TEXT",
         [],
     );
     let _ = conn.execute("ALTER TABLE session_checkpoints ADD COLUMN cwd TEXT", []);
+    let _ = conn.execute("ALTER TABLE events ADD COLUMN cwd TEXT", []);
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_events_cwd
+         ON events(cwd, ts_ms DESC, seq DESC)
+         WHERE cwd IS NOT NULL",
+        [],
+    )
+    .map_err(sqlite_err)?;
     Ok(())
+}
+
+fn table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
+    let sql = format!("PRAGMA table_info({table})");
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
+        return false;
+    };
+    rows.flatten().any(|name| name == column)
+}
+
+fn normalize_cwd_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let p = Path::new(trimmed);
+    if !p.is_absolute() {
+        return None;
+    }
+    let resolved = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let s = resolved.to_string_lossy();
+    let stripped = s.trim_end_matches(std::path::MAIN_SEPARATOR);
+    if stripped.is_empty() {
+        Some(std::path::MAIN_SEPARATOR.to_string())
+    } else {
+        Some(scrub_text(stripped).0)
+    }
+}
+
+fn extract_event_cwd_cached(
+    item: &NewEvent,
+    cache: &mut std::collections::HashMap<String, Option<String>>,
+) -> Option<String> {
+    let meta = item.metadata.as_ref()?;
+    let raw = if let Some(cwd) = meta.get("cwd").and_then(serde_json::Value::as_str) {
+        cwd.to_string()
+    } else if item.source_kind == SourceKind::Log
+        && let Some(path) = meta.get("path").and_then(serde_json::Value::as_str)
+        && let Some(parent) = Path::new(path).parent()
+    {
+        parent.to_string_lossy().into_owned()
+    } else {
+        return None;
+    };
+    if let Some(cached) = cache.get(&raw) {
+        return cached.clone();
+    }
+    let norm = normalize_cwd_path(&raw);
+    cache.insert(raw, norm.clone());
+    norm
+}
+
+/// Compute `(exact, lo, hi)` B-tree range bounds for a directory prefix so
+/// `cwd = exact OR (cwd >= lo AND cwd < hi)` matches `prefix` and any subdirectory
+/// without false-positive sibling matches (`/tmp/app` never matches `/tmp/app2`).
+pub fn cwd_prefix_bounds(prefix: &str) -> Option<(String, String, String)> {
+    let exact = normalize_cwd_path(prefix)?;
+    let sep = std::path::MAIN_SEPARATOR;
+    if exact.len() == 1 && exact.starts_with(sep) {
+        return None;
+    }
+    let lo = format!("{exact}{sep}");
+    let hi_char = char::from((sep as u8) + 1);
+    let hi = format!("{exact}{hi_char}");
+    Some((exact, lo, hi))
+}
+
+/// Check whether an in-memory `Event` (e.g. from live broadcast SSE) belongs to
+/// a non-Git watched directory or one of its subdirectories.
+pub fn event_matches_cwd_prefix(ev: &Event, prefix: &str) -> bool {
+    let Some((exact, lo, hi)) = cwd_prefix_bounds(prefix) else {
+        return false;
+    };
+    let Some(meta) = ev.metadata.as_ref() else {
+        return false;
+    };
+    let raw = meta
+        .get("cwd")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            (ev.source_kind == SourceKind::Log)
+                .then(|| {
+                    meta.get("path")
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(|p| Path::new(p).parent())
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+                .flatten()
+        });
+    let Some(cwd) = raw.as_deref().and_then(normalize_cwd_path) else {
+        return false;
+    };
+    cwd == exact || (cwd >= lo && cwd < hi)
 }
 
 fn query_latest_seq(conn: &Connection) -> io::Result<u64> {
@@ -1208,6 +1425,66 @@ fn fts_escape(input: &str) -> String {
 
 fn sqlite_err(err: rusqlite::Error) -> io::Error {
     io::Error::other(format!("sqlite error: {err}"))
+}
+
+fn open_read_only_connection(path: &Path) -> io::Result<Connection> {
+    let mut wal_os = path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    let has_active_wal = std::fs::metadata(PathBuf::from(wal_os))
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false);
+
+    if has_active_wal
+        && let Ok(conn) = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+    {
+        let _ = conn.busy_timeout(std::time::Duration::from_millis(5000));
+        let _ = conn.execute_batch("PRAGMA query_only = ON;");
+        if query_latest_seq(&conn).is_ok() {
+            return Ok(conn);
+        }
+    }
+
+    // Checkpointed WAL (no active `-wal`) or read-only directory (`0500`):
+    // open with SQLite URI `immutable=1` so SQLite never creates `-wal`/`-shm` sidecars!
+    let uri = sqlite_immutable_uri(path);
+    let conn = Connection::open_with_flags(
+        &uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(sqlite_err)?;
+    let _ = conn.execute_batch("PRAGMA query_only = ON;");
+    Ok(conn)
+}
+
+fn sqlite_immutable_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let normalized = if cfg!(windows) {
+        let slash = raw.replace('\\', "/");
+        if slash.starts_with('/') {
+            slash
+        } else {
+            format!("/{slash}")
+        }
+    } else {
+        raw.into_owned()
+    };
+    let mut encoded = String::with_capacity(normalized.len() + 32);
+    encoded.push_str("file:");
+    for ch in normalized.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '?' => encoded.push_str("%3F"),
+            '#' => encoded.push_str("%23"),
+            c => encoded.push(c),
+        }
+    }
+    encoded.push_str("?mode=ro&immutable=1");
+    encoded
 }
 
 #[cfg(test)]
@@ -1535,6 +1812,42 @@ mod tests {
         assert!(
             rx.try_recv().is_err(),
             "no-op duplicate must never re-broadcast"
+        );
+    }
+
+    #[test]
+    fn query_plans_use_indexes_for_call_id_prune_and_cwd_prefix() {
+        let store = Store::ephemeral().unwrap();
+        let explain = |sql: &str| -> String {
+            store
+                .read_conn(|conn| {
+                    let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let rows = stmt.query_map([], |r| r.get::<_, String>(3))?;
+                    let parts: Vec<String> = rows.collect::<Result<_, _>>()?;
+                    Ok(parts.join(" | "))
+                })
+                .unwrap()
+        };
+
+        let call_plan =
+            explain("SELECT seq FROM events WHERE call_id = 'c1' ORDER BY seq DESC LIMIT 1");
+        assert!(
+            call_plan.contains("idx_events_call_id") && !call_plan.contains("SCAN events"),
+            "find_by_call_id must use idx_events_call_id, got: {call_plan}"
+        );
+
+        let prune_plan = explain("SELECT seq FROM events WHERE received_ms < 1000");
+        assert!(
+            prune_plan.contains("idx_events_received") && !prune_plan.contains("SCAN events"),
+            "prune must use idx_events_received, got: {prune_plan}"
+        );
+
+        let cwd_plan = explain(
+            "SELECT seq FROM events WHERE cwd = '/tmp/proj' OR (cwd >= '/tmp/proj/' AND cwd < '/tmp/proj0')",
+        );
+        assert!(
+            cwd_plan.contains("idx_events_cwd") && !cwd_plan.contains("SCAN events"),
+            "non-git cwd prefix query must use idx_events_cwd, got: {cwd_plan}"
         );
     }
 }

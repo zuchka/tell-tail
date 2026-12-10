@@ -14,9 +14,9 @@ use crate::{
     event::{
         BlobKind, EventKind, HostStatus, NewEvent, RawBlob, SourceKind, now_ms, sanitize_summary,
     },
-    ingest::sessions::{SessionParser, matches_project, parse_rfc3339_ms},
+    ingest::sessions::{SessionParser, parse_rfc3339_ms},
     platform,
-    scope::{ProjectId, ProjectScope},
+    scope::ProjectScope,
 };
 use serde_json::Value;
 use std::{
@@ -196,21 +196,52 @@ fn lookup_desktop_code_session_in(
             return Some(meta);
         }
         if let Some(wt) = meta.worktree_path.as_deref() {
-            if cwd.is_some_and(|c| c == wt) {
+            if cwd.is_some_and(|c| c == wt || Path::new(c).starts_with(Path::new(wt))) {
                 return Some(meta);
             }
-            if let Some(cc) = canon_cwd.as_deref()
-                && (wt == cc
+            if let Some(cc) = canon_cwd.as_deref() {
+                let cc_path = Path::new(cc);
+                if cc == wt
+                    || cc_path.starts_with(Path::new(wt))
                     || Path::new(wt)
                         .canonicalize()
                         .ok()
-                        .is_some_and(|p| p.to_string_lossy() == cc))
-            {
-                return Some(meta);
+                        .is_some_and(|p| cc_path.starts_with(&p))
+                {
+                    return Some(meta);
+                }
             }
         }
     }
     None
+}
+
+/// Resolve the effective `ProjectScope` for a target directory, anchoring
+/// Claude Desktop Code custom worktrees (even outside `.claude/worktrees/`)
+/// onto the manifest's `originCwd` so `tt watch <worktree>` and
+/// `tt query --project <worktree>` match events emitted by `ClaudeParser`.
+pub fn resolve_target_scope(dir: &Path) -> ProjectScope {
+    resolve_target_scope_with_desktop_dir(
+        dir,
+        default_claude_desktop_code_sessions_dir().as_deref(),
+    )
+}
+
+fn resolve_target_scope_with_desktop_dir(dir: &Path, desktop_root: Option<&Path>) -> ProjectScope {
+    let mut scope = ProjectScope::from_cwd(dir);
+    let dir_s = dir.to_string_lossy();
+    if let Some(root) = desktop_root
+        && let Some(meta) = lookup_desktop_code_session_in(root, None, Some(dir_s.as_ref()))
+        && let Some(repo) = meta.repo_path.as_deref()
+    {
+        let wt_name = meta
+            .worktree_path
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().into_owned());
+        scope.merge_origin_repo(Path::new(repo), wt_name);
+    }
+    scope
 }
 
 /// Read-only count of Claude Desktop Code manifests for `tt doctor`.
@@ -342,22 +373,23 @@ struct PendingToolUse {
 }
 
 pub struct ClaudeParser {
-    project_filter: Option<ProjectId>,
     files: HashMap<PathBuf, ClaudeFileState>,
     desktop_index: DesktopCodeManifestIndex,
 }
 
+impl Default for ClaudeParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ClaudeParser {
-    pub fn new(project_filter: Option<ProjectId>) -> Self {
-        Self::with_desktop_dir(project_filter, default_claude_desktop_code_sessions_dir())
+    pub fn new() -> Self {
+        Self::with_desktop_dir(default_claude_desktop_code_sessions_dir())
     }
 
-    pub(crate) fn with_desktop_dir(
-        project_filter: Option<ProjectId>,
-        desktop_code_sessions_dir: Option<PathBuf>,
-    ) -> Self {
+    pub(crate) fn with_desktop_dir(desktop_code_sessions_dir: Option<PathBuf>) -> Self {
         Self {
-            project_filter,
             files: HashMap::new(),
             desktop_index: DesktopCodeManifestIndex::new(desktop_code_sessions_dir),
         }
@@ -466,12 +498,6 @@ impl SessionParser for ClaudeParser {
                 .map(|n| n.to_string_lossy().into_owned());
             state.scope.merge_origin_repo(Path::new(repo), wt_name);
             state.merged_origin_repo = Some(repo.to_string());
-        }
-
-        if self.project_filter.is_some()
-            && !matches_project(self.project_filter.as_ref(), &state.scope)
-        {
-            return Vec::new();
         }
 
         let project_id = state.scope.primary_id();
@@ -820,6 +846,7 @@ pub(crate) fn extract_claude_exit_code(text: &str, tool_use_result: Option<&Valu
 mod tests {
     use super::*;
     use crate::event::Verdict;
+    use crate::scope::ProjectId;
     use crate::store::{QueryFilter, Store};
 
     #[test]
@@ -830,7 +857,7 @@ mod tests {
         let repo_id = ProjectId::at(&repo).unwrap();
 
         let store = Store::ephemeral().unwrap();
-        let mut parser = ClaudeParser::new(Some(repo_id));
+        let mut parser = ClaudeParser::new();
         let subagent_file = tmp.path().join("proj/sess-1/subagents/agent-a1.jsonl");
 
         let lines = [
@@ -890,7 +917,12 @@ mod tests {
             }
         }
 
-        let events = store.query(&QueryFilter::default()).unwrap();
+        let events = store
+            .query(&QueryFilter {
+                project_id: Some(repo_id.0),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(events.len(), 2);
 
         let bash = events
@@ -979,7 +1011,7 @@ mod tests {
 
         let repo_id = ProjectId::at(&repo).unwrap();
         let store = Store::ephemeral().unwrap();
-        let mut parser = ClaudeParser::with_desktop_dir(Some(repo_id.clone()), Some(desktop_root));
+        let mut parser = ClaudeParser::with_desktop_dir(Some(desktop_root));
 
         let desktop_jsonl = tmp.path().join("projects/-wt/sess-desk-1.jsonl");
         let cli_jsonl = tmp.path().join("projects/-repo/sess-cli-only.jsonl");
@@ -1104,12 +1136,10 @@ mod tests {
         );
 
         let repo_id = ProjectId::at(&repo).unwrap();
-        let wt_id = ProjectId::at(&custom_wt).unwrap();
         let store = Store::ephemeral().unwrap();
 
         // Watching main repo MUST see events from the custom Desktop worktree!
-        let mut parser =
-            ClaudeParser::with_desktop_dir(Some(repo_id.clone()), Some(desktop_root.clone()));
+        let mut parser = ClaudeParser::with_desktop_dir(Some(desktop_root.clone()));
         assert!(!parser.should_descend(Path::new("/tmp/proj/memory"), 1));
         assert!(parser.should_descend(Path::new("/tmp/proj/subagents"), 1));
 
@@ -1145,10 +1175,20 @@ mod tests {
             "custom-wt-outside"
         );
 
-        // Watching inside the custom worktree itself ALSO matches!
-        let mut wt_parser = ClaudeParser::with_desktop_dir(Some(wt_id), Some(desktop_root));
-        let wt_evs = wt_parser.parse_line(&jsonl, line.to_string().as_bytes());
-        assert_eq!(wt_evs.len(), 1);
-        assert_eq!(wt_evs[0].project_id.as_deref(), Some(repo_id.0.as_str()));
+        // Watching or querying from inside the custom worktree itself ALSO resolves to repo_id!
+        let wt_scope = resolve_target_scope_with_desktop_dir(&custom_wt, Some(&desktop_root));
+        assert_eq!(
+            wt_scope.primary_id().as_deref(),
+            Some(repo_id.0.as_str()),
+            "tt watch / tt query on a custom Claude Desktop worktree must resolve to origin repo"
+        );
+        let in_wt = store
+            .query(&QueryFilter {
+                project_id: wt_scope.primary_id(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(in_wt.len(), 1);
+        assert_eq!(in_wt[0].call_id.as_deref(), Some("tu_custom_wt"));
     }
 }

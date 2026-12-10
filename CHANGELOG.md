@@ -20,7 +20,7 @@ unauthenticated loopback listener with one hardened local flight recorder.
 - **Scrub, don't amputate:** Captures real multiline shell commands, colored
   unified diffs, MCP JSON-RPC arguments/responses/latency, live `tt wrap`
   output, and multiline stack traces—deterministically scrubbed across 6 stages
-  (PEM keys, URL passwords, Auth headers, sensitive keys, 39 token prefixes,
+  (PEM keys, URL passwords, Auth/Cookie headers, sensitive keys & CLI flags, 38 token prefixes,
   and Shannon high-entropy Base64) before hitting SQLite or clipboard (`y`).
 - **1 SQLite WAL + FTS5 store & real local security:** 7-day / 256 MiB
   `0600` archive (`--ephemeral` `:memory:` supported), `0600` Unix domain socket

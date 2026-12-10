@@ -1,6 +1,6 @@
 # Supported Agents & Discovery
 
-Tell-Tail `{{version}}` discovers coding-agent activity **passively by default** with zero global config mutations, no background login service, and strict `kqueue`/`inotify` FD ceilings well below stock macOS `ulimit -n 256` (`0` idle open session file descriptors).
+Tell-Tail `{{version}}` discovers coding-agent activity **passively by default** with zero global config mutations, no background login service, `0` idle open session read handles, and a strictly bounded non-recursive `kqueue`/`inotify` watch budget verified well below stock macOS `ulimit -n 256` (**128** total FDs with 380 populated files across all 5 sources).
 
 ## Compatibility matrix
 
@@ -15,7 +15,7 @@ Tell-Tail `{{version}}` discovers coding-agent activity **passively by default**
 
 ## Switching project scope live
 
-By default, `tt` scopes the stream to the repository root of your current directory (resolving Git worktrees and nested subdirectories cleanly). Press **`a`** in the TUI (or click **All projects** in `--web`, or launch `tt . --all-projects`) to toggle between **This Project** and **All Projects** without restarting.
+By default, `tt` scopes the stream to the repository root of your current directory (resolving Git worktrees, Claude Desktop custom worktrees via `originCwd`, and nested subdirectories cleanly—including subdirectories inside non-Git folders). Press **`a`** in the TUI (or click **All projects** in `--web`, or launch `tt . --all-projects`) to toggle between **This Project** and **All Projects** without restarting.
 
 ## Optional Claude Code live hooks
 

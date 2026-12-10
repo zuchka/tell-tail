@@ -9,9 +9,9 @@ use crate::{
     event::{
         BlobKind, EventKind, HostStatus, NewEvent, RawBlob, SourceKind, now_ms, sanitize_summary,
     },
-    ingest::sessions::{SessionParser, matches_project, parse_rfc3339_ms},
+    ingest::sessions::{SessionParser, parse_rfc3339_ms},
     platform,
-    scope::{ProjectId, ProjectScope},
+    scope::ProjectScope,
 };
 use serde_json::Value;
 use std::{
@@ -129,21 +129,13 @@ struct PendingAgCall {
 }
 
 pub struct AntigravityParser {
-    project_filter: Option<ProjectId>,
     roots: Vec<(AntigravitySurface, PathBuf)>,
     ignored_prefixes: Vec<PathBuf>,
     files: HashMap<PathBuf, AgFileState>,
 }
 
 impl AntigravityParser {
-    pub fn new(project_filter: Option<ProjectId>) -> Self {
-        Self::with_roots(project_filter, default_antigravity_roots())
-    }
-
-    pub fn with_roots(
-        project_filter: Option<ProjectId>,
-        roots: Vec<(AntigravitySurface, PathBuf)>,
-    ) -> Self {
+    pub fn with_roots(roots: Vec<(AntigravitySurface, PathBuf)>) -> Self {
         let mut ignored_prefixes = vec![
             PathBuf::from("/System"),
             PathBuf::from("/Library"),
@@ -175,7 +167,6 @@ impl AntigravityParser {
             }
         }
         Self {
-            project_filter,
             roots,
             ignored_prefixes,
             files: HashMap::new(),
@@ -248,15 +239,21 @@ impl AntigravityParser {
         if scope.primary_id().is_none() {
             return;
         }
-        // Ignore non-git scratch files under `/tmp` / `/private/tmp` so temp scripts never
-        // hijack project scope (while still allowing real Git repos inside `/tmp`).
-        if !scope.has_git_root() && is_temp_scratch_dir(dir) {
+        // Ignore loose files directly inside bare `/tmp` / `/private/tmp` so top-level
+        // temp files never hijack project scope, while still allowing non-Git project
+        // subdirectories (e.g. `/tmp/my-proj/src` on Linux) and upgrading cleanly when
+        // a real non-temp directory or Git repository is touched later.
+        let canon = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if !scope.has_git_root() && is_bare_temp_root(&canon) {
             return;
         }
-        // Upgrade a previously inferred non-git fallback scope if we discover an actual Git repo;
-        // otherwise keep the first non-git directory.
-        if state.scope.primary_id().is_none() || scope.has_git_root() {
-            state.cwd = Some(dir.to_string_lossy().into_owned());
+        let upgrading_from_temp = !is_temp_scratch_dir(&canon)
+            && state
+                .cwd
+                .as_deref()
+                .is_some_and(|c| is_temp_scratch_dir(Path::new(c)));
+        if state.scope.primary_id().is_none() || scope.has_git_root() || upgrading_from_temp {
+            state.cwd = Some(canon.to_string_lossy().into_owned());
             state.scope = scope;
         }
     }
@@ -491,15 +488,6 @@ impl SessionParser for AntigravityParser {
         if rec_type == "USER_INPUT" {
             // Reset any leftover unmatched queue at explicit user turn boundary.
             state.pending_queue.clear();
-            self.files.insert(file.to_path_buf(), state);
-            return Vec::new();
-        }
-
-        if self.project_filter.is_some()
-            && !matches_project(self.project_filter.as_ref(), &state.scope)
-        {
-            // Keep FIFO queue aligned even when filtered out so scope discovery later stays synced.
-            sync_queue_without_emitting(&mut state, rec_type, &doc, ts_ms);
             self.files.insert(file.to_path_buf(), state);
             return Vec::new();
         }
@@ -982,38 +970,12 @@ fn parse_antigravity_duration_ms(body: &str) -> Option<i64> {
     None
 }
 
-fn is_temp_scratch_dir(dir: &Path) -> bool {
-    dir.starts_with("/tmp") || dir.starts_with("/private/tmp")
+fn is_bare_temp_root(dir: &Path) -> bool {
+    dir == Path::new("/tmp") || dir == Path::new("/private/tmp")
 }
 
-fn sync_queue_without_emitting(state: &mut AgFileState, rec_type: &str, doc: &Value, ts_ms: i64) {
-    match rec_type {
-        "PLANNER_RESPONSE" => {
-            let step_index = doc.get("step_index").and_then(Value::as_u64).unwrap_or(0);
-            if let Some(calls) = doc.get("tool_calls").and_then(Value::as_array) {
-                for (idx, call) in calls.iter().enumerate() {
-                    let tool_name = call
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown_tool")
-                        .to_string();
-                    state.pending_queue.push_back(PendingAgCall {
-                        call_id: format!("ag:{step_index}:{idx}"),
-                        tool_name,
-                        started_ms: ts_ms,
-                        input: None,
-                        summary: String::new(),
-                        subagent: false,
-                        suppressed: true,
-                    });
-                }
-            }
-        }
-        "GENERIC" => {
-            let _ = state.pending_queue.pop_front();
-        }
-        _ => {}
-    }
+fn is_temp_scratch_dir(dir: &Path) -> bool {
+    dir.starts_with("/tmp") || dir.starts_with("/private/tmp")
 }
 
 fn conversation_id_from_path(path: &Path) -> Option<String> {
@@ -1289,6 +1251,7 @@ fn looks_like_tool_error(body: &str) -> bool {
 mod tests {
     use super::*;
     use crate::event::Verdict;
+    use crate::scope::ProjectId;
     use crate::store::{QueryFilter, Store};
 
     #[test]
@@ -1310,13 +1273,10 @@ mod tests {
 
         let repo_id = ProjectId::at(&repo).unwrap();
         let store = Store::ephemeral().unwrap();
-        let mut parser = AntigravityParser::with_roots(
-            Some(repo_id.clone()),
-            vec![
-                (AntigravitySurface::Desktop, desk_brain.clone()),
-                (AntigravitySurface::Cli, cli_brain.clone()),
-            ],
-        );
+        let mut parser = AntigravityParser::with_roots(vec![
+            (AntigravitySurface::Desktop, desk_brain.clone()),
+            (AntigravitySurface::Cli, cli_brain.clone()),
+        ]);
 
         let desk_transcript =
             desk_brain.join("conv-desk-1/.system_generated/logs/transcript_full.jsonl");
@@ -1480,7 +1440,7 @@ mod tests {
 
     #[test]
     fn select_active_files_prefers_full_transcript_over_compact_sibling() {
-        let parser = AntigravityParser::new(None);
+        let parser = AntigravityParser::with_roots(Vec::new());
         let logs = PathBuf::from("/tmp/brain/c1/.system_generated/logs");
         let now = SystemTime::now();
         let selected = parser.select_active_files(vec![
@@ -1505,8 +1465,7 @@ mod tests {
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-bg/.system_generated/logs/transcript_full.jsonl");
         let store = Store::ephemeral().unwrap();
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let lines = [
             serde_json::json!({
@@ -1584,8 +1543,7 @@ mod tests {
 
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-scope/.system_generated/logs/transcript_full.jsonl");
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let line1 = serde_json::json!({
             "step_index": 1,
@@ -1616,14 +1574,59 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn non_git_subdir_under_tmp_is_scoped_while_bare_tmp_is_ignored() {
+        let tmp_sub = tempfile::tempdir_in("/tmp").unwrap();
+        let proj = tmp_sub.path().join("plain-linux-proj");
+        let sub = proj.join("src");
+        std::fs::create_dir_all(&sub).unwrap();
+        let app_py = sub.join("app.py");
+        std::fs::write(&app_py, "print('ok')\n").unwrap();
+
+        let brain = tmp_sub.path().join("antigravity/brain");
+        let transcript = brain.join("conv-tmp/.system_generated/logs/transcript_full.jsonl");
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
+
+        // Bare `/tmp/loose.txt` must not anchor scope onto `/tmp`.
+        let bare_line = serde_json::json!({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:12:00Z",
+            "tool_calls": [
+                { "name": "read_file", "args": { "Path": "/tmp/nonexistent-bare-scratch.txt" } }
+            ]
+        });
+        let ev_bare = parser.parse_line(&transcript, bare_line.to_string().as_bytes());
+        assert_eq!(ev_bare.len(), 1);
+        assert!(ev_bare[0].project_id.is_none());
+
+        // Non-Git subdir `/tmp/.../plain-linux-proj/src/app.py` MUST capture scope + cwd.
+        let sub_line = serde_json::json!({
+            "step_index": 2,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:12:01Z",
+            "tool_calls": [
+                { "name": "edit_file", "args": { "Path": app_py.display().to_string(), "Target": "ok", "Replacement": "yes" } }
+            ]
+        });
+        let ev_sub = parser.parse_line(&transcript, sub_line.to_string().as_bytes());
+        assert_eq!(ev_sub.len(), 1);
+        assert!(ev_sub[0].project_id.is_some());
+        let expected_sub = sub.canonicalize().unwrap();
+        assert_eq!(
+            ev_sub[0].metadata.as_ref().unwrap()["cwd"].as_str(),
+            Some(expected_sub.to_string_lossy().as_ref())
+        );
+    }
+
     #[test]
     fn background_generic_running_correlates_with_system_message_and_cancellation() {
         let tmp = tempfile::tempdir().unwrap();
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-bg-sys/.system_generated/logs/transcript_full.jsonl");
         let store = Store::ephemeral().unwrap();
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let lines = [
             serde_json::json!({

@@ -70,6 +70,7 @@ body { display: flex; flex-direction: column; }
 }
 .pill.live { background: var(--ok-bg); color: var(--brand); }
 .pill.frozen { background: var(--err-bg); color: var(--warn); }
+.pill.reconnecting { background: var(--err-bg); color: var(--err); }
 
 .controls { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end; max-width: 680px; }
 #search-input {
@@ -94,6 +95,13 @@ body { display: flex; flex-direction: column; }
 }
 .btn.active { border-color: var(--brand); color: var(--brand); }
 .btn.small { padding: 3px 8px; font-size: 11px; }
+.btn:focus-visible,
+#search-input:focus-visible,
+.source-item:focus-visible,
+.event-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
 
 .workspace {
   flex: 1;

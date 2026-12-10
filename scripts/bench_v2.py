@@ -6,7 +6,9 @@ import json
 import os
 import pathlib
 import platform
+import resource
 import signal
+import sqlite3
 import statistics
 import subprocess
 import tempfile
@@ -38,6 +40,25 @@ def make_mixed_payload(count):
     return ''.join(lines).encode('utf-8')
 
 
+def count_open_fds(pid):
+    try:
+        out = subprocess.check_output(['lsof', '-p', str(pid)], text=True, stderr=subprocess.DEVNULL)
+        rows = [
+            line.split() for line in out.splitlines()[1:]
+            if len(line.split()) >= 5 and line.split()[3][0].isdigit()
+        ]
+        by_type = {}
+        for cols in rows:
+            t = cols[4]
+            by_type[t] = by_type.get(t, 0) + 1
+        return len(rows), by_type
+    except Exception:
+        proc_fd = pathlib.Path(f'/proc/{pid}/fd')
+        if proc_fd.exists():
+            return len(list(proc_fd.iterdir())), {}
+        return None, {}
+
+
 def measure_idle_footprint(binary):
     with tempfile.TemporaryDirectory(prefix='tt-bench-idle-') as tmp:
         root = pathlib.Path(tmp)
@@ -58,18 +79,7 @@ def measure_idle_footprint(binary):
         try:
             time.sleep(1.5)
             rss_kib = int(subprocess.check_output(['ps', '-o', 'rss=', '-p', str(proc.pid)], text=True).strip())
-            open_fds = None
-            try:
-                out = subprocess.check_output(['lsof', '-p', str(proc.pid)], text=True, stderr=subprocess.DEVNULL)
-                # Count numeric FD rows (REG, unix, KQUEUE, PIPE, etc.)
-                open_fds = sum(
-                    1 for line in out.splitlines()[1:]
-                    if len(line.split()) >= 4 and line.split()[3][0].isdigit()
-                )
-            except Exception:
-                proc_fd = pathlib.Path(f'/proc/{proc.pid}/fd')
-                if proc_fd.exists():
-                    open_fds = len(list(proc_fd.iterdir()))
+            open_fds, fd_types = count_open_fds(proc.pid)
         finally:
             proc.send_signal(signal.SIGINT)
             try:
@@ -77,14 +87,96 @@ def measure_idle_footprint(binary):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-        return {'rss_kib': rss_kib, 'rss_mib': round(rss_kib / 1024.0, 2), 'open_fds': open_fds}
+        return {
+            'rss_kib': rss_kib,
+            'rss_mib': round(rss_kib / 1024.0, 2),
+            'open_fds': open_fds,
+            'fd_types': fd_types,
+        }
+
+
+def measure_populated_watch_footprint(binary):
+    """Measure real `tt watch <proj> --web` RSS & FDs under stock macOS `ulimit -n 256`
+    with 380 files populated across all 5 passive sources (Codex, Claude, Antigravity, Cursor, logs)."""
+    with tempfile.TemporaryDirectory(prefix='tt-bench-populated-') as tmp:
+        root = pathlib.Path(tmp)
+        home = root / 'home'
+        proj = root / 'proj'
+        (proj / '.git').mkdir(parents=True)
+        for i in range(40):
+            (proj / f'svc-{i:02d}.log').write_text(f'2026-12-09T10:00:00Z INFO ok {i}\n')
+        for i in range(120):
+            p = home / '.codex' / 'sessions' / '2026' / '12' / f'r-{i:03d}.jsonl'
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text('{"type":"session_meta","payload":{"id":"s"}}\n')
+        for i in range(120):
+            p = home / '.claude' / 'projects' / f'p-{i % 12}' / f's-{i:03d}.jsonl'
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text('{"type":"user","sessionId":"c"}\n')
+        for i in range(40):
+            p = home / '.gemini' / 'antigravity' / 'brain' / f'conv-{i:02d}' / '.system_generated' / 'logs' / 'transcript_full.jsonl'
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text('{"step_index":0,"type":"USER_INPUT","content":"hi"}\n')
+        for i in range(60):
+            p = home / '.cursor' / 'projects' / f'ws-{i % 10}' / 'agent-transcripts' / f't-{i:02d}.jsonl'
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text('{"role":"user"}\n')
+        vscdb = root / 'state.vscdb'
+        conn = sqlite3.connect(str(vscdb))
+        conn.execute('CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT)')
+        conn.commit()
+        conn.close()
+
+        env = {
+            **os.environ,
+            'HOME': str(home),
+            'TT_DATA_DIR': str(root / 'data'),
+            'TT_SOCKET': str(root / 'tt.sock'),
+            'CURSOR_STATE_DB': str(vscdb),
+        }
+
+        def set_nofile_256():
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (min(256, hard), hard))
+
+        proc = subprocess.Popen(
+            [str(binary), 'watch', str(proj), '--web'],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            preexec_fn=set_nofile_256,
+        )
+        try:
+            time.sleep(2.0)
+            assert proc.poll() is None, 'tt watch exited unexpectedly under ulimit -n 256'
+            rss_kib = int(subprocess.check_output(['ps', '-o', 'rss=', '-p', str(proc.pid)], text=True).strip())
+            open_fds, fd_types = count_open_fds(proc.pid)
+        finally:
+            proc.send_signal(signal.SIGINT)
+            try:
+                _, stderr_bytes = proc.communicate(timeout=4)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                _, stderr_bytes = proc.communicate()
+        assert b'Too many open files' not in stderr_bytes
+        return {
+            'populated_files': 380,
+            'rlimit_nofile': 256,
+            'rss_kib': rss_kib,
+            'rss_mib': round(rss_kib / 1024.0, 2),
+            'open_fds': open_fds,
+            'fd_types': fd_types,
+        }
 
 
 def measure_ingest_throughput(binary, lines_per_run=25_000, runs=3):
+    """Measure real durable SQLite WAL + FTS5 ingestion (NOT --ephemeral :memory:)."""
     payload = make_mixed_payload(lines_per_run)
     payload_bytes = len(payload)
     rates = []
     mb_rates = []
+    db_bytes_runs = []
     for _ in range(runs):
         with tempfile.TemporaryDirectory(prefix='tt-bench-ingest-') as tmp:
             root = pathlib.Path(tmp)
@@ -97,7 +189,7 @@ def measure_ingest_throughput(binary, lines_per_run=25_000, runs=3):
             (root / 'home').mkdir()
             t0 = time.perf_counter()
             res = subprocess.run(
-                [str(binary), 'tail', '-', '--ephemeral', '--json'],
+                [str(binary), 'tail', '-', '--json'],
                 input=payload,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
@@ -106,9 +198,13 @@ def measure_ingest_throughput(binary, lines_per_run=25_000, runs=3):
             )
             dt = time.perf_counter() - t0
             assert res.returncode == 0
+            db_path = root / 'data' / 'events.sqlite3'
+            assert db_path.is_file() and db_path.stat().st_size > 0, 'durable WAL DB must exist'
+            db_bytes_runs.append(db_path.stat().st_size)
             rates.append(lines_per_run / dt)
             mb_rates.append((payload_bytes / (1024 * 1024)) / dt)
     return {
+        'mode': 'durable_sqlite_wal_fts5',
         'records_per_run': lines_per_run,
         'payload_bytes': payload_bytes,
         'runs': runs,
@@ -116,6 +212,7 @@ def measure_ingest_throughput(binary, lines_per_run=25_000, runs=3):
         'min_records_per_sec': round(min(rates)),
         'max_records_per_sec': round(max(rates)),
         'median_mib_per_sec': round(statistics.median(mb_rates), 2),
+        'median_db_bytes': round(statistics.median(db_bytes_runs)),
     }
 
 
@@ -184,6 +281,7 @@ def main():
         'machine': platform.machine(),
         'cpu': cpu_brand(),
         'idle': measure_idle_footprint(binary),
+        'populated_watch': measure_populated_watch_footprint(binary),
         'ingest_mixed_scrubbed_fts5': measure_ingest_throughput(binary),
         'query_fts5_10k': measure_fts_query_latency(binary),
     }

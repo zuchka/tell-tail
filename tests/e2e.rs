@@ -1236,3 +1236,679 @@ fn claude_hook_and_passive_desktop_worktree_merge_without_downgrade() {
             .contains("+let v = 2;")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn ephemeral_mode_never_binds_uds_socket_or_swallows_persistent_hook_events() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+
+    let mut eph = Command::new(tt_bin())
+        .args(["tail", "--ephemeral", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(
+        !sock.exists(),
+        "ephemeral mode must never bind or create the persistent UDS socket on disk"
+    );
+    assert!(
+        !data.exists(),
+        "ephemeral mode must never create TT_DATA_DIR on disk"
+    );
+
+    // A live Claude Code hook firing while `--ephemeral` is running must still land in SQLite.
+    let mut hook = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = hook.stdin.take().unwrap();
+        write!(
+            stdin,
+            r#"{{"hook_event_name":"PostToolUseFailure","session_id":"s_eph","tool_use_id":"tu_eph_persist","tool_name":"Bash","tool_input":{{"command":"cargo test"}},"error":"Exit code 1"}}"#
+        )
+        .unwrap();
+    }
+    let hook_out = hook.wait_with_output().unwrap();
+    assert!(hook_out.status.success());
+
+    let _ = eph.kill();
+    let _ = eph.wait();
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(
+        doc["count"], 1,
+        "hook event must persist to SQLite instead of being swallowed by --ephemeral"
+    );
+    assert_eq!(doc["events"][0]["call_id"], "tu_eph_persist");
+}
+
+#[cfg(unix)]
+#[test]
+fn concurrent_log_watchers_deduplicate_identical_log_lines() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+    let logf = tmp.path().join("app.log");
+    std::fs::write(&logf, "INFO boot\n").unwrap();
+
+    let mut p1 = Command::new(tt_bin())
+        .args(["tail", logf.to_str().unwrap()])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut p2 = Command::new(tt_bin())
+        .args(["tail", logf.to_str().unwrap()])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(350));
+
+    {
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&logf)
+            .unwrap();
+        writeln!(f, "ERROR single_checkout_timeout").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(450));
+
+    let _ = p1.kill();
+    let _ = p2.kill();
+    let _ = p1.wait();
+    let _ = p2.wait();
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(
+        doc["count"], 1,
+        "two concurrent watchers following the same file must record 1 row, not duplicates: {doc}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn wrap_sigint_terminates_cleanly_as_cancelled_without_ghost_running_row() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+
+    let mut child = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", "echo started; sleep 10"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(450));
+    let sig_sent = std::time::Instant::now();
+    let _ = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    let status = child.wait().unwrap();
+    assert!(
+        sig_sent.elapsed() < Duration::from_secs(3),
+        "wrap hung waiting for grandchild pipes after SIGINT ({:?})",
+        sig_sent.elapsed()
+    );
+    assert_eq!(
+        status.code(),
+        Some(130),
+        "wrap should exit 130 on SIGINT, got: {status:?}"
+    );
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let evs = doc["events"].as_array().unwrap();
+    assert_eq!(evs.len(), 1, "expected 1 terminal wrap event, got: {evs:?}");
+    assert_eq!(evs[0]["host_status"], "cancelled");
+    assert_eq!(evs[0]["verdict"], "cancelled");
+    assert_eq!(evs[0]["exit_code"], 130);
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_query_inspect_are_strictly_read_only_and_uninstall_unwraps_mcp_configs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("fresh-data");
+    let sock = tmp.path().join("no.sock");
+
+    // 1. `tt query` and `tt inspect` on a fresh machine MUST create zero files!
+    let q_fresh = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q_fresh.status.success());
+    let qdoc: Value = serde_json::from_slice(&q_fresh.stdout).unwrap();
+    assert_eq!(qdoc["count"], 0);
+    assert!(
+        !data.exists(),
+        "tt query on fresh dir must not create TT_DATA_DIR or events.sqlite3"
+    );
+
+    let insp_fresh = Command::new(tt_bin())
+        .args(["inspect", "1"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!insp_fresh.status.success());
+    assert!(
+        !data.exists(),
+        "tt inspect on fresh dir must not create TT_DATA_DIR"
+    );
+
+    // 2. Seed 3 real events, cleanly checkpoint & remove -wal/-shm, then prove `tt doctor`
+    //    creates ZERO sidecars AND still counts all 3 events on a 0500 read-only dir!
+    let mut pipe = Command::new(tt_bin())
+        .args(["tail", "-", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = pipe.stdin.take().unwrap();
+        writeln!(stdin, "ERROR one\nERROR two\nERROR three").unwrap();
+    }
+    assert!(pipe.wait().unwrap().success());
+
+    let db_path = data.join("events.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+    }
+    let _ = std::fs::remove_file(data.join("events.sqlite3-wal"));
+    let _ = std::fs::remove_file(data.join("events.sqlite3-shm"));
+
+    let doc_out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(doc_out.status.success());
+    let doc: Value = serde_json::from_slice(&doc_out.stdout).unwrap();
+    assert_eq!(doc["total_events"], 3);
+    assert!(
+        !data.join("events.sqlite3-wal").exists() && !data.join("events.sqlite3-shm").exists(),
+        "tt doctor must not create -wal or -shm on a checkpointed WAL DB"
+    );
+
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let doc_ro_out = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    let q_ro_out = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(doc_ro_out.status.success());
+    let doc_ro: Value = serde_json::from_slice(&doc_ro_out.stdout).unwrap();
+    assert_eq!(
+        doc_ro["total_events"], 3,
+        "tt doctor on 0500 read-only dir must report exact event count, not 0"
+    );
+    assert!(q_ro_out.status.success());
+    let q_ro: Value = serde_json::from_slice(&q_ro_out.stdout).unwrap();
+    assert_eq!(q_ro["count"], 3);
+
+    // 3. `tt uninstall` MUST cleanly unwrap wrapped MCP configs (Codex TOML + Cursor JSON).
+    let codex_cfg = home.join(".codex/config.toml");
+    std::fs::create_dir_all(codex_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &codex_cfg,
+        "[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"-y\", \"server-github\"]\n",
+    )
+    .unwrap();
+    let cursor_cfg = home.join(".cursor/mcp.json");
+    std::fs::create_dir_all(cursor_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &cursor_cfg,
+        r#"{"mcpServers":{"pg":{"command":"node","args":["pg.js"]}}}"#,
+    )
+    .unwrap();
+
+    assert!(
+        Command::new(tt_bin())
+            .args([
+                "mcp-wrap",
+                "--config",
+                codex_cfg.to_str().unwrap(),
+                "--server",
+                "github"
+            ])
+            .env("HOME", &home)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new(tt_bin())
+            .args([
+                "mcp-wrap",
+                "--config",
+                cursor_cfg.to_str().unwrap(),
+                "--server",
+                "pg"
+            ])
+            .env("HOME", &home)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        std::fs::read_to_string(&codex_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(
+        std::fs::read_to_string(&cursor_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+
+    let uninst = Command::new(tt_bin())
+        .args(["uninstall", "--purge"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(uninst.status.success());
+    let uninst_s = String::from_utf8_lossy(&uninst.stdout);
+    assert!(uninst_s.contains("Unwrapped MCP server 'github'"));
+    assert!(uninst_s.contains("Unwrapped MCP server 'pg'"));
+    assert!(
+        !std::fs::read_to_string(&codex_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(
+        !std::fs::read_to_string(&cursor_cfg)
+            .unwrap()
+            .contains("mcp-proxy")
+    );
+    assert!(!db_path.exists());
+}
+
+#[test]
+fn non_git_subdirectory_and_custom_claude_worktree_scoping_match_in_query() {
+    use tell_tail::{
+        ingest::sessions::{
+            SessionParser,
+            antigravity::{AntigravityParser, AntigravitySurface},
+        },
+        store::Store,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // 1. Non-git directory tree: `plain-proj/src/app.py` and sibling `plain-proj2/src/other.py`.
+    let plain = tmp.path().join("plain-proj");
+    let plain_sub = plain.join("src");
+    let sibling = tmp.path().join("plain-proj2");
+    let sibling_sub = sibling.join("src");
+    std::fs::create_dir_all(&plain_sub).unwrap();
+    std::fs::create_dir_all(&sibling_sub).unwrap();
+    let app_py = plain_sub.join("app.py");
+    let other_py = sibling_sub.join("other.py");
+    std::fs::write(&app_py, "print('hi')\n").unwrap();
+    std::fs::write(&other_py, "print('other')\n").unwrap();
+
+    let brain = home.join(".gemini/antigravity/brain");
+    let ag_t1 = brain.join("conv-plain/.system_generated/logs/transcript_full.jsonl");
+    let ag_t2 = brain.join("conv-sib/.system_generated/logs/transcript_full.jsonl");
+
+    // 2. Custom Claude Desktop Code worktree outside `.claude/worktrees/`.
+    let main_repo = tmp.path().join("main-repo");
+    let git_wt_dir = main_repo.join(".git/worktrees/outside-wt");
+    std::fs::create_dir_all(&git_wt_dir).unwrap();
+    let custom_wt = tmp.path().join("outside-wt");
+    std::fs::create_dir_all(&custom_wt).unwrap();
+    std::fs::write(
+        custom_wt.join(".git"),
+        format!("gitdir: {}\n", git_wt_dir.display()),
+    )
+    .unwrap();
+    let desktop_root = tmp.path().join("claude-desktop-sessions");
+    let manifest_dir = desktop_root.join("acct/org");
+    std::fs::create_dir_all(&manifest_dir).unwrap();
+    std::fs::write(
+        manifest_dir.join("local_outside.json"),
+        serde_json::json!({
+            "cliSessionId": "sess-outside-wt",
+            "originCwd": main_repo.display().to_string(),
+            "worktreePath": custom_wt.display().to_string(),
+            "gitBranch": "feat/outside"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Ingest events via the real parsers into the SQLite store under `TT_DATA_DIR`.
+    let store = Store::open(data.join("events.sqlite3")).unwrap();
+    let mut ag = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
+    for (transcript, file) in [(&ag_t1, &app_py), (&ag_t2, &other_py)] {
+        let line = serde_json::json!({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T10:00:00Z",
+            "tool_calls": [
+                {
+                    "name": "edit_file",
+                    "args": {
+                        "Path": file.display().to_string(),
+                        "Target": "hi",
+                        "Replacement": "ok"
+                    }
+                }
+            ]
+        });
+        for ev in ag.parse_line(transcript, line.to_string().as_bytes()) {
+            store.ingest(ev).unwrap();
+        }
+    }
+
+    drop(store);
+
+    // Deliver the custom worktree Claude event via real `tt hook claude` subprocess with env set.
+    let hook_payload = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "sess-outside-wt",
+        "cwd": custom_wt.display().to_string(),
+        "tool_use_id": "tu_outside_1",
+        "tool_name": "Bash",
+        "tool_input": { "command": "cargo check" }
+    });
+    let mut hook_child = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(hook_payload.to_string().as_bytes())
+        .unwrap();
+    assert!(hook_child.wait().unwrap().success());
+
+    // Querying non-git parent `plain-proj` MUST return the `plain-proj/src/app.py` edit
+    // and MUST NOT leak sibling `plain-proj2/src/other.py`!
+    let q_plain = Command::new(tt_bin())
+        .args(["query", "--project", plain.to_str().unwrap(), "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q_plain.status.success());
+    let plain_doc: Value = serde_json::from_slice(&q_plain.stdout).unwrap();
+    let plain_evs = plain_doc["events"].as_array().unwrap();
+    assert_eq!(
+        plain_evs.len(),
+        1,
+        "non-git parent must include subdir edit and exclude plain-proj2 sibling: {plain_doc}"
+    );
+    assert!(plain_evs[0]["summary"].as_str().unwrap().contains("app.py"));
+
+    // Querying BOTH `main-repo` AND `outside-wt` must return the Claude Desktop custom worktree call!
+    for target in [&main_repo, &custom_wt] {
+        let q_wt = Command::new(tt_bin())
+            .args(["query", "--project", target.to_str().unwrap(), "--json"])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_root)
+            .output()
+            .unwrap();
+        assert!(q_wt.status.success());
+        let wt_doc: Value = serde_json::from_slice(&q_wt.stdout).unwrap();
+        let wt_evs = wt_doc["events"].as_array().unwrap();
+        assert_eq!(
+            wt_evs.len(),
+            1,
+            "querying {} must match custom Claude Desktop worktree event: {wt_doc}",
+            target.display()
+        );
+        assert_eq!(wt_evs[0]["call_id"].as_str(), Some("tu_outside_1"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tail_from_start_never_drops_large_files_and_wrap_reaps_grandchildren_and_scopes_child_output() {
+    use std::io::{BufRead, BufReader};
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // 1. `tt tail <2500-line file> --from-start --json` (> 1024 broadcast ring) must emit
+    //    all 2,500 lines via SQLite `after_seq` catch-up with ZERO drops and ZERO lag spam.
+    let big_log = tmp.path().join("burst.log");
+    {
+        let mut f = std::fs::File::create(&big_log).unwrap();
+        for i in 0..2500 {
+            writeln!(f, "2026-12-09T10:00:00Z INFO api req={i} ok").unwrap();
+        }
+    }
+    let mut child = Command::new(tt_bin())
+        .args(["tail", big_log.to_str().unwrap(), "--from-start", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let reader_handle = std::thread::spawn(move || {
+        let mut count = 0usize;
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if !line.trim().is_empty() {
+                count += 1;
+                if count >= 2500 {
+                    break;
+                }
+            }
+        }
+        count
+    });
+    let start = std::time::Instant::now();
+    while !reader_handle.is_finished() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let _ = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    let out = child.wait_with_output().unwrap();
+    let printed = reader_handle.join().unwrap();
+    let stderr_s = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        printed, 2500,
+        "tt tail --from-start must not drop lines over 1024-slot broadcast ring; stderr={stderr_s}"
+    );
+    assert!(
+        !stderr_s.contains("lagged behind"),
+        "caught-up tail must not spam lag warnings: {stderr_s}"
+    );
+
+    // 2. `tt wrap` inside a non-Git subdirectory must include `cwd` on child `ProcessOutput`
+    //    so `tt query --project <parent>` returns BOTH the tool call AND child stderr error.
+    let plain = tmp.path().join("plain-wrap-proj");
+    let sub = plain.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let data_w = tmp.path().join("data-wrap");
+    let sock_w = tmp.path().join("wrap.sock");
+    let wrap_st = Command::new(tt_bin())
+        .args([
+            "wrap",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo 'ERROR child_stderr_scoped_99' >&2; exit 1",
+        ])
+        .current_dir(&sub)
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .status()
+        .unwrap();
+    assert_eq!(wrap_st.code(), Some(1));
+    let q_wrap = Command::new(tt_bin())
+        .args(["query", "--project", plain.to_str().unwrap(), "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .output()
+        .unwrap();
+    assert!(q_wrap.status.success());
+    let q_doc: Value = serde_json::from_slice(&q_wrap.stdout).unwrap();
+    let evs = q_doc["events"].as_array().unwrap();
+    assert!(
+        evs.iter().any(|e| e["event_kind"] == "process_output"
+            && e["summary"]
+                .as_str()
+                .is_some_and(|s| s.contains("child_stderr_scoped_99"))),
+        "child ProcessOutput must be scoped under non-Git parent dir: {q_doc}"
+    );
+
+    // 3. `tt wrap` on SIGINT must kill its entire child process group (no orphan grandchild!).
+    let pidfile = tmp.path().join("gc.pid");
+    let cmd_str = format!("sleep 20 & echo $! > {}; wait", pidfile.display());
+    let mut gc_wrap = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", &cmd_str])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..50 {
+        if let Ok(s) = std::fs::read_to_string(&pidfile)
+            && !s.trim().is_empty()
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    let gc_pid: i32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let _ = Command::new("kill")
+        .args(["-INT", &gc_wrap.id().to_string()])
+        .status();
+    let gc_status = gc_wrap.wait().unwrap();
+    assert_eq!(gc_status.code(), Some(130));
+    std::thread::sleep(Duration::from_millis(150));
+    let still_alive = Command::new("kill")
+        .args(["-0", &gc_pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if still_alive {
+        let _ = Command::new("kill")
+            .args(["-9", &gc_pid.to_string()])
+            .status();
+    }
+    assert!(
+        !still_alive,
+        "grandchild pid {gc_pid} must not remain orphaned after tt wrap SIGINT"
+    );
+}

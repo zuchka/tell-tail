@@ -1,20 +1,13 @@
-use super::Classification;
 use crate::event::Severity;
 
 pub(super) fn looks_like(line: &[u8]) -> bool {
     line.first() == Some(&b'<') && line.get(1).is_some_and(u8::is_ascii_digit)
 }
 
-pub(super) fn classify(line: &[u8]) -> Classification {
+pub(super) fn classify(line: &[u8]) -> Severity {
     match priority(line) {
-        Some(p) => Classification {
-            level: severity(p % 8),
-            parse_failure: false,
-        },
-        None => Classification {
-            level: Severity::Unknown,
-            parse_failure: true,
-        },
+        Some(p) => severity(p % 8),
+        None => Severity::Unknown,
     }
 }
 

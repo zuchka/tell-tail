@@ -12,16 +12,17 @@ Measured with [`scripts/bench_v2.py`](https://github.com/zuchka/tell-tail/blob/v
 
 | Measurement | `0.8.0` Result | Notes |
 | --- | --- | --- |
-| Stripped release binary (`tt`) | **5.93 MiB** (`6,222,432` bytes) | Single binary with embedded Web UI + bundled SQLite FTS5 (`SHA-256: 3c21b1a26065...`) |
-| Idle footprint (`tt tail --ephemeral`) | **6.52 MiB RSS** (`6,672 KiB`) | **25** total process FDs (stdio, kqueue, UDS, SQLite, tokio); zero idle open session files |
-| Live scrubbed ingestion (`tt tail - --ephemeral --json`) | **25,814 records/s** median (`2.54 MiB/s`) | 25,000 mixed JSON/logfmt/text records × 3 runs (`2,577,502` bytes/run), range `25,598–26,010 rec/s`, full 6-pass secret scrubbing + SQLite WAL + FTS5 |
-| Cold FTS5 CLI query (`tt query --failed --text upstream --limit 50 --json`) | **5.74 ms** median | 5 cold process invocations over 10,000 scrubbed events (`5,402,624`-byte `events.sqlite3`), range `5.43–6.45 ms`, canary secret verified redacted |
+| Stripped release binary (`tt`) | **6.09 MiB** (`6,388,800` bytes) | Single binary with embedded Web UI + bundled SQLite FTS5 (`SHA-256: d79f6a21eb7d...`) |
+| Idle footprint (`tt tail --ephemeral`, empty home) | **6.48 MiB RSS** (`6,640 KiB`) | **24** total process FDs (`18 KQUEUE`, `3 CHR`, `3 unix`); `--ephemeral` binds no UDS socket and holds `0` session read handles |
+| Populated watch footprint (`tt watch <proj> --web`, 380 files) | **8.55 MiB RSS** (`8,752 KiB`) | **128** total process FDs under stock `ulimit -n 256` across all 5 passive sources (120 Codex, 120 Claude, 40 Antigravity, 60 Cursor + `state.vscdb`, 40 `.log` files): `66 REG` (`O_EVTONLY` kqueue vnodes + SQLite WAL), `33 DIR`, `21 KQUEUE`, `4 unix`, `2 CHR`, `1 PIPE`, `1 IPv4`; `0` idle session read handles |
+| Live durable scrubbed ingestion (`tt tail - --json`) | **23,146 records/s** median (`2.28 MiB/s`) | 25,000 mixed JSON/logfmt/text records × 3 runs (`2,577,502` bytes/run), range `22,750–23,688 rec/s`, full 6-pass secret scrubbing + durable on-disk SQLite WAL + FTS5 (`13.2 MiB` DB) |
+| Cold FTS5 CLI query (`tt query --failed --text upstream --limit 50 --json`) | **5.47 ms** median | 5 cold process invocations over 10,000 scrubbed events (`5,574,656`-byte `events.sqlite3`, strictly read-only open), range `5.26–6.41 ms`, canary secret verified redacted |
 
 ## Why these numbers matter
 
-- **Honest end-to-end path:** Every ingested record in the ingestion benchmark passes through line parsing (JSON, logfmt, and plain text), the 6-pass deterministic secret scrubber (PEM keys, URL credentials, auth headers, vendor tokens, sensitive keys, and Shannon entropy), and durable SQLite WAL + FTS5 indexing—not a stripped synthetic parser loop.
-- **FD budget safety on macOS:** Because macOS defaults to `ulimit -n 256`, Tell-Tail uses a single directory poller with bounded read-and-close offsets rather than holding open `kqueue` watchers on hundreds of historical agent transcripts. Even in repos with hundreds of session files, idle FDs stay flat.
-- **Cold query speed:** `5.74 ms` includes process startup, opening the `5.4 MiB` WAL database, executing an FTS5 full-text + verdict filter query, serializing 50 JSON rows, and exiting—fast enough for interactive CLI scripts and agent sub-calls.
+- **Honest end-to-end durable path:** Every ingested record in the ingestion benchmark passes through line parsing (JSON, logfmt, and plain text), the 6-pass deterministic secret scrubber (PEM keys, URL credentials, auth headers, 38 vendor tokens, sensitive keys, and Shannon entropy), and durable on-disk SQLite WAL + FTS5 indexing—not an `--ephemeral` RAM table or a stripped synthetic parser loop.
+- **Bounded `kqueue` FD budget on macOS:** Because macOS defaults to `ulimit -n 256`, Tell-Tail never calls `RecursiveMode::Recursive` on `kqueue` and holds `0` idle read handles on session files (open → seek → drain → close). Instead, each passive source watches only a capped set of newest active directories and files with non-recursive `kqueue` watches—verified at **128 total FDs** (`8.55 MiB RSS`) with 380 files across all 5 sources under `RLIMIT_NOFILE=256`.
+- **Cold query speed:** `5.47 ms` includes process startup, opening the `5.6 MiB` WAL archive strictly read-only (zero `-wal`/`-shm` creation on checkpointed DBs), executing an FTS5 full-text + verdict filter query, serializing 50 JSON rows, and exiting—fast enough for interactive CLI scripts and agent sub-calls.
 
 ## Reproduce locally
 
