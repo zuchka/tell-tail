@@ -1,4 +1,4 @@
-use super::{Classification, Selection, field_index, severity_from_bytes};
+use super::{Selection, field_index, severity_from_bytes, severity_from_number};
 use crate::event::Severity;
 use serde::de::IgnoredAny;
 
@@ -15,13 +15,10 @@ fn valid_key(key: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.-/@".contains(b))
 }
 
-pub(super) fn classify(line: &[u8]) -> Classification {
+pub(super) fn classify(line: &[u8]) -> Severity {
     match parse(line) {
-        Ok(selected) => selected.classification(),
-        Err(()) => Classification {
-            level: Severity::Unknown,
-            parse_failure: true,
-        },
+        Ok(selected) => selected.severity(),
+        Err(()) => Severity::Unknown,
     }
 }
 
@@ -79,6 +76,8 @@ fn parse(mut line: &[u8]) -> Result<Selection, ()> {
                             .as_bytes(),
                     )
                 }
+            } else if let Ok(n) = std::str::from_utf8(raw).unwrap_or("").parse::<i64>() {
+                severity_from_number(key, n)
             } else {
                 severity_from_bytes(raw)
             };

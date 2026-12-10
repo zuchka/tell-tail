@@ -670,9 +670,7 @@ fn parse_cursor_bubble(
     };
 
     let explicit_err = matches!(host_status, HostStatus::Failed)
-        || tf
-            .get("error")
-            .is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
+        || tf.get("error").is_some_and(is_truthy_cursor_error)
         || exit_code.is_some_and(|c| c != 0);
 
     let tool_error = if host_status == HostStatus::Running {
@@ -750,6 +748,17 @@ fn parse_cursor_bubble(
             "cwd": cwd,
         })),
     })
+}
+
+fn is_truthy_cursor_error(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(m) => !m.is_empty(),
+        Value::Number(n) => n.as_i64() != Some(0),
+    }
 }
 
 fn parse_bubble_ts_ms(doc: &Value, tf: &Value) -> Option<i64> {
@@ -1455,5 +1464,64 @@ mod tests {
             .await
             .expect("watcher must terminate promptly when shutdown sender drops")
             .unwrap();
+    }
+
+    #[test]
+    fn falsy_cursor_error_fields_never_produce_false_red_verdicts() {
+        for falsy in [
+            serde_json::json!(false),
+            serde_json::json!({}),
+            serde_json::json!([]),
+            serde_json::json!(""),
+            serde_json::json!("   "),
+            serde_json::json!(null),
+            serde_json::json!(0),
+        ] {
+            let doc = serde_json::json!({
+                "type": 2,
+                "toolFormerData": {
+                    "toolCallId": "tc_ok",
+                    "name": "Shell",
+                    "status": "completed",
+                    "error": falsy,
+                    "rawArgs": "{\"command\":\"echo hi\"}",
+                    "result": "{\"exitCode\":0,\"output\":\"hi\"}"
+                }
+            });
+            let ev = parse_cursor_bubble("s1", "b1", &doc, None).unwrap();
+            assert_eq!(
+                ev.tool_error,
+                Some(false),
+                "falsy error {falsy} must not trigger tool_error=true"
+            );
+            assert!(
+                !ev.summary.contains("(error)"),
+                "falsy error {falsy} must not append (error)"
+            );
+        }
+
+        // Genuine error object or boolean `true` MUST still mark failed.
+        for truthy in [
+            serde_json::json!(true),
+            serde_json::json!({"message": "permission denied"}),
+            serde_json::json!("EACCES"),
+        ] {
+            let doc = serde_json::json!({
+                "type": 2,
+                "toolFormerData": {
+                    "toolCallId": "tc_err",
+                    "name": "Shell",
+                    "status": "completed",
+                    "error": truthy,
+                    "rawArgs": "{\"command\":\"cat /etc/shadow\"}"
+                }
+            });
+            let ev = parse_cursor_bubble("s1", "b2", &doc, None).unwrap();
+            assert_eq!(
+                ev.tool_error,
+                Some(true),
+                "truthy error {truthy} must trigger tool_error=true"
+            );
+        }
     }
 }

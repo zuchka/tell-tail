@@ -1784,4 +1784,40 @@ mod tests {
             "no-op duplicate must never re-broadcast"
         );
     }
+
+    #[test]
+    fn query_plans_use_indexes_for_call_id_prune_and_cwd_prefix() {
+        let store = Store::ephemeral().unwrap();
+        let explain = |sql: &str| -> String {
+            store
+                .read_conn(|conn| {
+                    let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let rows = stmt.query_map([], |r| r.get::<_, String>(3))?;
+                    let parts: Vec<String> = rows.collect::<Result<_, _>>()?;
+                    Ok(parts.join(" | "))
+                })
+                .unwrap()
+        };
+
+        let call_plan =
+            explain("SELECT seq FROM events WHERE call_id = 'c1' ORDER BY seq DESC LIMIT 1");
+        assert!(
+            call_plan.contains("idx_events_call_id") && !call_plan.contains("SCAN events"),
+            "find_by_call_id must use idx_events_call_id, got: {call_plan}"
+        );
+
+        let prune_plan = explain("SELECT seq FROM events WHERE received_ms < 1000");
+        assert!(
+            prune_plan.contains("idx_events_received") && !prune_plan.contains("SCAN events"),
+            "prune must use idx_events_received, got: {prune_plan}"
+        );
+
+        let cwd_plan = explain(
+            "SELECT seq FROM events WHERE cwd = '/tmp/proj' OR (cwd >= '/tmp/proj/' AND cwd < '/tmp/proj0')",
+        );
+        assert!(
+            cwd_plan.contains("idx_events_cwd") && !cwd_plan.contains("SCAN events"),
+            "non-git cwd prefix query must use idx_events_cwd, got: {cwd_plan}"
+        );
+    }
 }

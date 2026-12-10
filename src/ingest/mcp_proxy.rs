@@ -627,7 +627,7 @@ where
                 }
                 tail.push_str(&text);
             }
-            let mut sev = classifier.classify(line).level;
+            let mut sev = classifier.classify(line);
             if !grouper.has_pending()
                 && sev == Severity::Unknown
                 && (text.contains("Error")

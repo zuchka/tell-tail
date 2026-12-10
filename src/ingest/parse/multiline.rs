@@ -213,7 +213,7 @@ mod tests {
         ];
         let mut records = Vec::new();
         for line in lines {
-            let sev = clf.classify(line.as_bytes()).level;
+            let sev = clf.classify(line.as_bytes());
             records.extend(grouper.push(sev, line));
         }
         if let Some(last) = grouper.flush() {

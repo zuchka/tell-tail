@@ -192,7 +192,7 @@ impl FileFollower {
                             if text.trim().is_empty() {
                                 return;
                             }
-                            let sev = classifier.classify(line).level;
+                            let sev = classifier.classify(line);
                             raw_records.extend(grouper.push_at(sev, &text, start_offset));
                         });
                 }
@@ -222,7 +222,7 @@ impl FileFollower {
             *line_cursor = line_cursor.saturating_add(consumed);
             if !oversized && !line.is_empty() {
                 let text = String::from_utf8_lossy(line);
-                let sev = classifier.classify(line).level;
+                let sev = classifier.classify(line);
                 for rec in grouper.push_at(sev, &text, start_offset) {
                     out.push(rec);
                 }
@@ -780,7 +780,7 @@ where
             if text.trim().is_empty() {
                 return;
             }
-            let sev = classifier.classify(line).level;
+            let sev = classifier.classify(line);
             for rec in grouper.push(sev, &text) {
                 batch.push(grouped_to_event(rec, source_name, project_id.clone()));
             }
@@ -791,7 +791,7 @@ where
     framer.finish(|line, oversized| {
         if !oversized && !line.is_empty() {
             let text = String::from_utf8_lossy(line);
-            let sev = classifier.classify(line).level;
+            let sev = classifier.classify(line);
             for rec in grouper.push(sev, &text) {
                 tail.push(grouped_to_event(rec, source_name, project_id.clone()));
             }

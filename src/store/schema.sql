@@ -59,6 +59,13 @@ CREATE INDEX IF NOT EXISTS idx_events_project_ts
 CREATE INDEX IF NOT EXISTS idx_events_call_lookup
     ON events(source_name, session_id, call_id);
 
+CREATE INDEX IF NOT EXISTS idx_events_call_id
+    ON events(call_id)
+    WHERE call_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_events_received
+    ON events(received_ms);
+
 CREATE INDEX IF NOT EXISTS idx_events_failures
     ON events(ts_ms DESC, seq DESC)
     WHERE verdict IN ('failed', 'denied');

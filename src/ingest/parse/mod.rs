@@ -35,10 +35,39 @@ pub fn severity_from_bytes(bytes: &[u8]) -> Severity {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Classification {
-    pub level: Severity,
-    pub parse_failure: bool,
+pub(super) fn severity_from_number(key: &str, value: i64) -> Severity {
+    if key == "severityNumber" {
+        match value {
+            1..=4 => Severity::Trace,
+            5..=8 => Severity::Debug,
+            9..=12 => Severity::Info,
+            13..=16 => Severity::Warn,
+            17..=20 => Severity::Error,
+            21..=24 => Severity::Fatal,
+            _ => Severity::Unknown,
+        }
+    } else if key == "levelno" {
+        match value {
+            1..=9 => Severity::Trace,
+            10..=19 => Severity::Debug,
+            20..=29 => Severity::Info,
+            30..=39 => Severity::Warn,
+            40..=49 => Severity::Error,
+            50..=100 => Severity::Fatal,
+            _ => Severity::Unknown,
+        }
+    } else {
+        // Pino / Bunyan numeric levels: 10=trace, 20=debug, 30=info, 40=warn, 50=error, 60=fatal
+        match value {
+            10 => Severity::Trace,
+            20 => Severity::Debug,
+            30 => Severity::Info,
+            40 => Severity::Warn,
+            50 => Severity::Error,
+            60 => Severity::Fatal,
+            _ => Severity::Unknown,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -47,11 +76,8 @@ pub(super) struct Selection {
 }
 
 impl Selection {
-    pub fn classification(self) -> Classification {
-        Classification {
-            level: self.level.unwrap_or(Severity::Unknown),
-            parse_failure: false,
-        }
+    pub fn severity(self) -> Severity {
+        self.level.unwrap_or(Severity::Unknown)
     }
 }
 
@@ -59,32 +85,24 @@ impl Selection {
 pub struct Classifier;
 
 impl Classifier {
-    pub fn classify(&self, line: &[u8]) -> Classification {
+    pub fn classify(&self, line: &[u8]) -> Severity {
         let line = line.trim_ascii_start();
         if syslog::looks_like(line) {
             return syslog::classify(line);
         }
         if line.first() == Some(&b'{') {
-            let selection = if std::str::from_utf8(line).is_ok() && valid_unicode_escapes(line) {
-                json_selected(line).ok()
+            return if std::str::from_utf8(line).is_ok() && valid_unicode_escapes(line) {
+                json_selected(line)
+                    .map(Selection::severity)
+                    .unwrap_or(Severity::Unknown)
             } else {
-                None
-            };
-            return match selection {
-                Some(selected) => selected.classification(),
-                None => Classification {
-                    level: Severity::Unknown,
-                    parse_failure: true,
-                },
+                Severity::Unknown
             };
         }
         if logfmt::looks_like(line) {
             return logfmt::classify(line);
         }
-        Classification {
-            level: text::text_level(line),
-            parse_failure: false,
-        }
+        text::text_level(line)
     }
 }
 
@@ -167,6 +185,8 @@ impl<'de> Visitor<'de> for LevelSeed {
                     severity_from_bytes(s.as_bytes())
                 } else if let Ok(s) = serde_json::from_str::<String>(raw.get()) {
                     severity_from_bytes(s.as_bytes())
+                } else if let Ok(n) = serde_json::from_str::<i64>(raw.get()) {
+                    severity_from_number(&key, n)
                 } else {
                     Severity::Unknown
                 };
@@ -194,25 +214,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_classifies_text_json_logfmt_and_syslog() {
+    fn auto_classifies_text_json_logfmt_syslog_and_numeric_levels() {
         let c = Classifier;
         assert_eq!(
-            c.classify(b"2026-12-08T10:00:00Z ERROR timeout").level,
+            c.classify(b"2026-12-08T10:00:00Z ERROR timeout"),
             Severity::Error
         );
         assert_eq!(
-            c.classify(br#"{"level":"warn","msg":"slow"}"#).level,
+            c.classify(br#"{"level":"warn","msg":"slow"}"#),
             Severity::Warn
         );
-        assert_eq!(c.classify(b"level=fatal msg=crash").level, Severity::Fatal);
+        assert_eq!(c.classify(b"level=fatal msg=crash"), Severity::Fatal);
         assert_eq!(
-            c.classify(b"<11>1 2026-12-08T10:00:00Z host app - - - fail")
-                .level,
+            c.classify(b"<11>1 2026-12-08T10:00:00Z host app - - - fail"),
             Severity::Error
         );
-        assert!(
-            c.classify(br#"{"level":"INFO","bad":"\uD800"}"#)
-                .parse_failure
+        assert_eq!(
+            c.classify(br#"{"level":"INFO","bad":"\uD800"}"#),
+            Severity::Unknown
         );
+        // Pino / Bunyan numeric levels
+        assert_eq!(
+            c.classify(br#"{"level":10,"msg":"trace"}"#),
+            Severity::Trace
+        );
+        assert_eq!(
+            c.classify(br#"{"level":20,"msg":"debug"}"#),
+            Severity::Debug
+        );
+        assert_eq!(c.classify(br#"{"level":30,"msg":"info"}"#), Severity::Info);
+        assert_eq!(c.classify(br#"{"level":40,"msg":"warn"}"#), Severity::Warn);
+        assert_eq!(c.classify(br#"{"level":50,"msg":"err"}"#), Severity::Error);
+        assert_eq!(
+            c.classify(br#"{"level":60,"msg":"fatal"}"#),
+            Severity::Fatal
+        );
+        // Python logging `levelno`
+        assert_eq!(
+            c.classify(br#"{"levelno":30,"msg":"py warn"}"#),
+            Severity::Warn
+        );
+        assert_eq!(
+            c.classify(br#"{"levelno":40,"msg":"py err"}"#),
+            Severity::Error
+        );
+        assert_eq!(
+            c.classify(br#"{"levelno":50,"msg":"py crit"}"#),
+            Severity::Fatal
+        );
+        // OpenTelemetry `severityNumber`
+        assert_eq!(
+            c.classify(br#"{"severityNumber":13,"body":"otel warn"}"#),
+            Severity::Warn
+        );
+        assert_eq!(
+            c.classify(br#"{"severityNumber":17,"body":"otel err"}"#),
+            Severity::Error
+        );
+        assert_eq!(
+            c.classify(br#"{"severityNumber":21,"body":"otel fatal"}"#),
+            Severity::Fatal
+        );
+        // Numeric logfmt level
+        assert_eq!(c.classify(b"level=50 msg=pino_logfmt"), Severity::Error);
     }
 }

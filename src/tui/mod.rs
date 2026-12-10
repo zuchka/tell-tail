@@ -291,9 +291,11 @@ pub async fn run_tui(
                             }
                             KeyCode::Char('y') => {
                                 if let Some(report) = app.format_copy_report() {
-                                    copy_to_clipboard(&report);
-                                    app.status_flash =
-                                        Some("Copied scrubbed diagnostic report to clipboard".into());
+                                    app.status_flash = Some(if copy_to_clipboard(&report) {
+                                        "Copied scrubbed diagnostic report to clipboard".into()
+                                    } else {
+                                        "Clipboard copy failed".into()
+                                    });
                                 }
                             }
                             _ => {}
@@ -362,24 +364,25 @@ fn refresh_selected_detail(app: &mut AppState, store: &Store) -> io::Result<()> 
     Ok(())
 }
 
-fn copy_to_clipboard(text: &str) {
+fn copy_to_clipboard(text: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         if let Ok(mut child) = std::process::Command::new("pbcopy")
             .stdin(std::process::Stdio::piped())
             .spawn()
         {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
+            let wrote = child
+                .stdin
+                .take()
+                .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+            if child.wait().is_ok_and(|s| s.success()) && wrote {
+                return true;
             }
-            let _ = child.wait();
-            return;
         }
     }
     // Fallback: OSC 52 terminal clipboard escape sequence (works over SSH/tmux too).
     let encoded = base64_encode(text.as_bytes());
-    let _ = write!(io::stdout(), "\x1b]52;c;{encoded}\x07");
-    let _ = io::stdout().flush();
+    write!(io::stdout(), "\x1b]52;c;{encoded}\x07").is_ok() && io::stdout().flush().is_ok()
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

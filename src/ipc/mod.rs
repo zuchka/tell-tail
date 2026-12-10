@@ -32,7 +32,11 @@ mod unix_ipc {
     use tokio::{
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         net::{UnixListener, UnixStream},
+        sync::Semaphore,
     };
+
+    const MAX_IPC_CONNECTIONS: usize = 64;
+    const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
     async fn try_bind_listener(socket_path: &PathBuf) -> io::Result<(UnixListener, (u64, u64))> {
         if let Some(parent) = socket_path.parent() {
@@ -71,6 +75,7 @@ mod unix_ipc {
         store: Arc<Store>,
         mut shutdown: watch::Receiver<bool>,
     ) {
+        let permits = Arc::new(Semaphore::new(MAX_IPC_CONNECTIONS));
         loop {
             tokio::select! {
                 _ = shutdown.changed() => {
@@ -81,9 +86,13 @@ mod unix_ipc {
                 accepted = listener.accept() => {
                     match accepted {
                         Ok((stream, _)) => {
+                            let Ok(permit) = permits.clone().try_acquire_owned() else {
+                                continue;
+                            };
                             let st = store.clone();
                             let sd = shutdown.clone();
                             tokio::spawn(async move {
+                                let _permit = permit;
                                 let (r, w) = stream.into_split();
                                 let _ = handle_client(r, w, st, sd).await;
                             });
@@ -235,7 +244,21 @@ mod unix_ipc {
             let n = {
                 use tokio::io::AsyncReadExt;
                 let mut bounded = (&mut reader).take(MAX_IPC_LINE + 1);
-                bounded.read_line(&mut line).await?
+                tokio::select! {
+                    _ = shutdown.changed() => {
+                        if *shutdown.borrow() {
+                            break;
+                        }
+                        continue;
+                    }
+                    res = tokio::time::timeout(IPC_READ_TIMEOUT, bounded.read_line(&mut line)) => {
+                        match res {
+                            Ok(Ok(n)) => n,
+                            Ok(Err(e)) => return Err(e),
+                            Err(_) => break, // Idle/wedged non-subscribing client
+                        }
+                    }
+                }
             };
             if n == 0 {
                 break;
@@ -264,32 +287,58 @@ mod unix_ipc {
                 }
             };
             match req {
-                Request::Ping => match store.health() {
-                    Ok(health) => write_json(&mut write_half, &Response::Pong { health }).await?,
-                    Err(e) => {
-                        write_json(
-                            &mut write_half,
-                            &Response::Error {
-                                message: e.to_string(),
-                            },
-                        )
-                        .await?
+                Request::Ping => {
+                    let st = store.clone();
+                    match tokio::task::spawn_blocking(move || st.health()).await {
+                        Ok(Ok(health)) => {
+                            write_json(&mut write_half, &Response::Pong { health }).await?
+                        }
+                        Ok(Err(e)) => {
+                            write_json(
+                                &mut write_half,
+                                &Response::Error {
+                                    message: e.to_string(),
+                                },
+                            )
+                            .await?
+                        }
+                        Err(e) => {
+                            write_json(
+                                &mut write_half,
+                                &Response::Error {
+                                    message: e.to_string(),
+                                },
+                            )
+                            .await?
+                        }
                     }
-                },
-                Request::Ingest { event } => match store.ingest(*event) {
-                    Ok(ev) => {
-                        write_json(&mut write_half, &Response::Ingested { seq: ev.seq }).await?
+                }
+                Request::Ingest { event } => {
+                    let st = store.clone();
+                    match tokio::task::spawn_blocking(move || st.ingest(*event)).await {
+                        Ok(Ok(ev)) => {
+                            write_json(&mut write_half, &Response::Ingested { seq: ev.seq }).await?
+                        }
+                        Ok(Err(e)) => {
+                            write_json(
+                                &mut write_half,
+                                &Response::Error {
+                                    message: e.to_string(),
+                                },
+                            )
+                            .await?
+                        }
+                        Err(e) => {
+                            write_json(
+                                &mut write_half,
+                                &Response::Error {
+                                    message: e.to_string(),
+                                },
+                            )
+                            .await?
+                        }
                     }
-                    Err(e) => {
-                        write_json(
-                            &mut write_half,
-                            &Response::Error {
-                                message: e.to_string(),
-                            },
-                        )
-                        .await?
-                    }
-                },
+                }
                 Request::Subscribe => {
                     let mut rx = store.subscribe();
                     loop {
@@ -697,5 +746,26 @@ mod tests {
             !sock.exists(),
             "promoted secondary must clean up socket on exit"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ipc_handle_client_exits_promptly_on_shutdown_even_when_client_is_idle() {
+        let store = Store::ephemeral().unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let (client, server) = tokio::io::duplex(256);
+        let (sr, sw) = tokio::io::split(server);
+        let task =
+            tokio::spawn(async move { unix_ipc::handle_client(sr, sw, store, stop_rx).await });
+
+        // Hold client open without sending any bytes, then signal shutdown.
+        let _keep_client_open = client;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let _ = stop_tx.send(true);
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("idle UDS client task must exit promptly on shutdown")
+            .unwrap()
+            .unwrap();
     }
 }

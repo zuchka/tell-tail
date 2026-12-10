@@ -355,7 +355,7 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
             let text = String::from_utf8_lossy(line);
             tail.lock().unwrap().push_line(&text);
 
-            let mut sev = classifier.classify(line).level;
+            let mut sev = classifier.classify(line);
             if !grouper.has_pending()
                 && is_stderr
                 && sev == Severity::Unknown
@@ -402,7 +402,7 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
         }
         let text = String::from_utf8_lossy(line);
         tail.lock().unwrap().push_line(&text);
-        let mut sev = classifier.classify(line).level;
+        let mut sev = classifier.classify(line);
         if !grouper.has_pending()
             && is_stderr
             && sev == Severity::Unknown

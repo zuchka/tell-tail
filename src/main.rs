@@ -526,19 +526,46 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         break;
                     }
                     res = rx.recv() => {
-                        if let Ok(ev) = res {
-                            let body = if grep.is_some() && ev.output_blob_id.is_some() {
-                                store.detail(ev.seq).ok().flatten().and_then(|d| d.output).map(|b| b.content)
-                            } else {
-                                None
-                            };
-                            if matches_tail_filter(&ev, body.as_deref(), source.as_deref(), failed, grep.as_deref()) {
-                                if json {
-                                    println!("{}", serde_json::to_string(&ev).unwrap());
+                        match res {
+                            Ok(ev) => {
+                                let body = if grep.is_some()
+                                    && (ev.input_blob_id.is_some() || ev.output_blob_id.is_some())
+                                {
+                                    let st = store.clone();
+                                    let seq = ev.seq;
+                                    tokio::task::spawn_blocking(move || st.detail(seq))
+                                        .await
+                                        .ok()
+                                        .and_then(Result::ok)
+                                        .flatten()
+                                        .map(|d| {
+                                            let mut combined = String::new();
+                                            if let Some(inp) = d.input {
+                                                combined.push_str(&inp.content);
+                                                combined.push('\n');
+                                            }
+                                            if let Some(out) = d.output {
+                                                combined.push_str(&out.content);
+                                            }
+                                            combined
+                                        })
                                 } else {
-                                    print_event_line(&ev, color);
+                                    None
+                                };
+                                if matches_tail_filter(&ev, body.as_deref(), source.as_deref(), failed, grep.as_deref()) {
+                                    if json {
+                                        println!("{}", serde_json::to_string(&ev).unwrap());
+                                    } else {
+                                        print_event_line(&ev, color);
+                                    }
                                 }
                             }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                                eprintln!(
+                                    "tt tail warning: lagged behind live burst by {skipped} event(s); run `tt query` for full history"
+                                );
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
                     }
                 }
