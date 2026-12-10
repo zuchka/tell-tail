@@ -520,9 +520,14 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 }
             }
 
+            // Register SIGINT/SIGTERM handlers synchronously BEFORE entering the loop
+            // so signals arriving mid-burst (e.g. during `RecvError::Lagged` replay)
+            // are buffered instead of dropped.
+            let mut stop_signal = TailStopSignal::new();
+
             loop {
                 tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {
+                    _ = stop_signal.recv() => {
                         let _ = stop_tx.send(true);
                         break;
                     }
@@ -1037,6 +1042,56 @@ fn open_target_in_browser(target: &str) {
     let _ = std::process::Command::new("cmd")
         .args(["/C", "start", "", target])
         .spawn();
+}
+
+struct TailStopSignal {
+    #[cfg(unix)]
+    sigint: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    sigterm: Option<tokio::signal::unix::Signal>,
+}
+
+impl TailStopSignal {
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Self {
+                sigint: signal(SignalKind::interrupt()).ok(),
+                sigterm: signal(SignalKind::terminate()).ok(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {}
+        }
+    }
+
+    async fn recv(&mut self) {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = async {
+                    if let Some(s) = self.sigint.as_mut() {
+                        s.recv().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {}
+                _ = async {
+                    if let Some(s) = self.sigterm.as_mut() {
+                        s.recv().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
 }
 
 async fn emit_tail_event(
