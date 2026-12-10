@@ -337,11 +337,10 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let project_id = cwd
                 .as_deref()
                 .and_then(|p| ProjectScope::from_cwd(p).primary_id());
-            let store = Store::open_default(false)?;
             let (program, args) = command.split_first().ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "missing command after --")
             })?;
-            run_wrapped(program, args, project_id, store).await
+            run_wrapped(program, args, project_id, None).await
         }
         Command::Query {
             since,

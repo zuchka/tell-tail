@@ -1370,3 +1370,57 @@ fn concurrent_log_watchers_deduplicate_identical_log_lines() {
         "two concurrent watchers following the same file must record 1 row, not duplicates: {doc}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn wrap_sigint_terminates_cleanly_as_cancelled_without_ghost_running_row() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("no.sock");
+
+    let mut child = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", "echo started; sleep 10"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(450));
+    let sig_sent = std::time::Instant::now();
+    let _ = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    let status = child.wait().unwrap();
+    assert!(
+        sig_sent.elapsed() < Duration::from_secs(3),
+        "wrap hung waiting for grandchild pipes after SIGINT ({:?})",
+        sig_sent.elapsed()
+    );
+    assert_eq!(
+        status.code(),
+        Some(130),
+        "wrap should exit 130 on SIGINT, got: {status:?}"
+    );
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let evs = doc["events"].as_array().unwrap();
+    assert_eq!(evs.len(), 1, "expected 1 terminal wrap event, got: {evs:?}");
+    assert_eq!(evs[0]["host_status"], "cancelled");
+    assert_eq!(evs[0]["verdict"], "cancelled");
+    assert_eq!(evs[0]["exit_code"], 130);
+}
