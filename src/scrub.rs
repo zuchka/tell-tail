@@ -74,8 +74,15 @@ const SENSITIVE_KEYS: &[&str] = &[
     "openai_api_key",
     "anthropic_api_key",
     "x-api-key",
+    "x-auth-token",
     "x-tell-tail-probe-key",
     "authorization",
+    "cookie",
+    "set-cookie",
+    "tt_session",
+    "session_token",
+    "api_secret",
+    "secret_access_key",
 ];
 
 pub fn scrub_text(input: &str) -> (String, ScrubStats) {
@@ -120,18 +127,21 @@ fn redact_pem_blocks(input: &str, stats: &mut ScrubStats) -> String {
     while let Some(start) = rest.find("-----BEGIN ") {
         out.push_str(&rest[..start]);
         let after = &rest[start..];
-        // Only match when `PRIVATE KEY-----` appears on the SAME `-----BEGIN ...-----` header line
-        // so a public `-----BEGIN CERTIFICATE-----` never swallows text up to a later private key!
-        let first_line_end = after.find('\n').unwrap_or(after.len());
-        if let Some(hdr_end) = after[..first_line_end].find("PRIVATE KEY-----") {
-            let body = &after[hdr_end + "PRIVATE KEY-----".len()..];
+        // Bound header inspection to the closing `-----` of THIS `-----BEGIN ...-----` marker
+        // (and disallow newlines or JSON-escaped `\n`) so a public `-----BEGIN CERTIFICATE-----`
+        // inside either raw text or JSON strings never swallows text up to a later private key!
+        let header_end = after[11..].find("-----").map(|k| 11 + k + 5);
+        let header_slice = header_end.map(|e| &after[..e]).filter(|h| {
+            !h.contains('\n') && !h.contains('\r') && !h.contains("\\n") && !h.contains("\\r")
+        });
+        if let Some(hdr) = header_slice
+            && hdr.ends_with("PRIVATE KEY-----")
+        {
+            let body = &after[hdr.len()..];
             if let Some(end_pos) = body.find("-----END ") {
                 let tail = &body[end_pos..];
-                let end_line = tail
-                    .find("-----")
-                    .and_then(|_| tail[9..].find("-----").map(|k| 9 + k + 5));
-                let advance =
-                    hdr_end + "PRIVATE KEY-----".len() + end_pos + end_line.unwrap_or(tail.len());
+                let end_line = tail[9..].find("-----").map(|k| 9 + k + 5);
+                let advance = hdr.len() + end_pos + end_line.unwrap_or(tail.len());
                 out.push_str("[REDACTED:pem_private_key]");
                 stats.redactions += 1;
                 rest = &after[advance..];
@@ -229,7 +239,54 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        // Detect key=value, "key": "value", or key: value
+        // Detect `curl -u user:pass` / `--user user:pass` basic-auth CLI flags.
+        if let Some(flag_len) = match_basic_user_flag(bytes, i) {
+            let mut val_start = i + flag_len;
+            while val_start < bytes.len() && bytes[val_start] == b' ' {
+                val_start += 1;
+            }
+            if val_start < bytes.len() {
+                let quote = matches!(bytes[val_start], b'"' | b'\'').then_some(bytes[val_start]);
+                let inner_start = if quote.is_some() {
+                    val_start + 1
+                } else {
+                    val_start
+                };
+                let mut inner_end = inner_start;
+                if let Some(q) = quote {
+                    while inner_end < bytes.len() && bytes[inner_end] != q {
+                        inner_end += 1;
+                    }
+                } else {
+                    while inner_end < bytes.len()
+                        && !matches!(bytes[inner_end], b' ' | b'\t' | b'\n' | b'\r' | b';')
+                    {
+                        inner_end += 1;
+                    }
+                }
+                let cred = &input[inner_start..inner_end];
+                if let Some(colon) = cred.find(':') {
+                    let pass = &cred[colon + 1..];
+                    if pass.len() >= 4 && !pass.starts_with('$') && !pass.starts_with("[REDACTED") {
+                        out.push_str(&input[i..inner_start + colon + 1]);
+                        out.push_str("[REDACTED:secret]");
+                        if let Some(q) = quote
+                            && inner_end < bytes.len()
+                            && bytes[inner_end] == q
+                        {
+                            out.push(q as char);
+                            i = inner_end + 1;
+                        } else {
+                            i = inner_end;
+                        }
+                        stats.redactions += 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // Detect key=value, "key": "value", key: value, or `--key value` CLI flags.
         if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
             let key_start = i;
             let mut key_end = i;
@@ -247,6 +304,12 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                 } else {
                     None
                 };
+                let is_long_cli_flag = key_start >= 2
+                    && bytes[key_start - 1] == b'-'
+                    && bytes[key_start - 2] == b'-'
+                    && (key_start == 2
+                        || bytes[key_start - 3].is_ascii_whitespace()
+                        || matches!(bytes[key_start - 3], b'"' | b'\'' | b'(' | b';'));
                 let escaped_json_key =
                     key_start >= 2 && bytes[key_start - 1] == b'"' && bytes[key_start - 2] == b'\\';
                 if escaped_json_key
@@ -261,36 +324,45 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                 {
                     pos += 1;
                 }
+                let space_start = pos;
                 while pos < bytes.len() && bytes[pos] == b' ' {
                     pos += 1;
                 }
-                if pos < bytes.len() && matches!(bytes[pos], b'=' | b':') {
-                    let sep = bytes[pos];
+
+                // Space-separated sensitive CLI flag: `--password MySecret`, `--api-key ...`.
+                let is_space_flag_sep = is_long_cli_flag
+                    && pos > space_start
+                    && pos < bytes.len()
+                    && !matches!(bytes[pos], b'=' | b':' | b'-');
+
+                if (pos < bytes.len() && matches!(bytes[pos], b'=' | b':')) || is_space_flag_sep {
+                    let sep = if is_space_flag_sep { b' ' } else { bytes[pos] };
                     let lower_key = key.to_ascii_lowercase();
-                    let header_key = matches!(
+                    let full_header_key = matches!(
                         lower_key.as_str(),
-                        "authorization" | "x-api-key" | "x-tell-tail-probe-key"
+                        "authorization" | "cookie" | "set-cookie"
                     );
-                    let yaml_strict_key = matches!(
-                        lower_key.as_str(),
-                        "password"
-                            | "passwd"
-                            | "api_key"
-                            | "apikey"
-                            | "secret"
-                            | "secret_key"
-                            | "client_secret"
-                            | "private_key"
-                            | "database_url"
-                            | "db_password"
-                    );
-                    if sep == b':' && quote_before.is_none() && !header_key && !yaml_strict_key {
-                        out.push_str(key);
-                        i = key_end;
-                        continue;
+                    let header_key = full_header_key
+                        || matches!(
+                            lower_key.as_str(),
+                            "x-api-key" | "x-auth-token" | "x-tell-tail-probe-key"
+                        );
+                    // Preserve English prose like `INFO auth token: invalid_signature_check`
+                    // (bare `token:` mid-line), while redacting YAML/structured keys such as
+                    // `aws_secret_access_key:`, `prod_password:`, `access_token:`, and indented
+                    // YAML `  token: ...`.
+                    if sep == b':' && quote_before.is_none() && !header_key {
+                        let line_start = input[..key_start].rfind('\n').map_or(0, |n| n + 1);
+                        let only_indent_before = input[line_start..key_start]
+                            .bytes()
+                            .all(|b| matches!(b, b' ' | b'\t' | b'-'));
+                        if lower_key == "token" && !only_indent_before {
+                            out.push_str(key);
+                            i = key_end;
+                            continue;
+                        }
                     }
-                    let sep_end = pos + 1;
-                    let mut val_start = sep_end;
+                    let mut val_start = if is_space_flag_sep { pos } else { pos + 1 };
                     while val_start < bytes.len() && bytes[val_start] == b' ' {
                         val_start += 1;
                     }
@@ -325,9 +397,9 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                                     inner_end += 1;
                                 }
                             }
-                        } else if lower_key == "authorization" && sep == b':' {
-                            // Redact the entire Authorization header value (e.g. `ApiKey <secret>`,
-                            // `Bot <secret>`, `AWS4-HMAC-SHA256 ...`), never leaving the credential after space!
+                        } else if full_header_key && sep == b':' {
+                            // Redact full Authorization / Cookie / Set-Cookie header values
+                            // (including `ApiKey <secret>`, `Bot <secret>`, `tt_session=<hex>`).
                             while inner_end < bytes.len()
                                 && !matches!(bytes[inner_end], b'\n' | b'\r' | b'"' | b'\'' | b'}')
                             {
@@ -355,8 +427,7 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                         let skip = val.len() < 4
                             || val.starts_with("[REDACTED")
                             || val.starts_with('$')
-                            || val.starts_with('/')
-                            || val.starts_with("./")
+                            || looks_like_unix_path(val)
                             || matches!(
                                 val.to_ascii_lowercase().as_str(),
                                 "true" | "false" | "null" | "none" | "empty" | "redacted"
@@ -401,10 +472,75 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
     out
 }
 
+fn match_basic_user_flag(bytes: &[u8], i: usize) -> Option<usize> {
+    let boundary_ok = i == 0
+        || bytes[i - 1].is_ascii_whitespace()
+        || matches!(bytes[i - 1], b';' | b'(' | b'&' | b'|');
+    if !boundary_ok {
+        return None;
+    }
+    let rem = &bytes[i..];
+    if rem.starts_with(b"-u ") {
+        Some(3)
+    } else if rem.starts_with(b"--user ") {
+        Some(7)
+    } else {
+        None
+    }
+}
+
+/// Distinguish real Unix filesystem paths (`/Users/dev/app`, `./src/lib.rs`) from
+/// Base64 credentials that happen to start with `/` (e.g. `AWS_SECRET_ACCESS_KEY=/abcDEF...==`).
+fn looks_like_unix_path(s: &str) -> bool {
+    if s.starts_with("./") || s.starts_with("../") {
+        return true;
+    }
+    let Some(rest) = s.strip_prefix('/') else {
+        return false;
+    };
+    const KNOWN_ROOTS: &[&str] = &[
+        "Users/",
+        "home/",
+        "etc/",
+        "var/",
+        "tmp/",
+        "opt/",
+        "usr/",
+        "srv/",
+        "bin/",
+        "sbin/",
+        "lib/",
+        "dev/",
+        "proc/",
+        "sys/",
+        "private/",
+        "Volumes/",
+        "Applications/",
+        "root/",
+        "mnt/",
+        "run/",
+    ];
+    if KNOWN_ROOTS.iter().any(|p| rest.starts_with(p)) {
+        return true;
+    }
+    if s.contains('=') || s.contains('+') {
+        return false;
+    }
+    rest.matches('/').count() >= 2
+        && rest.split('/').all(|seg| {
+            !seg.is_empty()
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        })
+}
+
 fn is_sensitive_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
+    let norm = lower.replace('-', "_");
     SENSITIVE_KEYS.iter().any(|&s| {
-        lower == s || lower.ends_with(&format!("_{s}")) || lower.ends_with(&format!("-{s}"))
+        let sn = s.replace('-', "_");
+        norm == sn || norm.ends_with(&format!("_{sn}"))
     })
 }
 
@@ -508,12 +644,7 @@ fn looks_like_high_entropy_secret(s: &str) -> bool {
     if s.len() < 28 || s.len() > 256 {
         return false;
     }
-    if s.starts_with("[REDACTED")
-        || s.starts_with('/')
-        || s.starts_with("./")
-        || s.starts_with("../")
-        || s.contains("://")
-    {
+    if s.starts_with("[REDACTED") || looks_like_unix_path(s) || s.contains("://") {
         return false;
     }
     // Skip Unix/Windows filesystem paths (e.g. `Users/dev/Project/src/foo.rs`) while
@@ -715,5 +846,85 @@ mod tests {
         assert!(blob.truncated);
         assert!(blob.content.len() <= MAX_BLOB_BYTES);
         assert_eq!(blob.id.len(), 32);
+    }
+
+    #[test]
+    fn closes_yaml_cli_cookie_curl_base64_and_json_pem_recall_gaps() {
+        assert_eq!(TOKEN_PREFIXES.len(), 38);
+
+        let leak_cases = [
+            (
+                "ERROR config: aws_secret_access_key: MySuperSecretAwsVal12",
+                "MySuperSecretAwsVal12",
+                "aws_secret_access_key:",
+            ),
+            (
+                "ERROR config: prod_password: MyProdPassword99",
+                "MyProdPassword99",
+                "prod_password:",
+            ),
+            (
+                "ERROR config: access_token: tok_secret_value_1234",
+                "tok_secret_value_1234",
+                "access_token:",
+            ),
+            (
+                "yaml:\n  token: MyIndentedYamlTok123\n  keep: yes",
+                "MyIndentedYamlTok123",
+                "keep: yes",
+            ),
+            (
+                "mysql -u root --password MyCliSecretPass99 prod_db",
+                "MyCliSecretPass99",
+                "prod_db",
+            ),
+            (
+                "stripe --api-key live_secret_val_998811 charges list",
+                "live_secret_val_998811",
+                "charges list",
+            ),
+            (
+                "Cookie: tt_session=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "0123456789abcdef0123456789abcdef",
+                "Cookie:",
+            ),
+            (
+                "curl -u admin:MyBasicPass123! https://api.example.com/v1",
+                "MyBasicPass123!",
+                "https://api.example.com/v1",
+            ),
+            (
+                "export AWS_SECRET_ACCESS_KEY=/abcDEF1234567890xyzABC1234567890== && aws sts get-caller-identity",
+                "/abcDEF1234567890xyzABC1234567890==",
+                "aws sts get-caller-identity",
+            ),
+        ];
+
+        for (raw, canary, must_keep) in leak_cases {
+            let (scrubbed, stats) = scrub_text(raw);
+            assert!(stats.redactions >= 1, "expected redaction for: {raw}");
+            assert!(
+                !scrubbed.contains(canary),
+                "canary '{canary}' leaked in: {scrubbed}"
+            );
+            assert!(
+                scrubbed.contains(must_keep),
+                "lost context '{must_keep}' in: {scrubbed}"
+            );
+        }
+
+        // JSON-escaped `\n` public certificate followed by a private key must NOT swallow MIDDLE_KEEP!
+        let json_pem = r#"{"cert":"-----BEGIN CERTIFICATE-----\nPUBLIC_CERT_OK\n-----END CERTIFICATE-----\nMIDDLE_KEEP\n-----BEGIN PRIVATE KEY-----\nSECRET_KEY_BODY\n-----END PRIVATE KEY-----"}"#;
+        let (scrubbed_pem, stats_pem) = scrub_text(json_pem);
+        assert_eq!(stats_pem.redactions, 1);
+        assert!(scrubbed_pem.contains("PUBLIC_CERT_OK"));
+        assert!(scrubbed_pem.contains("MIDDLE_KEEP"));
+        assert!(!scrubbed_pem.contains("SECRET_KEY_BODY"));
+
+        // Real Unix paths assigned to sensitive keys must still stay readable!
+        let path_case = "private_key=/Users/dev/.ssh/id_ed25519";
+        let (scrubbed_path, stats_path) = scrub_text(path_case);
+        assert_eq!(stats_path.redactions, 0);
+        assert_eq!(scrubbed_path, path_case);
     }
 }
