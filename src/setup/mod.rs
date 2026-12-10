@@ -691,20 +691,25 @@ fn codex_config_path() -> io::Result<PathBuf> {
     Ok(platform::home_dir()?.join(".codex/config.toml"))
 }
 
-fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
-    let mut out = Vec::new();
-    let mut json_candidates: Vec<(&str, PathBuf)> = Vec::new();
+fn known_json_mcp_config_paths() -> Vec<(&'static str, PathBuf)> {
+    let mut json_candidates = Vec::new();
     if let Some(p) = default_claude_desktop_config_path() {
         json_candidates.push(("Claude Desktop", p));
     }
     if let Ok(h) = platform::home_dir() {
+        json_candidates.push(("Claude Code", h.join(".claude.json")));
         json_candidates.push(("Antigravity", h.join(".gemini/config/mcp_config.json")));
+        json_candidates.push(("Antigravity", h.join(".gemini/antigravity/mcp_config.json")));
     }
     if let Some(p) = default_cursor_mcp_config_path() {
         json_candidates.push(("Cursor", p));
     }
+    json_candidates
+}
 
-    for (label, path) in json_candidates {
+fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
+    let mut out = Vec::new();
+    for (label, path) in known_json_mcp_config_paths() {
         if !path.is_file() {
             continue;
         }
@@ -847,18 +852,7 @@ pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
 }
 
 fn unwrap_all_known_mcp_configs(actions: &mut Vec<String>) -> io::Result<()> {
-    let mut json_paths = Vec::new();
-    if let Some(p) = default_claude_desktop_config_path() {
-        json_paths.push(p);
-    }
-    if let Ok(h) = platform::home_dir() {
-        json_paths.push(h.join(".gemini/config/mcp_config.json"));
-    }
-    if let Some(p) = default_cursor_mcp_config_path() {
-        json_paths.push(p);
-    }
-
-    for path in json_paths {
+    for (_, path) in known_json_mcp_config_paths() {
         if !path.is_file() {
             continue;
         }

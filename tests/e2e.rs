@@ -1763,3 +1763,152 @@ fn non_git_subdirectory_and_custom_claude_worktree_scoping_match_in_query() {
         assert_eq!(wt_evs[0]["call_id"].as_str(), Some("tu_outside_1"));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn tail_from_start_never_drops_large_files_and_wrap_reaps_grandchildren_and_scopes_child_output() {
+    use std::io::{BufRead, BufReader};
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // 1. `tt tail <2500-line file> --from-start --json` (> 1024 broadcast ring) must emit
+    //    all 2,500 lines via SQLite `after_seq` catch-up with ZERO drops and ZERO lag spam.
+    let big_log = tmp.path().join("burst.log");
+    {
+        let mut f = std::fs::File::create(&big_log).unwrap();
+        for i in 0..2500 {
+            writeln!(f, "2026-12-09T10:00:00Z INFO api req={i} ok").unwrap();
+        }
+    }
+    let mut child = Command::new(tt_bin())
+        .args(["tail", big_log.to_str().unwrap(), "--from-start", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let reader_handle = std::thread::spawn(move || {
+        let mut count = 0usize;
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if !line.trim().is_empty() {
+                count += 1;
+                if count >= 2500 {
+                    break;
+                }
+            }
+        }
+        count
+    });
+    let start = std::time::Instant::now();
+    while !reader_handle.is_finished() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let _ = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status();
+    let out = child.wait_with_output().unwrap();
+    let printed = reader_handle.join().unwrap();
+    let stderr_s = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        printed, 2500,
+        "tt tail --from-start must not drop lines over 1024-slot broadcast ring; stderr={stderr_s}"
+    );
+    assert!(
+        !stderr_s.contains("lagged behind"),
+        "caught-up tail must not spam lag warnings: {stderr_s}"
+    );
+
+    // 2. `tt wrap` inside a non-Git subdirectory must include `cwd` on child `ProcessOutput`
+    //    so `tt query --project <parent>` returns BOTH the tool call AND child stderr error.
+    let plain = tmp.path().join("plain-wrap-proj");
+    let sub = plain.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let data_w = tmp.path().join("data-wrap");
+    let sock_w = tmp.path().join("wrap.sock");
+    let wrap_st = Command::new(tt_bin())
+        .args([
+            "wrap",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo 'ERROR child_stderr_scoped_99' >&2; exit 1",
+        ])
+        .current_dir(&sub)
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .status()
+        .unwrap();
+    assert_eq!(wrap_st.code(), Some(1));
+    let q_wrap = Command::new(tt_bin())
+        .args(["query", "--project", plain.to_str().unwrap(), "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .output()
+        .unwrap();
+    assert!(q_wrap.status.success());
+    let q_doc: Value = serde_json::from_slice(&q_wrap.stdout).unwrap();
+    let evs = q_doc["events"].as_array().unwrap();
+    assert!(
+        evs.iter().any(|e| e["event_kind"] == "process_output"
+            && e["summary"]
+                .as_str()
+                .is_some_and(|s| s.contains("child_stderr_scoped_99"))),
+        "child ProcessOutput must be scoped under non-Git parent dir: {q_doc}"
+    );
+
+    // 3. `tt wrap` on SIGINT must kill its entire child process group (no orphan grandchild!).
+    let pidfile = tmp.path().join("gc.pid");
+    let cmd_str = format!("sleep 20 & echo $! > {}; wait", pidfile.display());
+    let mut gc_wrap = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", &cmd_str])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data_w)
+        .env("TT_SOCKET", &sock_w)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..50 {
+        if let Ok(s) = std::fs::read_to_string(&pidfile)
+            && !s.trim().is_empty()
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    let gc_pid: i32 = std::fs::read_to_string(&pidfile)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let _ = Command::new("kill")
+        .args(["-INT", &gc_wrap.id().to_string()])
+        .status();
+    let gc_status = gc_wrap.wait().unwrap();
+    assert_eq!(gc_status.code(), Some(130));
+    std::thread::sleep(Duration::from_millis(150));
+    let still_alive = Command::new("kill")
+        .args(["-0", &gc_pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if still_alive {
+        let _ = Command::new("kill")
+            .args(["-9", &gc_pid.to_string()])
+            .status();
+    }
+    assert!(
+        !still_alive,
+        "grandchild pid {gc_pid} must not remain orphaned after tt wrap SIGINT"
+    );
+}

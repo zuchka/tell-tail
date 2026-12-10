@@ -37,6 +37,7 @@ mod unix_ipc {
 
     const MAX_IPC_CONNECTIONS: usize = 64;
     const IPC_READ_TIMEOUT: Duration = Duration::from_secs(5);
+    const IPC_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
     async fn try_bind_listener(socket_path: &PathBuf) -> io::Result<(UnixListener, (u64, u64))> {
         if let Some(parent) = socket_path.parent() {
@@ -351,10 +352,17 @@ mod unix_ipc {
                             recv = rx.recv() => {
                                 match recv {
                                     Ok(ev) => {
-                                        let json = serde_json::to_string(&ev).map_err(io::Error::other)?;
-                                        if write_half.write_all(json.as_bytes()).await.is_err()
-                                            || write_half.write_all(b"\n").await.is_err()
-                                        {
+                                        let mut json =
+                                            serde_json::to_string(&ev).map_err(io::Error::other)?;
+                                        json.push('\n');
+                                        let write_ok = tokio::select! {
+                                            _ = shutdown.changed() => false,
+                                            res = tokio::time::timeout(
+                                                IPC_WRITE_TIMEOUT,
+                                                write_half.write_all(json.as_bytes()),
+                                            ) => matches!(res, Ok(Ok(()))),
+                                        };
+                                        if !write_ok {
                                             break;
                                         }
                                     }

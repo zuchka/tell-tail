@@ -139,13 +139,18 @@ pub async fn run_wrapped(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.to_string());
 
-    // Spawn BEFORE emitting `HostStatus::Running` so spawn failures never leave ghost Running rows!
-    let mut child = Command::new(program)
-        .args(args)
+    // Spawn in a dedicated process group on Unix so `SIGINT`/`SIGTERM` cleans up
+    // grandchildren (e.g. `sh -c "sleep 20"`) instead of leaving orphan processes.
+    // Spawn BEFORE emitting `HostStatus::Running` so spawn failures never leave ghost rows.
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd.spawn()?;
+    let child_pid = child.id();
 
     let (ev_tx, deliver_thread) = spawn_wrap_delivery_thread(fallback_store);
     let cwd_str = std::env::current_dir()
@@ -181,17 +186,37 @@ pub async fn run_wrapped(
     let tx_out = ev_tx.clone();
     let src_out = source_name.clone();
     let proj_out = project_id.clone();
+    let cwd_out = cwd_str.clone();
     let tail_out = tail.clone();
     let out_task = tokio::spawn(async move {
-        tap_stream(&mut child_out, false, &src_out, proj_out, tx_out, tail_out).await
+        tap_stream(
+            &mut child_out,
+            false,
+            &src_out,
+            proj_out,
+            cwd_out,
+            tx_out,
+            tail_out,
+        )
+        .await
     });
 
     let tx_err = ev_tx.clone();
     let src_err = source_name.clone();
     let proj_err = project_id.clone();
+    let cwd_err = cwd_str.clone();
     let tail_err = tail.clone();
     let err_task = tokio::spawn(async move {
-        tap_stream(&mut child_err, true, &src_err, proj_err, tx_err, tail_err).await
+        tap_stream(
+            &mut child_err,
+            true,
+            &src_err,
+            proj_err,
+            cwd_err,
+            tx_err,
+            tail_err,
+        )
+        .await
     });
 
     // Periodically push live rolling output updates onto the active Running call
@@ -249,6 +274,10 @@ pub async fn run_wrapped(
             (false, exit_status_code(status))
         }
         sig_code = wait_for_termination_signal() => {
+            #[cfg(unix)]
+            if let Some(pid) = child_pid.and_then(|raw| rustix::process::Pid::from_raw(raw as i32)) {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+            }
             let _ = child.kill().await;
             let _ = child.wait().await;
             (true, sig_code)
@@ -326,6 +355,7 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
     is_stderr: bool,
     source_name: &str,
     project_id: Option<String>,
+    cwd: Option<String>,
     ev_tx: SyncSender<NewEvent>,
     tail: Arc<Mutex<RollingTail>>,
 ) {
@@ -384,7 +414,8 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
                         input: None,
                         output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
                         metadata: Some(serde_json::json!({
-                            "stream": if is_stderr { "stderr" } else { "stdout" }
+                            "stream": if is_stderr { "stderr" } else { "stdout" },
+                            "cwd": cwd.as_deref(),
                         })),
                     });
                 }
@@ -431,7 +462,8 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
                     input: None,
                     output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
                     metadata: Some(serde_json::json!({
-                        "stream": if is_stderr { "stderr" } else { "stdout" }
+                        "stream": if is_stderr { "stderr" } else { "stdout" },
+                        "cwd": cwd.as_deref(),
                     })),
                 });
             }
@@ -462,7 +494,8 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
             input: None,
             output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
             metadata: Some(serde_json::json!({
-                "stream": if is_stderr { "stderr" } else { "stdout" }
+                "stream": if is_stderr { "stderr" } else { "stdout" },
+                "cwd": cwd.as_deref(),
             })),
         });
     }

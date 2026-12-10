@@ -430,16 +430,6 @@ fn deliver_log_batch(
 /// directories (`<= 12`) and watched `.log` files (`<= 16`, newest mtime first),
 /// holding ZERO open `File` handles when idle, confining opens with `O_NOFOLLOW`,
 /// and preserving byte offsets across `>16` eviction churn so files never replay byte 0.
-pub fn spawn_project_log_watcher(
-    root: PathBuf,
-    project_id: Option<String>,
-    from_start: bool,
-    store: Arc<Store>,
-    shutdown: watch::Receiver<bool>,
-) -> io::Result<(usize, tokio::task::JoinHandle<()>)> {
-    spawn_project_log_watcher_with_role(root, project_id, from_start, store, None, shutdown)
-}
-
 pub fn spawn_project_log_watcher_with_role(
     root: PathBuf,
     project_id: Option<String>,
@@ -837,14 +827,6 @@ fn grouped_to_event(rec: GroupedRecord, source_name: &str, project_id: Option<St
 /// Discover safe regular `.log` files under a project directory,
 /// skipping hidden dirs, build caches, symlinks, and `.jsonl` data fixtures
 /// (pass `.jsonl`/`.ndjson` explicitly via `--add` if desired).
-/// Returns at most `MAX_DISCOVER_FILES` (16), prioritizing most recently modified files.
-pub fn discover_project_logs(root: &Path) -> Vec<PathBuf> {
-    discover_project_logs_detailed(root, MAX_DISCOVER_FILES)
-        .into_iter()
-        .map(|(p, _, _)| p)
-        .collect()
-}
-
 fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u64, u64), u64)> {
     let mut candidates: Vec<(SystemTime, PathBuf, (u64, u64), u64)> = Vec::new();
     let skip_dirs = [
@@ -975,7 +957,7 @@ mod tests {
             )
             .unwrap();
         }
-        let discovered = discover_project_logs(&root);
+        let discovered = discover_project_logs_detailed(&root, MAX_DISCOVER_FILES);
         assert_eq!(discovered.len(), MAX_DISCOVER_FILES);
 
         // Also test dynamic creation inside an initially empty project.
@@ -985,11 +967,12 @@ mod tests {
         let mut rx = store.subscribe();
         let (stop_tx, stop_rx) = watch::channel(false);
 
-        let (init_cnt, handle) = spawn_project_log_watcher(
+        let (init_cnt, handle) = spawn_project_log_watcher_with_role(
             root2.clone(),
             Some("proj_dyn".into()),
             true,
             store.clone(),
+            None,
             stop_rx,
         )
         .unwrap();
@@ -1035,11 +1018,12 @@ mod tests {
 
         let store = Store::ephemeral().unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
-        let (init_cnt, handle) = spawn_project_log_watcher(
+        let (init_cnt, handle) = spawn_project_log_watcher_with_role(
             root.clone(),
             Some("proj_17".into()),
             false,
             store.clone(),
+            None,
             stop_rx,
         )
         .unwrap();

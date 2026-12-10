@@ -261,6 +261,8 @@ impl Store {
             return Ok(Vec::new());
         }
         // Scrub outside the DB lock so CPU work never stalls SQLite commits.
+        let mut cwd_cache: std::collections::HashMap<String, Option<String>> =
+            std::collections::HashMap::new();
         let prepared: Vec<_> = items
             .into_iter()
             .map(|item| {
@@ -280,7 +282,7 @@ impl Store {
                     .as_ref()
                     .and_then(|v| serde_json::to_string(v).ok())
                     .map(|s| scrub_text(&s).0);
-                let cwd = extract_event_cwd(&item);
+                let cwd = extract_event_cwd_cached(&item, &mut cwd_cache);
                 (
                     item,
                     received_ms,
@@ -895,6 +897,27 @@ impl Store {
         })
     }
 
+    /// Fetch committed events strictly after `after_seq` in ascending sequence order
+    /// (O(log N + K) primary-key scan) so `tt tail` catches up cleanly on broadcast lag
+    /// without dropping `--from-start` lines.
+    pub fn events_after_seq_asc(&self, after_seq: u64, limit: usize) -> io::Result<Vec<Event>> {
+        let limit = limit.clamp(1, 2000) as i64;
+        self.read_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, ts_ms, received_ms, project_id, source_kind, source_name,
+                        session_id, call_id, parent_call_id, event_kind, tool_name,
+                        host_status, tool_error, exit_code, duration_ms, severity,
+                        verdict, summary, input_blob_id, output_blob_id, metadata_json
+                 FROM events
+                 WHERE seq > ?1
+                 ORDER BY seq ASC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![after_seq as i64, limit], row_to_event)?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })
+    }
+
     pub fn detail(&self, seq: u64) -> io::Result<Option<EventDetail>> {
         self.read_conn(|conn| {
             let Some(event) = fetch_event_by_seq(conn, seq)? else {
@@ -1168,20 +1191,27 @@ fn normalize_cwd_path(raw: &str) -> Option<String> {
     }
 }
 
-fn extract_event_cwd(item: &NewEvent) -> Option<String> {
+fn extract_event_cwd_cached(
+    item: &NewEvent,
+    cache: &mut std::collections::HashMap<String, Option<String>>,
+) -> Option<String> {
     let meta = item.metadata.as_ref()?;
-    if let Some(cwd) = meta.get("cwd").and_then(serde_json::Value::as_str)
-        && let Some(norm) = normalize_cwd_path(cwd)
-    {
-        return Some(norm);
-    }
-    if item.source_kind == SourceKind::Log
+    let raw = if let Some(cwd) = meta.get("cwd").and_then(serde_json::Value::as_str) {
+        cwd.to_string()
+    } else if item.source_kind == SourceKind::Log
         && let Some(path) = meta.get("path").and_then(serde_json::Value::as_str)
         && let Some(parent) = Path::new(path).parent()
     {
-        return normalize_cwd_path(&parent.to_string_lossy());
+        parent.to_string_lossy().into_owned()
+    } else {
+        return None;
+    };
+    if let Some(cached) = cache.get(&raw) {
+        return cached.clone();
     }
-    None
+    let norm = normalize_cwd_path(&raw);
+    cache.insert(raw, norm.clone());
+    norm
 }
 
 /// Compute `(exact, lo, hi)` B-tree range bounds for a directory prefix so

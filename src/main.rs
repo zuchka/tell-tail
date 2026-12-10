@@ -479,6 +479,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 return Ok(0);
             }
 
+            let mut last_seq = store.health().map(|h| h.latest_seq).unwrap_or(0);
             let mut handles = Vec::new();
             if paths.is_empty() {
                 // Tail live Codex + Claude (CLI & Desktop Code) + Antigravity + Cursor + UDS events.
@@ -528,42 +529,55 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     res = rx.recv() => {
                         match res {
                             Ok(ev) => {
-                                let body = if grep.is_some()
-                                    && (ev.input_blob_id.is_some() || ev.output_blob_id.is_some())
-                                {
+                                if ev.seq <= last_seq && ev.event_kind == EventKind::LogRecord {
+                                    continue;
+                                }
+                                last_seq = last_seq.max(ev.seq);
+                                emit_tail_event(
+                                    &ev,
+                                    &store,
+                                    source.as_deref(),
+                                    failed,
+                                    grep.as_deref(),
+                                    json,
+                                    color,
+                                )
+                                .await;
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                // Replay missed rows directly from SQLite in ascending `seq` order
+                                // so `tt tail <file> --from-start` and live bursts drop zero lines.
+                                loop {
                                     let st = store.clone();
-                                    let seq = ev.seq;
-                                    tokio::task::spawn_blocking(move || st.detail(seq))
-                                        .await
-                                        .ok()
-                                        .and_then(Result::ok)
-                                        .flatten()
-                                        .map(|d| {
-                                            let mut combined = String::new();
-                                            if let Some(inp) = d.input {
-                                                combined.push_str(&inp.content);
-                                                combined.push('\n');
-                                            }
-                                            if let Some(out) = d.output {
-                                                combined.push_str(&out.content);
-                                            }
-                                            combined
-                                        })
-                                } else {
-                                    None
-                                };
-                                if matches_tail_filter(&ev, body.as_deref(), source.as_deref(), failed, grep.as_deref()) {
-                                    if json {
-                                        println!("{}", serde_json::to_string(&ev).unwrap());
-                                    } else {
-                                        print_event_line(&ev, color);
+                                    let after = last_seq;
+                                    let chunk = tokio::task::spawn_blocking(move || {
+                                        st.events_after_seq_asc(after, 1000)
+                                    })
+                                    .await
+                                    .ok()
+                                    .and_then(Result::ok)
+                                    .unwrap_or_default();
+                                    if chunk.is_empty() {
+                                        break;
+                                    }
+                                    let fetched = chunk.len();
+                                    for ev in chunk {
+                                        last_seq = last_seq.max(ev.seq);
+                                        emit_tail_event(
+                                            &ev,
+                                            &store,
+                                            source.as_deref(),
+                                            failed,
+                                            grep.as_deref(),
+                                            json,
+                                            color,
+                                        )
+                                        .await;
+                                    }
+                                    if fetched < 1000 {
+                                        break;
                                     }
                                 }
-                            }
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                                eprintln!(
-                                    "tt tail warning: lagged behind live burst by {skipped} event(s); run `tt query` for full history"
-                                );
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
@@ -1023,6 +1037,46 @@ fn open_target_in_browser(target: &str) {
     let _ = std::process::Command::new("cmd")
         .args(["/C", "start", "", target])
         .spawn();
+}
+
+async fn emit_tail_event(
+    ev: &Event,
+    store: &Arc<Store>,
+    source: Option<&str>,
+    failed: bool,
+    grep: Option<&str>,
+    json: bool,
+    color: bool,
+) {
+    let body = if grep.is_some() && (ev.input_blob_id.is_some() || ev.output_blob_id.is_some()) {
+        let st = store.clone();
+        let seq = ev.seq;
+        tokio::task::spawn_blocking(move || st.detail(seq))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .map(|d| {
+                let mut combined = String::new();
+                if let Some(inp) = d.input {
+                    combined.push_str(&inp.content);
+                    combined.push('\n');
+                }
+                if let Some(out) = d.output {
+                    combined.push_str(&out.content);
+                }
+                combined
+            })
+    } else {
+        None
+    };
+    if matches_tail_filter(ev, body.as_deref(), source, failed, grep) {
+        if json {
+            println!("{}", serde_json::to_string(ev).unwrap());
+        } else {
+            print_event_line(ev, color);
+        }
+    }
 }
 
 fn matches_tail_filter(
