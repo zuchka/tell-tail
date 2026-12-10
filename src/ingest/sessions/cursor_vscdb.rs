@@ -36,7 +36,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::watch;
 
@@ -111,10 +111,14 @@ pub fn spawn_cursor_vscdb_watcher(
         }
     });
 
+    let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
+    // Attach initial OS watches synchronously before returning so commits made
+    // immediately after `spawn_cursor_vscdb_watcher()` cannot race watch setup.
+    sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
+
     Ok(tokio::task::spawn_blocking(move || {
-        let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
         let mut last_stamp: Option<DbFileStamp> = None;
-        let mut pending_zero_recheck: Option<DbFileStamp> = None;
+        let mut pending_zero_recheck: Option<(DbFileStamp, Instant)> = None;
         let mut composers: HashMap<String, ComposerHint> = HashMap::new();
         let mut retry_ms: u64 = 0;
 
@@ -249,13 +253,15 @@ fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
     )
 }
 
+const ZERO_RECHECK_MIN_WAIT: Duration = Duration::from_millis(80);
+
 /// Returns `true` if a transient busy lock, a `-wal`-before-`-shm` visibility race,
 /// or a >1,024-row burst left more work to retry (so the caller backs off briefly
 /// without caching `last_stamp` prematurely).
 fn drain_vscdb_if_changed(
     vscdb_path: &Path,
     last_stamp: &mut Option<DbFileStamp>,
-    pending_zero_recheck: &mut Option<DbFileStamp>,
+    pending_zero_recheck: &mut Option<(DbFileStamp, Instant)>,
     composers: &mut HashMap<String, ComposerHint>,
     store: &Store,
 ) -> bool {
@@ -267,16 +273,29 @@ fn drain_vscdb_if_changed(
     }
     match drain_vscdb_once(vscdb_path, composers, store) {
         Ok((ingested, true)) => {
-            if ingested > 0 || last_stamp.is_none() || *pending_zero_recheck == Some(stamp) {
+            if ingested > 0 || last_stamp.is_none() {
                 *last_stamp = Some(stamp);
                 *pending_zero_recheck = None;
                 false
             } else {
-                // On Linux inotify, SQLite's pwrite() to `-wal` can fire BEFORE the
-                // mmap'd `-shm` WAL-index header publishes the commit; do one quick
-                // re-check before caching `last_stamp` so committed rows are never missed.
-                *pending_zero_recheck = Some(stamp);
-                true
+                // On Linux inotify, watching both `globalStorage/` and `state.vscdb-wal`
+                // emits back-to-back events before `-shm` publishes the commit. Require at
+                // least `ZERO_RECHECK_MIN_WAIT` elapsed before caching `last_stamp` so a
+                // duplicate `<1ms` wake never prematurely suppresses the retry.
+                match *pending_zero_recheck {
+                    Some((prev, started))
+                        if prev == stamp && started.elapsed() >= ZERO_RECHECK_MIN_WAIT =>
+                    {
+                        *last_stamp = Some(stamp);
+                        *pending_zero_recheck = None;
+                        false
+                    }
+                    Some((prev, _)) if prev == stamp => true,
+                    _ => {
+                        *pending_zero_recheck = Some((stamp, Instant::now()));
+                        true
+                    }
+                }
             }
         }
         Ok((_, false)) | Err(_) => {
@@ -1523,5 +1542,59 @@ mod tests {
                 "truthy error {truthy} must trigger tool_error=true"
             );
         }
+    }
+
+    #[test]
+    fn rapid_duplicate_inotify_wakes_never_prematurely_suppress_zero_recheck() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vscdb_path = tmp.path().join("state.vscdb");
+        let conn = Connection::open(&vscdb_path).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB);
+             INSERT INTO cursorDiskKV (key, value) VALUES ('bubbleId:s1:b0', '{\"type\":2}');",
+        )
+        .unwrap();
+
+        let store = Store::ephemeral().unwrap();
+        let mut last_stamp = Some(DbFileStamp {
+            db_len: 0,
+            db_mtime: None,
+            wal_len: 0,
+            wal_mtime: None,
+        });
+        let mut pending = None;
+        let mut composers = HashMap::new();
+
+        // Simulate two `<1ms` back-to-back inotify wakes seeing 0 ingestible events.
+        assert!(drain_vscdb_if_changed(
+            &vscdb_path,
+            &mut last_stamp,
+            &mut pending,
+            &mut composers,
+            &store
+        ));
+        assert!(
+            drain_vscdb_if_changed(
+                &vscdb_path,
+                &mut last_stamp,
+                &mut pending,
+                &mut composers,
+                &store
+            ),
+            "second rapid wake (<80ms) must keep retry armed instead of caching last_stamp"
+        );
+        assert!(pending.is_some());
+
+        // Once the 80ms window has elapsed with still 0 rows, last_stamp caches cleanly.
+        std::thread::sleep(Duration::from_millis(90));
+        assert!(!drain_vscdb_if_changed(
+            &vscdb_path,
+            &mut last_stamp,
+            &mut pending,
+            &mut composers,
+            &store
+        ));
+        assert!(pending.is_none());
     }
 }

@@ -239,15 +239,20 @@ impl AntigravityParser {
         if scope.primary_id().is_none() {
             return;
         }
-        // Ignore non-git scratch files under `/tmp` / `/private/tmp` so temp scripts never
-        // hijack project scope (while still allowing real Git repos inside `/tmp`).
-        if !scope.has_git_root() && is_temp_scratch_dir(dir) {
+        // Ignore loose files directly inside bare `/tmp` / `/private/tmp` so top-level
+        // temp files never hijack project scope, while still allowing non-Git project
+        // subdirectories (e.g. `/tmp/my-proj/src` on Linux) and upgrading cleanly when
+        // a real non-temp directory or Git repository is touched later.
+        let canon = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if !scope.has_git_root() && is_bare_temp_root(&canon) {
             return;
         }
-        // Upgrade a previously inferred non-git fallback scope if we discover an actual Git repo;
-        // otherwise keep the first non-git directory.
-        if state.scope.primary_id().is_none() || scope.has_git_root() {
-            let canon = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let upgrading_from_temp = !is_temp_scratch_dir(&canon)
+            && state
+                .cwd
+                .as_deref()
+                .is_some_and(|c| is_temp_scratch_dir(Path::new(c)));
+        if state.scope.primary_id().is_none() || scope.has_git_root() || upgrading_from_temp {
             state.cwd = Some(canon.to_string_lossy().into_owned());
             state.scope = scope;
         }
@@ -965,6 +970,10 @@ fn parse_antigravity_duration_ms(body: &str) -> Option<i64> {
     None
 }
 
+fn is_bare_temp_root(dir: &Path) -> bool {
+    dir == Path::new("/tmp") || dir == Path::new("/private/tmp")
+}
+
 fn is_temp_scratch_dir(dir: &Path) -> bool {
     dir.starts_with("/tmp") || dir.starts_with("/private/tmp")
 }
@@ -1562,6 +1571,52 @@ mod tests {
             ev2[0].project_id.as_deref(),
             Some(repo_id.0.as_str()),
             "reading a non-git note must upgrade to the actual Git repository when later touched"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_git_subdir_under_tmp_is_scoped_while_bare_tmp_is_ignored() {
+        let tmp_sub = tempfile::tempdir_in("/tmp").unwrap();
+        let proj = tmp_sub.path().join("plain-linux-proj");
+        let sub = proj.join("src");
+        std::fs::create_dir_all(&sub).unwrap();
+        let app_py = sub.join("app.py");
+        std::fs::write(&app_py, "print('ok')\n").unwrap();
+
+        let brain = tmp_sub.path().join("antigravity/brain");
+        let transcript = brain.join("conv-tmp/.system_generated/logs/transcript_full.jsonl");
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
+
+        // Bare `/tmp/loose.txt` must not anchor scope onto `/tmp`.
+        let bare_line = serde_json::json!({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:12:00Z",
+            "tool_calls": [
+                { "name": "read_file", "args": { "Path": "/tmp/nonexistent-bare-scratch.txt" } }
+            ]
+        });
+        let ev_bare = parser.parse_line(&transcript, bare_line.to_string().as_bytes());
+        assert_eq!(ev_bare.len(), 1);
+        assert!(ev_bare[0].project_id.is_none());
+
+        // Non-Git subdir `/tmp/.../plain-linux-proj/src/app.py` MUST capture scope + cwd.
+        let sub_line = serde_json::json!({
+            "step_index": 2,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T09:12:01Z",
+            "tool_calls": [
+                { "name": "edit_file", "args": { "Path": app_py.display().to_string(), "Target": "ok", "Replacement": "yes" } }
+            ]
+        });
+        let ev_sub = parser.parse_line(&transcript, sub_line.to_string().as_bytes());
+        assert_eq!(ev_sub.len(), 1);
+        assert!(ev_sub[0].project_id.is_some());
+        let expected_sub = sub.canonicalize().unwrap();
+        assert_eq!(
+            ev_sub[0].metadata.as_ref().unwrap()["cwd"].as_str(),
+            Some(expected_sub.to_string_lossy().as_ref())
         );
     }
 
