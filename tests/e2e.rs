@@ -1236,3 +1236,75 @@ fn claude_hook_and_passive_desktop_worktree_merge_without_downgrade() {
             .contains("+let v = 2;")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn ephemeral_mode_never_binds_uds_socket_or_swallows_persistent_hook_events() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+
+    let mut eph = Command::new(tt_bin())
+        .args(["tail", "--ephemeral", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(
+        !sock.exists(),
+        "ephemeral mode must never bind or create the persistent UDS socket on disk"
+    );
+    assert!(
+        !data.exists(),
+        "ephemeral mode must never create TT_DATA_DIR on disk"
+    );
+
+    // A live Claude Code hook firing while `--ephemeral` is running must still land in SQLite.
+    let mut hook = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = hook.stdin.take().unwrap();
+        write!(
+            stdin,
+            r#"{{"hook_event_name":"PostToolUseFailure","session_id":"s_eph","tool_use_id":"tu_eph_persist","tool_name":"Bash","tool_input":{{"command":"cargo test"}},"error":"Exit code 1"}}"#
+        )
+        .unwrap();
+    }
+    let hook_out = hook.wait_with_output().unwrap();
+    assert!(hook_out.status.success());
+
+    let _ = eph.kill();
+    let _ = eph.wait();
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(
+        doc["count"], 1,
+        "hook event must persist to SQLite instead of being swallowed by --ephemeral"
+    );
+    assert_eq!(doc["events"][0]["call_id"], "tu_eph_persist");
+}

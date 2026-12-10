@@ -522,7 +522,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 {
                     handles.push(h);
                 }
-                if let Ok(sock) = platform::socket_path() {
+                if !ephemeral && let Ok(sock) = platform::socket_path() {
                     handles.push(ipc::spawn_ipc_resilient(
                         sock,
                         store.clone(),
@@ -705,7 +705,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         discovery_notes.push(format!("Agents: {}", agent_parts.join(" · ")));
                     }
                 }
-                if let Ok(sock) = platform::socket_path() {
+                if !ephemeral && let Ok(sock) = platform::socket_path() {
                     handles.push(ipc::spawn_ipc_resilient(
                         sock,
                         store.clone(),
