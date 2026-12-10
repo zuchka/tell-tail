@@ -414,6 +414,7 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                                         | b'\r'
                                         | b','
                                         | b';'
+                                        | b'&'
                                         | b')'
                                         | b'}'
                                         | b'"'
@@ -424,9 +425,24 @@ fn redact_key_value_secrets(input: &str, stats: &mut ScrubStats) -> String {
                             }
                         }
                         let val = &input[inner_start..inner_end];
+                        let is_env_placeholder = val.starts_with('$')
+                            || (full_header_key
+                                && val
+                                    .split_whitespace()
+                                    .nth(1)
+                                    .is_some_and(|tok| tok.starts_with('$')));
+                        let is_prose_cookie = lower_key == "cookie"
+                            && sep == b':'
+                            && quote_before.is_none()
+                            && !val.contains('=')
+                            && !input
+                                [input[..key_start].rfind('\n').map_or(0, |n| n + 1)..key_start]
+                                .bytes()
+                                .all(|b| matches!(b, b' ' | b'\t'));
                         let skip = val.len() < 4
                             || val.starts_with("[REDACTED")
-                            || val.starts_with('$')
+                            || is_env_placeholder
+                            || is_prose_cookie
                             || looks_like_unix_path(val)
                             || matches!(
                                 val.to_ascii_lowercase().as_str(),
@@ -482,7 +498,13 @@ fn match_basic_user_flag(bytes: &[u8], i: usize) -> Option<usize> {
     let rem = &bytes[i..];
     if rem.starts_with(b"-u ") {
         Some(3)
-    } else if rem.starts_with(b"--user ") {
+    } else if rem.starts_with(b"-u")
+        && rem.len() > 2
+        && !rem[2].is_ascii_whitespace()
+        && rem[2] != b'-'
+    {
+        Some(2)
+    } else if rem.starts_with(b"--user ") || rem.starts_with(b"--user=") {
         Some(7)
     } else {
         None
@@ -524,6 +546,17 @@ fn looks_like_unix_path(s: &str) -> bool {
         return true;
     }
     if s.contains('=') || s.contains('+') {
+        return false;
+    }
+    // Reject high-entropy mixed-case Base64 secrets that happen to contain 2+ `/`
+    // characters (e.g. `AWS_SECRET_ACCESS_KEY=/abcDEF123/xyz987/QWErtyUIOP0123456789ab`).
+    let has_mixed_alnum_seg = rest.split('/').any(|seg| {
+        seg.len() >= 8
+            && seg.bytes().any(|b| b.is_ascii_uppercase())
+            && seg.bytes().any(|b| b.is_ascii_lowercase())
+            && seg.bytes().any(|b| b.is_ascii_digit())
+    });
+    if s.len() >= 20 && has_mixed_alnum_seg && shannon_entropy(s) >= 3.8 {
         return false;
     }
     rest.matches('/').count() >= 2
@@ -663,12 +696,10 @@ fn looks_like_high_entropy_secret(s: &str) -> bool {
     let mut has_lower = false;
     let mut has_digit = false;
     let mut all_hex_or_dash = true;
-    let mut freq = [0u32; 128];
     for &b in s.as_bytes() {
         if b >= 128 {
             return false;
         }
-        freq[b as usize] += 1;
         if b.is_ascii_uppercase() {
             has_upper = true;
         } else if b.is_ascii_lowercase() {
@@ -684,7 +715,25 @@ fn looks_like_high_entropy_secret(s: &str) -> bool {
     if all_hex_or_dash || !(has_upper && has_lower && has_digit) {
         return false;
     }
-    let len = s.len() as f64;
+    shannon_entropy(s) >= 4.0
+}
+
+fn shannon_entropy(s: &str) -> f64 {
+    if s.is_empty() {
+        return 0.0;
+    }
+    let mut freq = [0u32; 128];
+    let mut counted = 0usize;
+    for &b in s.as_bytes() {
+        if b < 128 {
+            freq[b as usize] += 1;
+            counted += 1;
+        }
+    }
+    if counted == 0 {
+        return 0.0;
+    }
+    let len = counted as f64;
     let mut entropy = 0.0f64;
     for &c in &freq {
         if c > 0 {
@@ -692,7 +741,7 @@ fn looks_like_high_entropy_secret(s: &str) -> bool {
             entropy -= p * p.log2();
         }
     }
-    entropy >= 4.0
+    entropy
 }
 
 #[cfg(test)]
@@ -926,5 +975,40 @@ mod tests {
         let (scrubbed_path, stats_path) = scrub_text(path_case);
         assert_eq!(stats_path.redactions, 0);
         assert_eq!(scrubbed_path, path_case);
+
+        // Round 2 edge cases: multi-slash Base64 AWS secret, attached curl `-u`/`--user=`,
+        // URL query `&` preservation, `Bearer $VAR` placeholder preservation, and benign cookie prose.
+        let r2_input = concat!(
+            "export AWS_SECRET_ACCESS_KEY=/abcDEF123/xyz987/QWErtyUIOP0123456789ab\n",
+            "curl -uadmin:SuperSecretPass99 --user=ops:AnotherSecret88 https://api.example.com\n",
+            "GET https://api.example.com/v1?api_key=query_secret_112233&token=query_tok_445566&page=2\n",
+            "curl -H 'Authorization: Bearer $API_TOKEN' https://api.example.com\n",
+            "INFO docs: The cookie: chocolate chip recipe failed to load\n",
+        );
+        let (r2_out, _) = scrub_text(r2_input);
+        for leaked in [
+            "QWErtyUIOP0123456789ab",
+            "SuperSecretPass99",
+            "AnotherSecret88",
+            "query_secret_112233",
+            "query_tok_445566",
+        ] {
+            assert!(
+                !r2_out.contains(leaked),
+                "secret leaked: {leaked}\n{r2_out}"
+            );
+        }
+        assert!(
+            r2_out.contains("&page=2"),
+            "benign trailing query param must be preserved: {r2_out}"
+        );
+        assert!(
+            r2_out.contains("Authorization: Bearer $API_TOKEN"),
+            "env var placeholder inside Authorization header must be preserved: {r2_out}"
+        );
+        assert!(
+            r2_out.contains("The cookie: chocolate chip recipe failed to load"),
+            "benign prose containing `cookie:` must not be over-redacted: {r2_out}"
+        );
     }
 }

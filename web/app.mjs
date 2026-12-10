@@ -205,15 +205,6 @@ function renderEvents(focusSelected = false) {
       el("span", ev.exit_code ? "v-failed" : "muted", exit),
     );
     makeInteractiveRow(li, selected, () => selectEvent(ev.seq));
-    li.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "j") {
-        e.preventDefault();
-        selectRelative(1);
-      } else if (e.key === "ArrowUp" || e.key === "k") {
-        e.preventDefault();
-        selectRelative(-1);
-      }
-    });
     if (selected) selectedEl = li;
     return li;
   });
@@ -461,10 +452,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/") {
     e.preventDefault();
     els.searchInput.focus();
-  } else if (e.key === "j" || (e.key === "ArrowDown" && !els.eventList.contains(document.activeElement))) {
+  } else if (e.key === "j" || e.key === "ArrowDown") {
     e.preventDefault();
     selectRelative(1);
-  } else if (e.key === "k" || (e.key === "ArrowUp" && !els.eventList.contains(document.activeElement))) {
+  } else if (e.key === "k" || e.key === "ArrowUp") {
     e.preventDefault();
     selectRelative(-1);
   } else if (e.key === "f") {
