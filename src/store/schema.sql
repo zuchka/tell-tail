@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS events (
     ts_ms          INTEGER NOT NULL,
     received_ms    INTEGER NOT NULL,
     project_id     TEXT,
+    cwd            TEXT,
     source_kind    TEXT NOT NULL,
     source_name    TEXT NOT NULL,
     session_id     TEXT,

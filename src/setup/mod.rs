@@ -277,10 +277,6 @@ pub fn inspect_claude_hooks(settings_path: &Path) -> ClaudeHookHealth {
     ClaudeHookHealth::default()
 }
 
-pub fn has_claude_hooks(settings_path: &Path) -> bool {
-    inspect_claude_hooks(settings_path).installed
-}
-
 fn is_our_claude_hook_entry(entry: &Value) -> bool {
     entry
         .get("hooks")
@@ -952,7 +948,7 @@ mod tests {
         .unwrap();
 
         assert!(enable_claude_hooks(&settings, "/usr/local/bin/tt").unwrap());
-        assert!(has_claude_hooks(&settings));
+        assert!(inspect_claude_hooks(&settings).installed);
         assert!(
             !enable_claude_hooks(&settings, "/usr/local/bin/tt").unwrap(),
             "idempotent"
@@ -968,7 +964,7 @@ mod tests {
 
         // Key-scoped uninstall STILL succeeds cleanly and preserves all Claude edits & other hooks!
         assert!(disable_claude_hooks(&settings).unwrap());
-        assert!(!has_claude_hooks(&settings));
+        assert!(!inspect_claude_hooks(&settings).installed);
 
         let final_doc: Value =
             serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
@@ -1036,7 +1032,7 @@ mod tests {
         // Re-running with the same path is idempotent
         assert!(!enable_claude_hooks(&settings, "/Users/Jane Doe/bin/tt").unwrap());
         assert!(disable_claude_hooks(&settings).unwrap());
-        assert!(!has_claude_hooks(&settings));
+        assert!(!inspect_claude_hooks(&settings).installed);
 
         // 2. Write / MultiEdit / Bash / subagent / denial / root exitCode hook payload parity
         let write_hook = serde_json::json!({

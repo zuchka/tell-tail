@@ -881,7 +881,7 @@ mod tests {
             .join("projects")
             .join(&slug)
             .join("agent-transcripts/sess-live.jsonl");
-        let mut t_parser = CursorTranscriptParser::with_workspace_storage(None, None);
+        let mut t_parser = CursorTranscriptParser::with_workspace_storage(None);
         let l1_line = serde_json::json!({
             "role": "assistant",
             "timestamp": "2026-12-08T14:00:00Z",

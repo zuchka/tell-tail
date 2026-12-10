@@ -21,7 +21,6 @@ use crate::{
     event::NewEvent,
     ingest::framing::Framer,
     platform,
-    scope::ProjectId,
     store::{SessionCheckpoint, Store},
 };
 use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -536,17 +535,6 @@ fn collect_recent<P: SessionParser>(
     }
 }
 
-/// Helper for checking optional project filter.
-pub(crate) fn matches_project(
-    filter: Option<&ProjectId>,
-    scope: &crate::scope::ProjectScope,
-) -> bool {
-    match filter {
-        None => true,
-        Some(target) => scope.matches(target),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,10 +652,8 @@ mod tests {
 
         // Run 1: ingest PLANNER_RESPONSE and persist byte-offset checkpoint.
         {
-            let mut parser = AntigravityParser::with_roots(
-                None,
-                vec![(AntigravitySurface::Desktop, brain.clone())],
-            );
+            let mut parser =
+                AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain.clone())]);
             let mut tracked = HashMap::new();
             drain_one_file(&transcript, &mut parser, &mut tracked, &store);
         }
@@ -703,7 +689,7 @@ mod tests {
         // Run 2: completely fresh parser + fresh tracked map resuming from SQLite checkpoint.
         {
             let mut parser =
-                AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+                AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
             let mut tracked = HashMap::new();
             drain_one_file(&transcript, &mut parser, &mut tracked, &store);
         }
@@ -769,10 +755,8 @@ mod tests {
 
         let store = Store::ephemeral().unwrap();
         {
-            let mut parser = AntigravityParser::with_roots(
-                None,
-                vec![(AntigravitySurface::Desktop, brain.clone())],
-            );
+            let mut parser =
+                AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain.clone())]);
             let mut tracked = HashMap::new();
             drain_one_file(&transcript, &mut parser, &mut tracked, &store);
         }
@@ -805,7 +789,7 @@ mod tests {
         // Fresh parser + tracked map after restart must rebuild bg_tasks and complete ag:5:0!
         {
             let mut parser =
-                AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+                AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
             let mut tracked = HashMap::new();
             drain_one_file(&transcript, &mut parser, &mut tracked, &store);
         }

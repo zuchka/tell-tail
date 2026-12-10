@@ -9,9 +9,9 @@ use crate::{
     event::{
         BlobKind, EventKind, HostStatus, NewEvent, RawBlob, SourceKind, now_ms, sanitize_summary,
     },
-    ingest::sessions::{SessionParser, matches_project, parse_rfc3339_ms},
+    ingest::sessions::{SessionParser, parse_rfc3339_ms},
     platform,
-    scope::{ProjectId, ProjectScope},
+    scope::ProjectScope,
 };
 use serde_json::Value;
 use std::{
@@ -129,21 +129,13 @@ struct PendingAgCall {
 }
 
 pub struct AntigravityParser {
-    project_filter: Option<ProjectId>,
     roots: Vec<(AntigravitySurface, PathBuf)>,
     ignored_prefixes: Vec<PathBuf>,
     files: HashMap<PathBuf, AgFileState>,
 }
 
 impl AntigravityParser {
-    pub fn new(project_filter: Option<ProjectId>) -> Self {
-        Self::with_roots(project_filter, default_antigravity_roots())
-    }
-
-    pub fn with_roots(
-        project_filter: Option<ProjectId>,
-        roots: Vec<(AntigravitySurface, PathBuf)>,
-    ) -> Self {
+    pub fn with_roots(roots: Vec<(AntigravitySurface, PathBuf)>) -> Self {
         let mut ignored_prefixes = vec![
             PathBuf::from("/System"),
             PathBuf::from("/Library"),
@@ -175,7 +167,6 @@ impl AntigravityParser {
             }
         }
         Self {
-            project_filter,
             roots,
             ignored_prefixes,
             files: HashMap::new(),
@@ -256,7 +247,8 @@ impl AntigravityParser {
         // Upgrade a previously inferred non-git fallback scope if we discover an actual Git repo;
         // otherwise keep the first non-git directory.
         if state.scope.primary_id().is_none() || scope.has_git_root() {
-            state.cwd = Some(dir.to_string_lossy().into_owned());
+            let canon = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+            state.cwd = Some(canon.to_string_lossy().into_owned());
             state.scope = scope;
         }
     }
@@ -491,15 +483,6 @@ impl SessionParser for AntigravityParser {
         if rec_type == "USER_INPUT" {
             // Reset any leftover unmatched queue at explicit user turn boundary.
             state.pending_queue.clear();
-            self.files.insert(file.to_path_buf(), state);
-            return Vec::new();
-        }
-
-        if self.project_filter.is_some()
-            && !matches_project(self.project_filter.as_ref(), &state.scope)
-        {
-            // Keep FIFO queue aligned even when filtered out so scope discovery later stays synced.
-            sync_queue_without_emitting(&mut state, rec_type, &doc, ts_ms);
             self.files.insert(file.to_path_buf(), state);
             return Vec::new();
         }
@@ -986,36 +969,6 @@ fn is_temp_scratch_dir(dir: &Path) -> bool {
     dir.starts_with("/tmp") || dir.starts_with("/private/tmp")
 }
 
-fn sync_queue_without_emitting(state: &mut AgFileState, rec_type: &str, doc: &Value, ts_ms: i64) {
-    match rec_type {
-        "PLANNER_RESPONSE" => {
-            let step_index = doc.get("step_index").and_then(Value::as_u64).unwrap_or(0);
-            if let Some(calls) = doc.get("tool_calls").and_then(Value::as_array) {
-                for (idx, call) in calls.iter().enumerate() {
-                    let tool_name = call
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown_tool")
-                        .to_string();
-                    state.pending_queue.push_back(PendingAgCall {
-                        call_id: format!("ag:{step_index}:{idx}"),
-                        tool_name,
-                        started_ms: ts_ms,
-                        input: None,
-                        summary: String::new(),
-                        subagent: false,
-                        suppressed: true,
-                    });
-                }
-            }
-        }
-        "GENERIC" => {
-            let _ = state.pending_queue.pop_front();
-        }
-        _ => {}
-    }
-}
-
 fn conversation_id_from_path(path: &Path) -> Option<String> {
     // `<brain>/<conv-id>/.system_generated/logs/transcript_full.jsonl`
     path.parent()?
@@ -1289,6 +1242,7 @@ fn looks_like_tool_error(body: &str) -> bool {
 mod tests {
     use super::*;
     use crate::event::Verdict;
+    use crate::scope::ProjectId;
     use crate::store::{QueryFilter, Store};
 
     #[test]
@@ -1310,13 +1264,10 @@ mod tests {
 
         let repo_id = ProjectId::at(&repo).unwrap();
         let store = Store::ephemeral().unwrap();
-        let mut parser = AntigravityParser::with_roots(
-            Some(repo_id.clone()),
-            vec![
-                (AntigravitySurface::Desktop, desk_brain.clone()),
-                (AntigravitySurface::Cli, cli_brain.clone()),
-            ],
-        );
+        let mut parser = AntigravityParser::with_roots(vec![
+            (AntigravitySurface::Desktop, desk_brain.clone()),
+            (AntigravitySurface::Cli, cli_brain.clone()),
+        ]);
 
         let desk_transcript =
             desk_brain.join("conv-desk-1/.system_generated/logs/transcript_full.jsonl");
@@ -1480,7 +1431,7 @@ mod tests {
 
     #[test]
     fn select_active_files_prefers_full_transcript_over_compact_sibling() {
-        let parser = AntigravityParser::new(None);
+        let parser = AntigravityParser::with_roots(Vec::new());
         let logs = PathBuf::from("/tmp/brain/c1/.system_generated/logs");
         let now = SystemTime::now();
         let selected = parser.select_active_files(vec![
@@ -1505,8 +1456,7 @@ mod tests {
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-bg/.system_generated/logs/transcript_full.jsonl");
         let store = Store::ephemeral().unwrap();
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let lines = [
             serde_json::json!({
@@ -1584,8 +1534,7 @@ mod tests {
 
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-scope/.system_generated/logs/transcript_full.jsonl");
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let line1 = serde_json::json!({
             "step_index": 1,
@@ -1622,8 +1571,7 @@ mod tests {
         let brain = tmp.path().join("antigravity/brain");
         let transcript = brain.join("conv-bg-sys/.system_generated/logs/transcript_full.jsonl");
         let store = Store::ephemeral().unwrap();
-        let mut parser =
-            AntigravityParser::with_roots(None, vec![(AntigravitySurface::Desktop, brain)]);
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
 
         let lines = [
             serde_json::json!({

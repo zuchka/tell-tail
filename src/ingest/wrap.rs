@@ -148,6 +148,9 @@ pub async fn run_wrapped(
         .spawn()?;
 
     let (ev_tx, deliver_thread) = spawn_wrap_delivery_thread(fallback_store);
+    let cwd_str = std::env::current_dir()
+        .ok()
+        .map(|p| p.canonicalize().unwrap_or(p).to_string_lossy().into_owned());
 
     let started = Instant::now();
     let _ = ev_tx.send(NewEvent {
@@ -168,7 +171,7 @@ pub async fn run_wrapped(
         summary: format!("$ {full_cmd}"),
         input: Some(RawBlob::new(BlobKind::Command, full_cmd.clone())),
         output: None,
-        metadata: Some(serde_json::json!({ "wrapped": true })),
+        metadata: Some(serde_json::json!({ "wrapped": true, "cwd": cwd_str })),
     });
 
     let mut child_out = child.stdout.take().expect("piped stdout");
@@ -310,7 +313,7 @@ pub async fn run_wrapped(
         summary,
         input: Some(RawBlob::new(BlobKind::Command, full_cmd)),
         output: (!final_output.is_empty()).then(|| RawBlob::new(BlobKind::Output, final_output)),
-        metadata: Some(serde_json::json!({ "wrapped": true })),
+        metadata: Some(serde_json::json!({ "wrapped": true, "cwd": cwd_str })),
     });
     drop(ev_tx);
     let _ = deliver_thread.join();

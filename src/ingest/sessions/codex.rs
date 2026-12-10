@@ -12,9 +12,9 @@ use crate::{
     event::{
         BlobKind, EventKind, HostStatus, NewEvent, RawBlob, SourceKind, now_ms, sanitize_summary,
     },
-    ingest::sessions::{SessionParser, matches_project, parse_rfc3339_ms},
+    ingest::sessions::{SessionParser, parse_rfc3339_ms},
     platform,
-    scope::{ProjectId, ProjectScope},
+    scope::ProjectScope,
 };
 use serde_json::Value;
 use std::{
@@ -45,17 +45,14 @@ struct PendingCall {
     summary: String,
 }
 
+#[derive(Default)]
 pub struct CodexParser {
-    project_filter: Option<ProjectId>,
     files: HashMap<PathBuf, FileState>,
 }
 
 impl CodexParser {
-    pub fn new(project_filter: Option<ProjectId>) -> Self {
-        Self {
-            project_filter,
-            files: HashMap::new(),
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 }
 
@@ -152,14 +149,6 @@ impl SessionParser for CodexParser {
                 state.cwd = Some(cwd.to_string());
                 state.scope = ProjectScope::from_cwd(Path::new(cwd));
             }
-            return Vec::new();
-        }
-
-        // Enforce project scope once `session_meta` has established cwd.
-        // If `project_filter` is set and this rollout has no verified matching cwd, skip.
-        if self.project_filter.is_some()
-            && !matches_project(self.project_filter.as_ref(), &state.scope)
-        {
             return Vec::new();
         }
 
@@ -909,6 +898,7 @@ pub fn parse_codex_exit_code(output: &str) -> Option<i32> {
 mod tests {
     use super::*;
     use crate::event::Verdict;
+    use crate::scope::ProjectId;
     use crate::store::{QueryFilter, Store};
 
     #[test]
@@ -921,7 +911,7 @@ mod tests {
 
         let repo_id = ProjectId::at(&repo).unwrap();
         let store = Store::ephemeral().unwrap();
-        let mut parser = CodexParser::new(Some(repo_id));
+        let mut parser = CodexParser::new();
 
         let rollout = tmp.path().join("rollout-custom-id-not-uuidv7.jsonl");
         let lines = [
@@ -991,7 +981,12 @@ mod tests {
             }
         }
 
-        let events = store.query(&QueryFilter::default()).unwrap();
+        let events = store
+            .query(&QueryFilter {
+                project_id: Some(repo_id.0),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(
             events.len(),
             2,
@@ -1034,7 +1029,7 @@ mod tests {
         let repo_id = ProjectId::at(&repo).unwrap();
 
         let store = Store::ephemeral().unwrap();
-        let mut parser = CodexParser::new(Some(repo_id));
+        let mut parser = CodexParser::new();
         let rollout = tmp.path().join("rollout-cli.jsonl");
 
         let lines = [
@@ -1085,7 +1080,12 @@ mod tests {
             }
         }
 
-        let events = store.query(&QueryFilter::default()).unwrap();
+        let events = store
+            .query(&QueryFilter {
+                project_id: Some(repo_id.0),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(events.len(), 3);
         let cmd = events
             .iter()

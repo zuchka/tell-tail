@@ -18,7 +18,7 @@ use tell_tail::{
         sessions::{
             SessionWatchLimits,
             antigravity::{AntigravityParser, default_antigravity_roots},
-            claude::{ClaudeParser, default_claude_projects_dir},
+            claude::{ClaudeParser, default_claude_projects_dir, resolve_target_scope},
             codex::{CodexParser, default_codex_sessions_dir},
             cursor::{
                 CursorTranscriptParser, default_cursor_global_vscdb_path,
@@ -280,7 +280,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             // Claude Desktop / Codex Desktop) so global Desktop MCP calls surface in `tt .`.
             let project_id = if let Some(p) = project {
                 let canon = p.canonicalize().unwrap_or(p);
-                ProjectScope::from_cwd(&canon).primary_id()
+                resolve_target_scope(&canon).primary_id()
             } else if let Ok(cwd) = std::env::current_dir() {
                 let canon = cwd.canonicalize().unwrap_or(cwd);
                 let home = platform::home_dir()
@@ -289,7 +289,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 if canon.parent().is_none() || home.as_deref() == Some(canon.as_path()) {
                     None
                 } else {
-                    ProjectScope::from_cwd(&canon).primary_id()
+                    resolve_target_scope(&canon).primary_id()
                 }
             } else {
                 None
@@ -336,7 +336,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let cwd = std::env::current_dir().ok();
             let project_id = cwd
                 .as_deref()
-                .and_then(|p| ProjectScope::from_cwd(p).primary_id());
+                .and_then(|p| resolve_target_scope(p).primary_id());
             let (program, args) = command.split_first().ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "missing command after --")
             })?;
@@ -361,13 +361,20 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 }
                 None => None,
             };
-            let project_id = project.as_deref().and_then(|p| {
-                let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-                ProjectScope::from_cwd(&canon).primary_id()
-            });
+            let (project_id, project_path_prefix) = match project.as_deref() {
+                Some(p) => {
+                    let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                    let scope = resolve_target_scope(&canon);
+                    let prefix = (!scope.has_git_root() && canon.is_dir())
+                        .then(|| canon.to_string_lossy().into_owned());
+                    (scope.primary_id(), prefix)
+                }
+                None => (None, None),
+            };
             let events = match Store::open_default_read_only()? {
                 Some(store) => store.query(&QueryFilter {
                     project_id,
+                    project_path_prefix,
                     source_name: source,
                     tool_name: tool,
                     failed_only: failed,
@@ -559,8 +566,12 @@ async fn run(cli: Cli) -> io::Result<i32> {
 
             let is_dir = target.is_dir();
             let canonical_target = target.canonicalize().unwrap_or_else(|_| target.clone());
-            let target_scope = is_dir.then(|| ProjectScope::from_cwd(&canonical_target));
+            let target_scope = is_dir.then(|| resolve_target_scope(&canonical_target));
             let project_id_str = target_scope.as_ref().and_then(ProjectScope::primary_id);
+            let project_path_prefix = target_scope
+                .as_ref()
+                .filter(|s| !s.has_git_root())
+                .map(|_| canonical_target.to_string_lossy().into_owned());
             let title = canonical_target
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -634,11 +645,15 @@ async fn run(cli: Cli) -> io::Result<i32> {
             }
 
             let web_project_id = (!all_projects).then(|| project_id_str.clone()).flatten();
+            let web_project_prefix = (!all_projects)
+                .then(|| project_path_prefix.clone())
+                .flatten();
             let web_url = match start_optional_web(
                 web || open,
                 open,
                 store.clone(),
                 web_project_id,
+                web_project_prefix,
                 stop_rx.clone(),
             )
             .await?
@@ -659,6 +674,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 tui::run_tui(
                     title,
                     project_id_str,
+                    project_path_prefix,
                     store,
                     failed,
                     all_projects,
@@ -693,7 +709,9 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let (stop_tx, stop_rx) = watch::channel(false);
             let mut handles = Vec::new();
             let web_url =
-                match start_optional_web(web || open, open, store.clone(), None, stop_rx).await? {
+                match start_optional_web(web || open, open, store.clone(), None, None, stop_rx)
+                    .await?
+                {
                     Some((url, h)) => {
                         handles.push(h);
                         Some(url)
@@ -704,6 +722,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             if tui::available() && !(web || open) {
                 tui::run_tui(
                     "demo (synthetic)".into(),
+                    None,
                     None,
                     store,
                     false,
@@ -809,22 +828,14 @@ fn spawn_primary_agent_watchers(
         let mut inner = Vec::new();
         if enable_agents {
             if let Some(dir) = default_codex_sessions_dir()
-                && let Ok(h) = spawn_session_watcher(
-                    dir,
-                    CodexParser::new(None),
-                    store.clone(),
-                    stop_rx.clone(),
-                )
+                && let Ok(h) =
+                    spawn_session_watcher(dir, CodexParser::new(), store.clone(), stop_rx.clone())
             {
                 inner.push(h);
             }
             if let Some(dir) = default_claude_projects_dir()
-                && let Ok(h) = spawn_session_watcher(
-                    dir,
-                    ClaudeParser::new(None),
-                    store.clone(),
-                    stop_rx.clone(),
-                )
+                && let Ok(h) =
+                    spawn_session_watcher(dir, ClaudeParser::new(), store.clone(), stop_rx.clone())
             {
                 inner.push(h);
             }
@@ -833,7 +844,7 @@ fn spawn_primary_agent_watchers(
                 let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
                 if let Ok(h) = spawn_multi_root_session_watcher(
                     root_paths,
-                    AntigravityParser::with_roots(None, ag_roots),
+                    AntigravityParser::with_roots(ag_roots),
                     SessionWatchLimits::default(),
                     store.clone(),
                     stop_rx.clone(),
@@ -844,7 +855,7 @@ fn spawn_primary_agent_watchers(
             if let Some(dir) = default_cursor_projects_dir()
                 && let Ok(h) = spawn_multi_root_session_watcher(
                     vec![dir],
-                    CursorTranscriptParser::new(None),
+                    CursorTranscriptParser::new(),
                     SessionWatchLimits {
                         max_watched_files: 8,
                         max_watched_dirs: 8,
@@ -937,6 +948,7 @@ async fn start_optional_web(
     open_browser: bool,
     store: Arc<Store>,
     project_id: Option<String>,
+    project_path_prefix: Option<String>,
     shutdown: watch::Receiver<bool>,
 ) -> io::Result<Option<(String, tokio::task::JoinHandle<()>)>> {
     if !enabled {
@@ -944,8 +956,14 @@ async fn start_optional_web(
     }
     #[cfg(feature = "web")]
     {
-        let launch =
-            tell_tail::web::spawn_web_server(store, project_id, open_browser, shutdown).await?;
+        let launch = tell_tail::web::spawn_web_server(
+            store,
+            project_id,
+            project_path_prefix,
+            open_browser,
+            shutdown,
+        )
+        .await?;
         if open_browser {
             if let Some(launcher) = &launch.launcher_file {
                 open_target_in_browser(&launcher.display().to_string());

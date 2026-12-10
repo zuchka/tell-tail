@@ -14,9 +14,9 @@ use crate::{
     event::{
         BlobKind, EventKind, HostStatus, NewEvent, RawBlob, SourceKind, now_ms, sanitize_summary,
     },
-    ingest::sessions::{SessionParser, matches_project, parse_rfc3339_ms},
+    ingest::sessions::{SessionParser, parse_rfc3339_ms},
     platform,
-    scope::{ProjectId, ProjectScope},
+    scope::ProjectScope,
 };
 use serde_json::Value;
 use std::{
@@ -294,6 +294,11 @@ fn encode_cursor_slug_variants(path: &Path) -> Vec<String> {
 
 /// Filesystem-guided greedy un-mangling of a hyphen-encoded absolute Unix path
 /// (e.g. `Users-zuchka-code-tell-tail-teardown` -> `/Users/zuchka/code/tell-tail-teardown`).
+///
+/// Works even when ancestor directories (such as `/home` or sandboxed temp parents)
+/// are execute-only (`0711`/`0111`, no `read_dir` permission): tries `$HOME` prefix
+/// first and falls back to `stat()`-based hyphen-segment probing whenever `read_dir`
+/// fails or finds no match.
 fn greedy_unmangle_slug(slug: &str) -> Option<PathBuf> {
     #[cfg(unix)]
     {
@@ -302,47 +307,72 @@ fn greedy_unmangle_slug(slug: &str) -> Option<PathBuf> {
             return None;
         }
         let mut current = PathBuf::from("/");
-        for _ in 0..16 {
+
+        // Fast-path: match canonical `$HOME` prefix first so execute-only `/home`
+        // (0711) is bypassed directly without needing `read_dir("/home")`.
+        if let Ok(home) = platform::home_dir().and_then(|h| h.canonicalize()) {
+            let mut variants: Vec<String> = encode_cursor_slug_variants(&home)
+                .into_iter()
+                .map(|v| v.trim_start_matches('-').to_string())
+                .filter(|v| !v.is_empty())
+                .collect();
+            variants.sort_by_key(|v| std::cmp::Reverse(v.len()));
+            variants.dedup();
+            for prefix in variants {
+                if let Some(after) = remaining.strip_prefix(prefix.as_str())
+                    && (after.is_empty() || after.starts_with('-'))
+                {
+                    current = home;
+                    remaining = after.strip_prefix('-').unwrap_or(after);
+                    break;
+                }
+            }
+        }
+
+        for _ in 0..32 {
             if remaining.is_empty() {
                 return current.is_dir().then_some(current);
             }
-            let Ok(entries) = std::fs::read_dir(&current) else {
-                return None;
-            };
             let mut best: Option<(usize, PathBuf)> = None;
-            for entry in entries.flatten() {
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
-                if !ft.is_dir() && !ft.is_symlink() {
-                    continue;
-                }
-                let name = entry.file_name();
-                let name_s = name.to_string_lossy();
-                let normalized: String = name_s
-                    .chars()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || c == '-' {
-                            c
-                        } else {
-                            '-'
-                        }
-                    })
-                    .collect();
-                for cand in [name_s.as_ref(), normalized.as_str()] {
-                    if let Some(after) = remaining.strip_prefix(cand)
-                        && (after.is_empty() || after.starts_with('-'))
-                    {
-                        let matched_len = cand.len();
-                        if best.as_ref().is_none_or(|(b, _)| matched_len > *b) {
-                            best = Some((matched_len, entry.path()));
+            if let Ok(entries) = std::fs::read_dir(&current) {
+                for entry in entries.flatten() {
+                    let Ok(ft) = entry.file_type() else {
+                        continue;
+                    };
+                    if !ft.is_dir() && !ft.is_symlink() {
+                        continue;
+                    }
+                    let name = entry.file_name();
+                    let name_s = name.to_string_lossy();
+                    let normalized: String = name_s
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || c == '-' {
+                                c
+                            } else {
+                                '-'
+                            }
+                        })
+                        .collect();
+                    for cand in [name_s.as_ref(), normalized.as_str()] {
+                        if let Some(after) = remaining.strip_prefix(cand)
+                            && (after.is_empty() || after.starts_with('-'))
+                        {
+                            let matched_len = cand.len();
+                            if best.as_ref().is_none_or(|(b, _)| matched_len > *b) {
+                                best = Some((matched_len, entry.path()));
+                            }
                         }
                     }
                 }
             }
+            if best.is_none() {
+                best = probe_dir_by_stat(&current, remaining);
+            }
             let (len, next_dir) = best?;
             current = next_dir;
-            remaining = remaining[len..].trim_start_matches('-');
+            let rest = &remaining[len..];
+            remaining = rest.strip_prefix('-').unwrap_or(rest);
         }
         remaining
             .is_empty()
@@ -354,6 +384,41 @@ fn greedy_unmangle_slug(slug: &str) -> Option<PathBuf> {
         let _ = slug;
         None
     }
+}
+
+#[cfg(unix)]
+fn probe_dir_by_stat(current: &Path, remaining: &str) -> Option<(usize, PathBuf)> {
+    let mut ends: Vec<usize> = Vec::with_capacity(8);
+    for (idx, b) in remaining.bytes().enumerate() {
+        if b == b'-' && idx > 0 {
+            ends.push(idx);
+            if ends.len() >= 8 {
+                break;
+            }
+        }
+    }
+    if ends.len() < 8 && !remaining.is_empty() {
+        ends.push(remaining.len());
+    }
+    for end in ends.into_iter().rev() {
+        let cand = &remaining[..end];
+        if cand.is_empty() || cand == "." || cand == ".." {
+            continue;
+        }
+        let path = current.join(cand);
+        if path.is_dir() {
+            return Some((end, path));
+        }
+        if let Some(dot_rest) = cand.strip_prefix('-')
+            && !dot_rest.is_empty()
+        {
+            let hidden = current.join(format!(".{dot_rest}"));
+            if hidden.is_dir() {
+                return Some((end, hidden));
+            }
+        }
+    }
+    None
 }
 
 #[derive(Default)]
@@ -373,22 +438,23 @@ struct PendingCursorCall {
 }
 
 pub struct CursorTranscriptParser {
-    project_filter: Option<ProjectId>,
     resolver: CursorWorkspaceResolver,
     files: HashMap<PathBuf, CursorFileState>,
 }
 
+impl Default for CursorTranscriptParser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CursorTranscriptParser {
-    pub fn new(project_filter: Option<ProjectId>) -> Self {
-        Self::with_workspace_storage(project_filter, default_cursor_workspace_storage_dir())
+    pub fn new() -> Self {
+        Self::with_workspace_storage(default_cursor_workspace_storage_dir())
     }
 
-    pub(crate) fn with_workspace_storage(
-        project_filter: Option<ProjectId>,
-        workspace_storage_dir: Option<PathBuf>,
-    ) -> Self {
+    pub(crate) fn with_workspace_storage(workspace_storage_dir: Option<PathBuf>) -> Self {
         Self {
-            project_filter,
             resolver: CursorWorkspaceResolver::new(workspace_storage_dir),
             files: HashMap::new(),
         }
@@ -461,13 +527,6 @@ impl SessionParser for CursorTranscriptParser {
         state.line_seq += 1;
         self.ensure_file_meta(file, &mut state);
         infer_cursor_scope_from_doc(&mut state, &doc);
-
-        if self.project_filter.is_some()
-            && !matches_project(self.project_filter.as_ref(), &state.scope)
-        {
-            self.files.insert(file.to_path_buf(), state);
-            return Vec::new();
-        }
 
         let project_id = state.scope.primary_id();
         let session_id = state.session_id.clone();
@@ -1319,7 +1378,10 @@ fn short_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{QueryFilter, Store};
+    use crate::{
+        scope::ProjectId,
+        store::{QueryFilter, Store},
+    };
 
     #[test]
     fn resolves_hyphenated_cursor_project_slug_via_workspace_json_and_greedy_fs_walk() {
@@ -1367,8 +1429,7 @@ mod tests {
 
         let repo_id = ProjectId::at(&repo).unwrap();
         let store = Store::ephemeral().unwrap();
-        let mut parser =
-            CursorTranscriptParser::with_workspace_storage(Some(repo_id.clone()), None);
+        let mut parser = CursorTranscriptParser::with_workspace_storage(None);
 
         // Shape A (Anthropic-style content array) with StrReplace
         let line1 = serde_json::json!({
@@ -1442,5 +1503,33 @@ mod tests {
         assert!(parser.should_descend(&proj_dir.join("agent-transcripts"), 1));
         assert!(!parser.should_descend(&proj_dir.join("mcps"), 1));
         assert!(!parser.should_descend(&proj_dir.join("terminals"), 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn greedy_unmangle_resolves_through_execute_only_0111_ancestor_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let locked_parent = tmp.path().join("restricted-parent");
+        let repo = locked_parent.join("my-hyphen-repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let canon = repo.canonicalize().unwrap();
+        let slug = canon
+            .to_string_lossy()
+            .trim_start_matches('/')
+            .replace('/', "-");
+
+        // Strip read permission (`0111` execute-only) from the intermediate ancestor.
+        std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let resolved = greedy_unmangle_slug(&slug);
+        // Restore permissions before tempdir drops.
+        let _ = std::fs::set_permissions(&locked_parent, std::fs::Permissions::from_mode(0o755));
+
+        assert_eq!(
+            resolved,
+            Some(canon),
+            "slug unmangling must succeed via stat() probing even when ancestor lacks +r"
+        );
     }
 }

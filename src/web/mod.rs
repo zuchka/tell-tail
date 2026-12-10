@@ -13,7 +13,7 @@ pub mod socket;
 
 use crate::{
     platform,
-    store::{QueryFilter, Store},
+    store::{QueryFilter, Store, event_matches_cwd_prefix},
     web::socket::ProgressIo,
 };
 use axum::{
@@ -84,6 +84,7 @@ pub struct WebServerLaunch {
 struct AppState {
     store: Arc<Store>,
     default_project_id: Option<String>,
+    default_project_path_prefix: Option<String>,
     host: String,
     launch_token: Arc<Mutex<Option<LaunchToken>>>,
     session_cookie: String,
@@ -133,6 +134,7 @@ pub fn write_private_launch_html(auth_url: &str) -> io::Result<PathBuf> {
 pub async fn spawn_web_server(
     store: Arc<Store>,
     default_project_id: Option<String>,
+    default_project_path_prefix: Option<String>,
     create_launcher: bool,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<WebServerLaunch> {
@@ -169,6 +171,7 @@ pub async fn spawn_web_server(
     let state = AppState {
         store,
         default_project_id,
+        default_project_path_prefix,
         host,
         launch_token,
         session_cookie,
@@ -448,13 +451,18 @@ struct ScopeParams {
 }
 
 async fn handle_sources(State(app): State<AppState>, Query(p): Query<ScopeParams>) -> Response {
-    let proj = if p.all_projects.unwrap_or(false) {
-        None
+    let (proj, prefix) = if p.all_projects.unwrap_or(false) {
+        (None, None)
     } else {
-        app.default_project_id.clone()
+        (
+            app.default_project_id.clone(),
+            app.default_project_path_prefix.clone(),
+        )
     };
     let store = app.store.clone();
-    match tokio::task::spawn_blocking(move || store.sources(proj.as_deref())).await {
+    match tokio::task::spawn_blocking(move || store.sources(proj.as_deref(), prefix.as_deref()))
+        .await
+    {
         Ok(Ok(list)) => Json(list).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -474,14 +482,18 @@ struct QueryParams {
 }
 
 async fn handle_query(State(app): State<AppState>, Query(p): Query<QueryParams>) -> Response {
-    let project_id = if p.all_projects.unwrap_or(false) {
-        None
+    let (project_id, project_path_prefix) = if p.all_projects.unwrap_or(false) {
+        (None, None)
     } else {
-        app.default_project_id.clone()
+        (
+            app.default_project_id.clone(),
+            app.default_project_path_prefix.clone(),
+        )
     };
     let filter = QueryFilter {
         include_unscoped_mcp: project_id.is_some(),
         project_id,
+        project_path_prefix,
         source_name: p.source.filter(|s| !s.is_empty()),
         tool_name: p.tool.filter(|s| !s.is_empty()),
         text: p.text.filter(|s| !s.is_empty()),
@@ -523,10 +535,13 @@ async fn handle_sse(
         return (StatusCode::TOO_MANY_REQUESTS, "too many live streams").into_response();
     };
     let rx = app.store.subscribe();
-    let project_filter = if p.all_projects.unwrap_or(false) {
-        None
+    let (project_filter, prefix_filter) = if p.all_projects.unwrap_or(false) {
+        (None, None)
     } else {
-        app.default_project_id.clone()
+        (
+            app.default_project_id.clone(),
+            app.default_project_path_prefix.clone(),
+        )
     };
 
     let last_id = headers
@@ -536,11 +551,13 @@ async fn handle_sse(
     let replay: std::collections::VecDeque<crate::event::Event> = if let Some(after) = last_id {
         let store = app.store.clone();
         let pf = project_filter.clone();
+        let pfx = prefix_filter.clone();
         let mut missed = tokio::task::spawn_blocking(move || {
             store
                 .query(&QueryFilter {
                     include_unscoped_mcp: pf.is_some(),
                     project_id: pf,
+                    project_path_prefix: pfx,
                     after_seq: Some(after),
                     limit: 500,
                     ..Default::default()
@@ -556,8 +573,8 @@ async fn handle_sse(
     };
 
     let s = stream::unfold(
-        (rx, permit, project_filter, replay),
-        |(mut rx, permit, proj, mut replay)| async move {
+        (rx, permit, project_filter, prefix_filter, replay),
+        |(mut rx, permit, proj, pfx, mut replay)| async move {
             if let Some(ev) = replay.pop_front() {
                 let json = serde_json::to_string(&ev).unwrap_or_default();
                 let sse_ev = SseEvent::default()
@@ -566,7 +583,7 @@ async fn handle_sse(
                     .data(json);
                 return Some((
                     Ok::<SseEvent, Infallible>(sse_ev),
-                    (rx, permit, proj, replay),
+                    (rx, permit, proj, pfx, replay),
                 ));
             }
             loop {
@@ -575,7 +592,13 @@ async fn handle_sse(
                         if let Some(pid) = &proj {
                             let is_unscoped_mcp = ev.source_kind == crate::event::SourceKind::Mcp
                                 && ev.project_id.is_none();
-                            if !is_unscoped_mcp && ev.project_id.as_deref() != Some(pid.as_str()) {
+                            let matches_prefix = pfx
+                                .as_deref()
+                                .is_some_and(|prefix| event_matches_cwd_prefix(&ev, prefix));
+                            if !is_unscoped_mcp
+                                && !matches_prefix
+                                && ev.project_id.as_deref() != Some(pid.as_str())
+                            {
                                 continue;
                             }
                         }
@@ -588,14 +611,14 @@ async fn handle_sse(
                             .data(json);
                         return Some((
                             Ok::<SseEvent, Infallible>(sse_ev),
-                            (rx, permit, proj, replay),
+                            (rx, permit, proj, pfx, replay),
                         ));
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         let sse_ev = SseEvent::default().event("resync").data("{}");
                         return Some((
                             Ok::<SseEvent, Infallible>(sse_ev),
-                            (rx, permit, proj, replay),
+                            (rx, permit, proj, pfx, replay),
                         ));
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
@@ -633,6 +656,7 @@ mod tests {
         let state = AppState {
             store: store.clone(),
             default_project_id: None,
+            default_project_path_prefix: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(Some(LaunchToken {
                 secret: "launch_secret_token".into(),
@@ -710,6 +734,7 @@ mod tests {
         let expired_state = AppState {
             store,
             default_project_id: None,
+            default_project_path_prefix: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(Some(LaunchToken {
                 secret: "expired_secret".into(),
@@ -748,6 +773,7 @@ mod tests {
         let sse_state = AppState {
             store: sse_store.clone(),
             default_project_id: Some("proj_x".into()),
+            default_project_path_prefix: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(None)),
             session_cookie: "session_secret_cookie".into(),
@@ -836,7 +862,9 @@ mod tests {
 
         let store = Store::ephemeral().unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
-        let launch = spawn_web_server(store, None, false, stop_rx).await.unwrap();
+        let launch = spawn_web_server(store, None, None, false, stop_rx)
+            .await
+            .unwrap();
         let auth_url = launch.auth_url;
         let handle = launch.handle;
 

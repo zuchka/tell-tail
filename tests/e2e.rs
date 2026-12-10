@@ -1611,3 +1611,155 @@ fn doctor_query_inspect_are_strictly_read_only_and_uninstall_unwraps_mcp_configs
     );
     assert!(!db_path.exists());
 }
+
+#[test]
+fn non_git_subdirectory_and_custom_claude_worktree_scoping_match_in_query() {
+    use tell_tail::{
+        ingest::sessions::{
+            SessionParser,
+            antigravity::{AntigravityParser, AntigravitySurface},
+        },
+        store::Store,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // 1. Non-git directory tree: `plain-proj/src/app.py` and sibling `plain-proj2/src/other.py`.
+    let plain = tmp.path().join("plain-proj");
+    let plain_sub = plain.join("src");
+    let sibling = tmp.path().join("plain-proj2");
+    let sibling_sub = sibling.join("src");
+    std::fs::create_dir_all(&plain_sub).unwrap();
+    std::fs::create_dir_all(&sibling_sub).unwrap();
+    let app_py = plain_sub.join("app.py");
+    let other_py = sibling_sub.join("other.py");
+    std::fs::write(&app_py, "print('hi')\n").unwrap();
+    std::fs::write(&other_py, "print('other')\n").unwrap();
+
+    let brain = home.join(".gemini/antigravity/brain");
+    let ag_t1 = brain.join("conv-plain/.system_generated/logs/transcript_full.jsonl");
+    let ag_t2 = brain.join("conv-sib/.system_generated/logs/transcript_full.jsonl");
+
+    // 2. Custom Claude Desktop Code worktree outside `.claude/worktrees/`.
+    let main_repo = tmp.path().join("main-repo");
+    let git_wt_dir = main_repo.join(".git/worktrees/outside-wt");
+    std::fs::create_dir_all(&git_wt_dir).unwrap();
+    let custom_wt = tmp.path().join("outside-wt");
+    std::fs::create_dir_all(&custom_wt).unwrap();
+    std::fs::write(
+        custom_wt.join(".git"),
+        format!("gitdir: {}\n", git_wt_dir.display()),
+    )
+    .unwrap();
+    let desktop_root = tmp.path().join("claude-desktop-sessions");
+    let manifest_dir = desktop_root.join("acct/org");
+    std::fs::create_dir_all(&manifest_dir).unwrap();
+    std::fs::write(
+        manifest_dir.join("local_outside.json"),
+        serde_json::json!({
+            "cliSessionId": "sess-outside-wt",
+            "originCwd": main_repo.display().to_string(),
+            "worktreePath": custom_wt.display().to_string(),
+            "gitBranch": "feat/outside"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Ingest events via the real parsers into the SQLite store under `TT_DATA_DIR`.
+    let store = Store::open(data.join("events.sqlite3")).unwrap();
+    let mut ag = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
+    for (transcript, file) in [(&ag_t1, &app_py), (&ag_t2, &other_py)] {
+        let line = serde_json::json!({
+            "step_index": 1,
+            "type": "PLANNER_RESPONSE",
+            "created_at": "2026-12-09T10:00:00Z",
+            "tool_calls": [
+                {
+                    "name": "edit_file",
+                    "args": {
+                        "Path": file.display().to_string(),
+                        "Target": "hi",
+                        "Replacement": "ok"
+                    }
+                }
+            ]
+        });
+        for ev in ag.parse_line(transcript, line.to_string().as_bytes()) {
+            store.ingest(ev).unwrap();
+        }
+    }
+
+    drop(store);
+
+    // Deliver the custom worktree Claude event via real `tt hook claude` subprocess with env set.
+    let hook_payload = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "sess-outside-wt",
+        "cwd": custom_wt.display().to_string(),
+        "tool_use_id": "tu_outside_1",
+        "tool_name": "Bash",
+        "tool_input": { "command": "cargo check" }
+    });
+    let mut hook_child = Command::new(tt_bin())
+        .args(["hook", "claude"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_root)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(hook_payload.to_string().as_bytes())
+        .unwrap();
+    assert!(hook_child.wait().unwrap().success());
+
+    // Querying non-git parent `plain-proj` MUST return the `plain-proj/src/app.py` edit
+    // and MUST NOT leak sibling `plain-proj2/src/other.py`!
+    let q_plain = Command::new(tt_bin())
+        .args(["query", "--project", plain.to_str().unwrap(), "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q_plain.status.success());
+    let plain_doc: Value = serde_json::from_slice(&q_plain.stdout).unwrap();
+    let plain_evs = plain_doc["events"].as_array().unwrap();
+    assert_eq!(
+        plain_evs.len(),
+        1,
+        "non-git parent must include subdir edit and exclude plain-proj2 sibling: {plain_doc}"
+    );
+    assert!(plain_evs[0]["summary"].as_str().unwrap().contains("app.py"));
+
+    // Querying BOTH `main-repo` AND `outside-wt` must return the Claude Desktop custom worktree call!
+    for target in [&main_repo, &custom_wt] {
+        let q_wt = Command::new(tt_bin())
+            .args(["query", "--project", target.to_str().unwrap(), "--json"])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_root)
+            .output()
+            .unwrap();
+        assert!(q_wt.status.success());
+        let wt_doc: Value = serde_json::from_slice(&q_wt.stdout).unwrap();
+        let wt_evs = wt_doc["events"].as_array().unwrap();
+        assert_eq!(
+            wt_evs.len(),
+            1,
+            "querying {} must match custom Claude Desktop worktree event: {wt_doc}",
+            target.display()
+        );
+        assert_eq!(wt_evs[0]["call_id"].as_str(), Some("tu_outside_1"));
+    }
+}
