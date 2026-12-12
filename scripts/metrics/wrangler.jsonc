@@ -2,6 +2,11 @@
   "name": "tell-tail-metrics",
   "account_id": "b5a19010c0fa72255f749f63b2ec0962",
   "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "metrics.tell-tail.dev", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dashboard",
     "html_handling": "auto-trailing-slash"
