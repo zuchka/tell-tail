@@ -1434,16 +1434,40 @@ fn open_read_only_connection(path: &Path) -> io::Result<Connection> {
         .map(|m| m.is_file() && m.len() > 0)
         .unwrap_or(false);
 
-    if has_active_wal
-        && let Ok(conn) = Connection::open_with_flags(
+    let mut shm_os = path.as_os_str().to_os_string();
+    shm_os.push("-shm");
+    let has_empty_shm = std::fs::metadata(PathBuf::from(shm_os))
+        .map(|m| m.is_file() && m.len() == 0)
+        .unwrap_or(false);
+
+    if has_active_wal {
+        // Avoid mmap'ing a 0-byte `-shm` read-only (which triggers SIGBUS if a previous
+        // writer died mid-SHM creation).
+        if !has_empty_shm
+            && let Ok(conn) = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+        {
+            let _ = conn.busy_timeout(std::time::Duration::from_millis(5000));
+            let _ = conn.execute_batch("PRAGMA query_only = ON;");
+            if query_latest_seq(&conn).is_ok() {
+                return Ok(conn);
+            }
+        }
+        // If a previous writer exited uncleanly (e.g. SIGKILL/crash), recover an
+        // orphaned `-wal` / 0-byte `-shm` on an existing-file handle with
+        // `PRAGMA query_only = ON` (never creates DB files and blocks SQL writes;
+        // falls through to `immutable=1` on 0500 read-only directories).
+        if let Ok(conn) = Connection::open_with_flags(
             path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-    {
-        let _ = conn.busy_timeout(std::time::Duration::from_millis(5000));
-        let _ = conn.execute_batch("PRAGMA query_only = ON;");
-        if query_latest_seq(&conn).is_ok() {
-            return Ok(conn);
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) {
+            let _ = conn.busy_timeout(std::time::Duration::from_millis(5000));
+            let _ = conn.execute_batch("PRAGMA query_only = ON;");
+            if query_latest_seq(&conn).is_ok() {
+                return Ok(conn);
+            }
         }
     }
 
@@ -1848,6 +1872,80 @@ mod tests {
         assert!(
             cwd_plan.contains("idx_events_cwd") && !cwd_plan.contains("SCAN events"),
             "non-git cwd prefix query must use idx_events_cwd, got: {cwd_plan}"
+        );
+    }
+
+    #[test]
+    fn read_only_open_recovers_uncheckpointed_crashed_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let live_db = dir.path().join("live.sqlite3");
+        let live_store = Store::open(&live_db).unwrap();
+        live_store
+            .ingest(NewEvent {
+                ts_ms: 1_700_000_000_000,
+                project_id: Some("proj_crash".into()),
+                source_kind: SourceKind::Agent,
+                source_name: "codex".into(),
+                session_id: Some("s1".into()),
+                call_id: Some("c1".into()),
+                parent_call_id: None,
+                event_kind: EventKind::ToolCall,
+                tool_name: Some("exec_command".into()),
+                host_status: Some(HostStatus::Completed),
+                tool_error: Some(false),
+                exit_code: Some(0),
+                duration_ms: Some(12),
+                severity: None,
+                summary: "uncheckpointed wal event".into(),
+                input: None,
+                output: None,
+                metadata: None,
+            })
+            .unwrap();
+
+        // Snapshot main DB + uncheckpointed `-wal` WITHOUT `-shm` (exact state left after SIGKILL).
+        let crashed_dir = dir.path().join("crashed");
+        std::fs::create_dir_all(&crashed_dir).unwrap();
+        let crashed_db = crashed_dir.join("events.sqlite3");
+        std::fs::copy(&live_db, &crashed_db).unwrap();
+        let mut live_wal = live_db.as_os_str().to_os_string();
+        live_wal.push("-wal");
+        let mut crashed_wal = crashed_db.as_os_str().to_os_string();
+        crashed_wal.push("-wal");
+        std::fs::copy(&live_wal, &crashed_wal).unwrap();
+        drop(live_store);
+
+        // Verify the main DB file alone has NO checkpointed `events` table (it lives ONLY in `-wal`).
+        let imm_uri = sqlite_immutable_uri(&crashed_db);
+        let imm = Connection::open_with_flags(
+            &imm_uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        assert!(
+            query_latest_seq(&imm).is_err(),
+            "test setup: main DB should not have checkpointed events table yet"
+        );
+        drop(imm);
+
+        // Also verify recovery when a 0-byte `-shm` exists (which would SIGBUS on pure RO open).
+        let mut crashed_shm = crashed_db.as_os_str().to_os_string();
+        crashed_shm.push("-shm");
+        std::fs::write(&crashed_shm, b"").unwrap();
+
+        let ro = Store::open_read_only(&crashed_db)
+            .expect("open_read_only must recover an orphaned uncheckpointed WAL with 0-byte shm");
+        let rows = ro.query(&QueryFilter::default()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].summary, "uncheckpointed wal event");
+
+        // Handle must still reject SQL writes (`PRAGMA query_only = ON`).
+        let write_attempt = ro.writer.lock().unwrap().execute("DELETE FROM events", []);
+        assert!(
+            write_attempt.is_err(),
+            "read-only recovered handle must refuse SQL mutations"
         );
     }
 }

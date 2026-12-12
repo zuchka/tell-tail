@@ -325,7 +325,8 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
         .unwrap();
     }
 
-    let run_tail_under_nofile_256 = || {
+    let run_tail_under_nofile_256 = |expect_event: bool| {
+        use std::io::{BufRead, BufReader};
         let mut child = Command::new("/bin/sh")
             .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
             .env("HOME", &home)
@@ -335,14 +336,44 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_millis(700));
+        let stdout = child.stdout.take().unwrap();
+        let (line_tx, line_rx) = std::sync::mpsc::channel();
+        let reader_handle = std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            while let Ok(n) = reader.read_line(&mut line) {
+                if n == 0 {
+                    break;
+                }
+                let _ = line_tx.send(std::mem::take(&mut line));
+            }
+        });
+        if expect_event {
+            let _ = line_rx.recv_timeout(Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(350));
+        } else {
+            std::thread::sleep(Duration::from_millis(700));
+        }
         // Must still be alive (no EMFILE sqlite crash!).
         assert!(
             child.try_wait().unwrap().is_none(),
             "tt tail exited early under RLIMIT_NOFILE=256!"
         );
-        let _ = child.kill();
+        let _ = Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        if child.try_wait().unwrap().is_none() {
+            let _ = child.kill();
+        }
         let out = child.wait_with_output().unwrap();
+        let _ = reader_handle.join();
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
             !err.contains("unable to open database file"),
@@ -351,7 +382,7 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
     };
 
     // Run 1: ingests bounded active sessions under RLIMIT_NOFILE=256 and matches non-git project.
-    run_tail_under_nofile_256();
+    run_tail_under_nofile_256(true);
     let q1 = Command::new(tt_bin())
         .args([
             "query",
@@ -366,7 +397,11 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
         .env("TT_SOCKET", &sock)
         .output()
         .unwrap();
-    assert!(q1.status.success());
+    assert!(
+        q1.status.success(),
+        "q1 failed: {}",
+        String::from_utf8_lossy(&q1.stderr)
+    );
     let doc1: Value = serde_json::from_slice(&q1.stdout).unwrap();
     let count1 = doc1["count"].as_u64().unwrap();
     assert!(
@@ -375,7 +410,7 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
     );
 
     // Run 2: restarting MUST NOT duplicate already-checkpointed events!
-    run_tail_under_nofile_256();
+    run_tail_under_nofile_256(false);
     let q2 = Command::new(tt_bin())
         .args([
             "query",
@@ -390,6 +425,11 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
         .env("TT_SOCKET", &sock)
         .output()
         .unwrap();
+    assert!(
+        q2.status.success(),
+        "q2 failed: {}",
+        String::from_utf8_lossy(&q2.stderr)
+    );
     let doc2: Value = serde_json::from_slice(&q2.stdout).unwrap();
     assert_eq!(
         doc2["count"].as_u64().unwrap(),
@@ -431,7 +471,7 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
         )
         .unwrap();
     }
-    run_tail_under_nofile_256();
+    run_tail_under_nofile_256(true);
     let q3 = Command::new(tt_bin())
         .args([
             "query",
@@ -446,6 +486,11 @@ fn emfile_300_sessions_nongit_scope_and_restart_checkpoints_hold_under_nofile_25
         .env("TT_SOCKET", &sock)
         .output()
         .unwrap();
+    assert!(
+        q3.status.success(),
+        "q3 failed: {}",
+        String::from_utf8_lossy(&q3.stderr)
+    );
     let doc3: Value = serde_json::from_slice(&q3.stdout).unwrap();
     assert_eq!(
         doc3["count"].as_u64().unwrap(),
@@ -1340,6 +1385,12 @@ fn concurrent_log_watchers_deduplicate_identical_log_lines() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    // Wait until SQLite archive is initialized so both watchers are past startup before appending.
+    let db_file = data.join("events.sqlite3");
+    let wait_deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !db_file.is_file() && std::time::Instant::now() < wait_deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
     std::thread::sleep(Duration::from_millis(350));
 
     {
@@ -1349,8 +1400,18 @@ fn concurrent_log_watchers_deduplicate_identical_log_lines() {
             .unwrap();
         writeln!(f, "ERROR single_checkout_timeout").unwrap();
     }
-    std::thread::sleep(Duration::from_millis(450));
+    std::thread::sleep(Duration::from_millis(550));
 
+    let _ = Command::new("kill")
+        .args(["-INT", &p1.id().to_string(), &p2.id().to_string()])
+        .status();
+    let stop_deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < stop_deadline {
+        if p1.try_wait().unwrap().is_some() && p2.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
     let _ = p1.kill();
     let _ = p2.kill();
     let _ = p1.wait();
