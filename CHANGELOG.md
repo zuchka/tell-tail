@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.8.1
+
+TUI v2 visual polish and end-to-end teardown hardening across watchers, IPC,
+secret scrubbing, SQLite, CLI lifecycle, and the local Web UI.
+
+- **Responsive TUI v2 activity histogram & semantic source colors:** Upgrades
+  the `ACTIVITY` strip to a full-width 2-row Unicode histogram with a time axis
+  on desktop panes (auto-collapsing on compact panes), adds a grouped Sources
+  bar (`Agents | MCP | Logs | Procs`) with semantic color families and full
+  `NO_COLOR` fallback, follows live-head events at row 0 while `LIVE`, and adds
+  rounded pane borders, tinted unified diff lines, Amber `[REDACTED:*]` chips,
+  and a keycap footer.
+- **Watcher, scoping & IPC hardening:** Enforces single-primary passive agent
+  watchers across concurrent windows, fixes non-git subdirectory and custom
+  worktree scoping (including Linux `/tmp` and `0711` Cursor slug walks),
+  prevents persistent UDS socket binding in `--ephemeral` mode, adds UDS write
+  timeouts, deduplicates logs across `>16`-file churn, and guards the Linux
+  inotify zero-recheck window.
+- **Scrubber & MCP proxy security:** Closes recall gaps across YAML secrets,
+  CLI flags, cookies, `curl -u`, multi-slash Base64 tokens, and JSON-escaped
+  PEM keys while preventing over-redaction; validates `Origin` and fails
+  pending RPCs cleanly on non-JSON HTTP errors in `tt mcp-proxy`.
+- **SQLite, CLI & Web UI fixes:** Opens SQLite strictly read-only in
+  `tt doctor` and `tt query`, adds call-lookup indexes and batch `cwd` caching,
+  fixes zero-drop `tt tail` catch-up and persistent `SIGINT`/`SIGTERM` handling,
+  kills full process groups cleanly in `tt wrap`, unwraps wrapped MCP configs
+  in `tt uninstall`, and fixes Web UI keyboard accessibility, SSE sorting/status,
+  and `j`/`k` navigation.
+
 ## 0.8.0
 
 Clean-room architecture rewrite shipping as the single `tt` binary. Replaces
