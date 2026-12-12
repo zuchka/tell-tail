@@ -1,6 +1,8 @@
 /target/
 /work/
 /dist/
+/scripts/metrics/data/
+/scripts/metrics/dashboard/
 *.profraw
 .DS_Store
 __pycache__/

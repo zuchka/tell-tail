@@ -23,6 +23,12 @@ enabled = true
 [observability.traces]
 enabled = true
 
+# Aggregate, cookieless, IP-free edge route counters for tell-tail.dev.
+# Intentionally production-only (not bound in [env.preview]).
+[[analytics_engine_datasets]]
+binding = "METRICS"
+dataset = "tell_tail_site_events"
+
 [env.preview]
 name = "tell-tail-site-preview"
 routes = []

@@ -1,0 +1,15 @@
+{
+  "name": "tell-tail-metrics",
+  "account_id": "b5a19010c0fa72255f749f63b2ec0962",
+  "compatibility_date": "2026-12-12",
+  "assets": {
+    "directory": "./dashboard",
+    "html_handling": "auto-trailing-slash"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

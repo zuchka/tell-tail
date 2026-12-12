@@ -40,6 +40,50 @@ function legacyDocsRedirect(url) {
   return target;
 }
 
+const METRIC_DOC_GUIDES = new Set([
+  "install",
+  "agents",
+  "mcp",
+  "cli",
+  "web",
+  "privacy",
+  "benchmarks",
+  "migrating-from-0.7",
+]);
+
+export function metricRoute(pathname) {
+  if (pathname === "/" || pathname === "/index.html") return "home";
+  if (pathname === "/install.sh") return "install.sh";
+  if (pathname === "/privacy" || pathname === "/privacy/" || pathname === "/privacy.html") {
+    return "privacy";
+  }
+  if (pathname === "/docs" || pathname === "/docs/" || pathname === "/docs/index.html") {
+    return "docs/index";
+  }
+  const docMatch = pathname.match(/^\/docs\/([a-z0-9.-]+)(?:\/|\/index\.html)?$/);
+  if (docMatch && METRIC_DOC_GUIDES.has(docMatch[1])) {
+    return `docs/${docMatch[1]}`;
+  }
+  return null;
+}
+
+function recordEdgeMetric(env, request, url, response) {
+  if (env?.PREVIEW === "true" || typeof env?.METRICS?.writeDataPoint !== "function") return;
+  if (request.method !== "GET" || response.status < 200 || response.status >= 300) return;
+  const route = metricRoute(url.pathname);
+  if (!route) return;
+  try {
+    // Strictly aggregate route counter: zero IP, cookies, user-agent, or query strings.
+    env.METRICS.writeDataPoint({
+      blobs: [route],
+      doubles: [1],
+      indexes: [route],
+    });
+  } catch {
+    // Edge metrics must never disrupt site or installer delivery.
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -52,7 +96,11 @@ export default {
     if (moved) {
       return Response.redirect(moved, 301);
     }
-    if (env.PREVIEW !== "true") return env.ASSETS.fetch(request);
+    if (env?.PREVIEW !== "true") {
+      const response = await env.ASSETS.fetch(request);
+      recordEdgeMetric(env, request, url, response);
+      return response;
+    }
     if (url.pathname === "/robots.txt") {
       return new Response("User-agent: *\nDisallow: /\n", {
         headers: { "Content-Type": "text/plain" },

@@ -22,6 +22,8 @@ jobs:
       - run: cargo fmt --check
       - run: python3 -m unittest discover -s scripts -p 'test_release*.py'
       - run: python3 scripts/test_package_release.py && python3 scripts/test_render_formula.py
+      - run: python3 scripts/check_no_phone_home.py && python3 scripts/test_no_phone_home.py
+      - run: python3 -m unittest discover -s scripts/metrics -p 'test_*.py'
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo clippy --all-targets --no-default-features --locked -- -D warnings

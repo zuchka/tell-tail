@@ -99,9 +99,13 @@
 
     <h2>Local IPC &amp; optional <code>--web</code> security</h2>
     <ul>
+      <li><strong>Zero phone-home &amp; zero TLS client dependencies:</strong> The <code>tt</code> binary makes zero outbound network calls and links zero TLS or outbound HTTP client crates (enforced on every commit in CI against <code>Cargo.lock</code>).</li>
       <li><strong>Zero open TCP ports by default:</strong> Multiple <code>tt</code> windows coordinate over an owner-only <code>0600</code> Unix domain socket (<code>tt.sock</code>).</li>
       <li><strong>Fail-closed <code>--web</code>:</strong> Opt-in <code>--web</code> binds an ephemeral loopback port (<code>127.0.0.1:0</code>), requires a single-use 256-bit 30s <code>/auth?t=...</code> launch token delivered via a private <code>0600</code> HTML file (cleaned on use, expiry, or exit), sets an <code>HttpOnly; SameSite=Strict</code> session cookie, enforces exact <code>Host</code>/<code>Origin</code> headers and strict CSP, and exposes strictly <code>GET</code>-only read routes.</li>
     </ul>
+
+    <h2>Website metrics (<code>tell-tail.dev</code> only)</h2>
+    <p>While the <code>tt</code> binary itself never contacts the network, the public <code>tell-tail.dev</code> website records aggregate <code>GET</code> hit counts for allowlisted public routes (<code>/</code>, <code>/install.sh</code>, <code>/privacy</code>, and <code>/docs/*</code>) in Cloudflare Workers Analytics Engine. Zero cookies, zero client-side tracking scripts, zero query strings, and zero IP addresses or <code>User-Agent</code> strings are stored.</p>
 
     <h2>Storage, retention &amp; complete removal</h2>
     <p>Events are stored locally in a <code>0600</code> SQLite WAL + FTS5 database inside a <code>0700</code> data directory, capped automatically at <strong>7 days</strong> and <strong>256 MiB</strong>. Use <code>--ephemeral</code> (default for <code>tt demo</code>) to run purely in RAM (<code>:memory:</code>) with zero disk writes.</p>

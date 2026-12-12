@@ -1,6 +1,12 @@
 # Secret Scrubbing & Privacy
 
-Tell-Tail runs 100% locally. There is no account, no hosted dashboard, no background cloud relay, and zero telemetry.
+Tell-Tail (`tt`) runs 100% locally. There is no account, no hosted dashboard, no background cloud relay, and zero telemetry.
+
+## Zero phone-home (verified in CI)
+
+- **No outbound calls from `tt`:** The `tt` binary never phones home, checks for updates in the background, or transmits diagnostics.
+- **No TLS or outbound HTTP client crates:** Tell-Tail links zero TLS stacks (`rustls`, `native-tls`, `openssl`) and zero outbound HTTP or analytics SDKs. CI enforces this on every commit via `scripts/check_no_phone_home.py` against `Cargo.toml` and `Cargo.lock`.
+- **Website edge counters (`tell-tail.dev` only):** The public documentation and installer site counts aggregate `GET` requests to allowlisted public routes (`/`, `/install.sh`, `/privacy`, `/docs/*`) at the Cloudflare edge (`site/worker.mjs`) with zero cookies, zero client-side analytics scripts, zero query-string capture, and zero IP address or `User-Agent` storage.
 
 ## Scrub, don't amputate
 

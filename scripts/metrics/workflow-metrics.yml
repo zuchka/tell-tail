@@ -1,0 +1,53 @@
+# Installed as `.github/workflows/metrics.yml` in the private
+# `zuchka/tell-tail-metrics` repository alongside `collect.py`, `render.py`,
+# and `wrangler.jsonc` (see SETUP.md).
+name: Collect Tell-Tail Metrics
+
+on:
+  schedule:
+    # Daily at 06:15 UTC — preserves GitHub's 14-day traffic history indefinitely.
+    - cron: '15 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tell-tail-metrics
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Collect metrics and render unified dashboard
+        env:
+          GH_METRICS_TOKEN: ${{ secrets.GH_METRICS_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'b5a19010c0fa72255f749f63b2ec0962' }}
+          CLOUDFLARE_ANALYTICS_DATASET: ${{ vars.CLOUDFLARE_ANALYTICS_DATASET || 'tell_tail_site_events' }}
+          TT_METRICS_DIR: ${{ github.workspace }}
+        run: python3 collect.py --dir "$TT_METRICS_DIR"
+
+      - name: Commit updated ledger, README, and dashboard
+        run: |
+          git config user.name 'tell-tail-metrics[bot]'
+          git config user.email 'tell-tail-metrics[bot]@users.noreply.github.com'
+          git add data/snapshots.jsonl README.md dashboard/
+          if git diff --cached --quiet; then
+            echo 'No metric changes to commit.'
+            exit 0
+          fi
+          git commit -m "metrics: snapshot $(date -u +%Y-%m-%d)"
+          git push
+
+      - name: Deploy unified dashboard to Cloudflare Workers Static Assets
+        if: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN != '' || secrets.CLOUDFLARE_API_TOKEN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'b5a19010c0fa72255f749f63b2ec0962' }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.149.0 deploy
