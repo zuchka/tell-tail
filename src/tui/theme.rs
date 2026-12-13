@@ -1,7 +1,7 @@
 //! Ding graphite/ivory/violet/steel/amber/coral/green palette with strict NO_COLOR support.
 //!
 //! Semantic source categories (`SourceKind`):
-//! - AI Agents (`codex`, `claude-code`, `cursor`, `antigravity`, `opencode`): Bell Green (`#7EE787` / `#203324`)
+//! - AI Agents (`codex`, `claude-code`, `cursor`, `antigravity`, `opencode`, `hermes`): Bell Green (`#7EE787` / `#203324`)
 //! - MCP Servers (`postgres`, `github`, `linear`, ...): Violet (`#C2ADDF` / `#332C40`)
 //! - Application Logs (`api.log`, `worker.log`, ...): Steel Blue (`#89C4E1` / `#1D2E38`)
 //! - Wrapped Processes (`tt wrap`): Neutral Slate (`#F0F1E9` / `#29312B`)

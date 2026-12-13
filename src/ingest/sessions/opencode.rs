@@ -534,7 +534,10 @@ pub fn spawn_opencode_db_watcher(
     let mut states: HashMap<PathBuf, (StampGate, DbRuntimeState)> = HashMap::new();
     spawn_sqlite_wal_watcher(
         "opencode db",
-        move || (target.watch_parent_dir(), target.resolve_dbs()),
+        move || {
+            let parents = target.watch_parent_dir().into_iter().collect();
+            (parents, target.resolve_dbs())
+        },
         move |dbs| {
             let active_set: HashSet<&PathBuf> = dbs.iter().collect();
             states.retain(|p, _| active_set.contains(p));
