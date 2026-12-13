@@ -1,6 +1,6 @@
 # Supported Agents & Discovery
 
-Tell-Tail `{{version}}` discovers coding-agent activity **passively by default** with zero global config mutations, no background login service, `0` idle open session read handles, and a strictly bounded non-recursive `kqueue`/`inotify` watch budget verified well below stock macOS `ulimit -n 256` (**128** total FDs with 380 populated files across all 5 sources).
+Tell-Tail `{{version}}` discovers coding-agent activity **passively by default** with zero global config mutations, no background login service, `0` idle open session read handles, and a strictly bounded non-recursive `kqueue`/`inotify` watch budget verified well below stock macOS `ulimit -n 256` across all 6 passive sources (Codex, Claude, Antigravity, Cursor, OpenCode, and project `.log` files).
 
 ## Compatibility matrix
 
@@ -11,6 +11,7 @@ Tell-Tail `{{version}}` discovers coding-agent activity **passively by default**
 | **Claude Desktop (Code)** | Passive (zero setup) | `~/.claude/projects/` + `claude-code-sessions/*/*/local_*.json` | Code channel tool calls, worktrees (`originCwd` resolution) | **Honest limit:** Claude Desktop Chat & Cowork (`local-agent-mode-sessions/`) are deliberately ignored. |
 | **Antigravity (Desktop, IDE, `agy`)** | Passive (zero setup) | `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/` | `run_command`, `edit_file`/`write_file` diffs, background task `SYSTEM_MESSAGE` completions | Project scope inferred from workspace file paths; relative-only shell/web chats appear under `--all-projects` (`a`). |
 | **Cursor IDE** | Passive (strictly read-only) | `~/.cursor/projects/*/agent-transcripts/` + `state.vscdb` | `O(log N)` `rowid` tailing on `state.vscdb`, diffs (`result.diff.chunks`), denials (`globalIgnore`), errors | **Honest limit:** Layer 2 (`state.vscdb`) is verified on real multi-hundred-MB DBs; Cursor CLI (`store.db`) is deferred. |
+| **OpenCode (CLI, TUI & Desktop)** | Passive (strictly read-only) | `~/.local/share/opencode/opencode.db` (+ `opencode-*.db`) | Indexed two-stage drain on SQLite v2 (`session_v2`/`session_part`/`job`) & v1 (`session`/`part`), `shell`/`bash` exit codes & timeouts, `edit`/`write`/`patch` diffs, `subagent`/`task` child sessions, worktrees | **Honest limit:** Targets OpenCode v1.2+ SQLite (`opencode.db`); legacy pre-1.2 flat-file `storage/` is out of scope. `tt doctor` discovers `opencode.json{,c}` MCP configs; `tt mcp-wrap` for OpenCode `"mcp"` is Phase 2. |
 | **Project `.log` files** | Passive auto-discovery | Up to 16 newest `*.log` (depth ≤ 4) | Auto-classified text, JSON, logfmt, syslog + multiline Python/Node/Rust stack traces | Skips `.jsonl`/`.ndjson` repo fixtures unless explicitly added with `--add`. |
 
 ## Switching project scope live
