@@ -1,6 +1,6 @@
 //! Zero-mutation, FD-bounded passive session parsers for Codex (CLI & Desktop),
 //! Claude Code CLI & Claude Desktop Code (including nested subagents),
-//! Antigravity (Desktop 2.0, IDE & `agy` CLI), and Cursor IDE.
+//! Antigravity (Desktop 2.0, IDE & `agy` CLI), Cursor IDE, and OpenCode.
 //!
 //! Key guarantees:
 //! - NEVER calls `RecursiveMode::Recursive` on `macos_kqueue` (prevents `EMFILE`
@@ -16,6 +16,8 @@ pub mod claude;
 pub mod codex;
 pub mod cursor;
 pub mod cursor_vscdb;
+pub mod opencode;
+pub(crate) mod sqlite_watch;
 
 use crate::{
     event::NewEvent,

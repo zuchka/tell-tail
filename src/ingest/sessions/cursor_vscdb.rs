@@ -23,20 +23,21 @@ use crate::{
             normalize_cursor_tool_name,
         },
         parse_rfc3339_ms,
+        sqlite_watch::{
+            StampGate, is_sqlite_busy, open_sqlite_read_only, spawn_sqlite_wal_watcher,
+        },
     },
     platform,
     scope::ProjectScope,
     store::{SessionCheckpoint, Store},
 };
-use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use rusqlite::{Connection, OpenFlags, params, types::ValueRef};
+use rusqlite::{Connection, params, types::ValueRef};
 use serde_json::Value;
 use std::{
     collections::HashMap,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex},
-    time::{Duration, Instant, SystemTime},
+    sync::Arc,
 };
 use tokio::sync::watch;
 
@@ -45,29 +46,11 @@ const BATCH_ROW_LIMIT: i64 = 256;
 const MAX_PASSES_PER_TICK: usize = 4;
 const MAX_COMPOSER_CACHE: usize = 256;
 
-#[derive(Default)]
-struct WakeState {
-    woke: bool,
-    stopped: bool,
-}
-
 #[derive(Clone, Default)]
 struct ComposerHint {
     cwd: Option<String>,
     scope: ProjectScope,
     model: Option<String>,
-}
-
-struct StopOnDrop(Arc<(Mutex<WakeState>, Condvar)>);
-
-impl Drop for StopOnDrop {
-    fn drop(&mut self) {
-        let (lock, cvar) = &*self.0;
-        if let Ok(mut st) = lock.lock() {
-            st.stopped = true;
-            cvar.notify_all();
-        }
-    }
 }
 
 /// Spawn a strictly read-only, `O(log N)` incremental watcher over Cursor's
@@ -76,233 +59,50 @@ impl Drop for StopOnDrop {
 pub fn spawn_cursor_vscdb_watcher(
     vscdb_path: PathBuf,
     store: Arc<Store>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
 ) -> io::Result<tokio::task::JoinHandle<()>> {
-    let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
-
-    let notify_sig = signal.clone();
-    let mut watcher: RecommendedWatcher =
-        notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res
-                && matches!(
-                    ev.kind,
-                    NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-                )
-            {
-                let (lock, cvar) = &*notify_sig;
-                if let Ok(mut st) = lock.lock() {
-                    st.woke = true;
-                    cvar.notify_one();
-                }
-            }
-        })
-        .map_err(|e| io::Error::other(format!("cursor vscdb watcher init failed: {e}")))?;
-
-    let stop_guard = StopOnDrop(signal.clone());
-    let shutdown_poll = shutdown.clone();
-    tokio::spawn(async move {
-        let _guard = stop_guard;
-        if !*shutdown.borrow() {
-            while shutdown.changed().await.is_ok() {
-                if *shutdown.borrow() {
-                    break;
-                }
-            }
-        }
-    });
-
-    let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
-    // Attach initial OS watches synchronously before returning so commits made
-    // immediately after `spawn_cursor_vscdb_watcher()` cannot race watch setup.
-    sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
-
-    Ok(tokio::task::spawn_blocking(move || {
-        let mut last_stamp: Option<DbFileStamp> = None;
-        let mut pending_zero_recheck: Option<(DbFileStamp, Instant)> = None;
-        let mut composers: HashMap<String, ComposerHint> = HashMap::new();
-        let mut retry_ms: u64 = 0;
-
-        sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
-        if drain_vscdb_if_changed(
-            &vscdb_path,
-            &mut last_stamp,
-            &mut pending_zero_recheck,
-            &mut composers,
-            &store,
-        ) {
-            retry_ms = 100;
-        }
-
-        let (lock, cvar) = &*signal;
-        loop {
-            let wait_dur = if retry_ms > 0 {
-                Duration::from_millis(retry_ms)
-            } else {
-                Duration::from_secs(5)
+    let target = vscdb_path.clone();
+    let mut gate = StampGate::default();
+    let mut composers: HashMap<String, ComposerHint> = HashMap::new();
+    spawn_sqlite_wal_watcher(
+        "cursor vscdb",
+        move || {
+            let parent = target.parent().map(Path::to_path_buf);
+            (parent, vec![target.clone()])
+        },
+        move |dbs| {
+            let Some(path) = dbs.first() else {
+                return false;
             };
-            let should_stop = {
-                let guard = lock.lock().unwrap();
-                let (mut st, _) = cvar
-                    .wait_timeout_while(guard, wait_dur, |s| {
-                        !s.woke
-                            && !s.stopped
-                            && !*shutdown_poll.borrow()
-                            && shutdown_poll.has_changed().is_ok()
-                    })
-                    .unwrap();
-                let stopped =
-                    st.stopped || *shutdown_poll.borrow() || shutdown_poll.has_changed().is_err();
-                st.woke = false;
-                stopped
-            };
-            if should_stop {
-                break;
-            }
-            sync_vscdb_watches(&mut watcher, &vscdb_path, &mut watched_targets);
-            if drain_vscdb_if_changed(
-                &vscdb_path,
-                &mut last_stamp,
-                &mut pending_zero_recheck,
-                &mut composers,
-                &store,
-            ) {
-                retry_ms = if retry_ms == 0 {
-                    100
-                } else {
-                    (retry_ms * 2).min(5_000)
-                };
-            } else {
-                retry_ms = 0;
-            }
-        }
-    }))
-}
-
-fn wal_path_for(vscdb_path: &Path) -> PathBuf {
-    let mut wal_os = vscdb_path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    PathBuf::from(wal_os)
-}
-
-/// Watch `globalStorage/` (detects DB/WAL creation) plus `state.vscdb` and
-/// `state.vscdb-wal` directly so macOS `kqueue` fires immediately on WAL appends
-/// instead of waiting for the 5-second fallback timer. Re-attaches automatically
-/// if the WAL file is recreated with a new inode after a checkpoint.
-fn sync_vscdb_watches(
-    watcher: &mut RecommendedWatcher,
-    vscdb_path: &Path,
-    watched_targets: &mut HashMap<PathBuf, (u64, u64)>,
-) {
-    let mut desired = Vec::with_capacity(3);
-    if let Some(parent) = vscdb_path.parent() {
-        desired.push(parent.to_path_buf());
-    }
-    desired.push(vscdb_path.to_path_buf());
-    desired.push(wal_path_for(vscdb_path));
-
-    for target in desired {
-        match std::fs::metadata(&target) {
-            Ok(meta) => {
-                let id = platform::file_identity(&meta);
-                if watched_targets.get(&target) != Some(&id) {
-                    if watched_targets.remove(&target).is_some() {
-                        let _ = watcher.unwatch(&target);
-                    }
-                    if watcher.watch(&target, RecursiveMode::NonRecursive).is_ok() {
-                        watched_targets.insert(target, id);
-                    }
-                }
-            }
-            Err(_) => {
-                if watched_targets.remove(&target).is_some() {
-                    let _ = watcher.unwatch(&target);
-                }
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct DbFileStamp {
-    db_len: u64,
-    db_mtime: Option<SystemTime>,
-    wal_len: u64,
-    wal_mtime: Option<SystemTime>,
-}
-
-fn read_db_stamp(vscdb_path: &Path) -> Option<DbFileStamp> {
-    let db_meta = std::fs::metadata(vscdb_path).ok()?;
-    if !db_meta.is_file() {
-        return None;
-    }
-    let mut wal_os = vscdb_path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    let wal_meta = std::fs::metadata(PathBuf::from(wal_os)).ok();
-    Some(DbFileStamp {
-        db_len: db_meta.len(),
-        db_mtime: db_meta.modified().ok(),
-        wal_len: wal_meta.as_ref().map(|m| m.len()).unwrap_or(0),
-        wal_mtime: wal_meta.and_then(|m| m.modified().ok()),
-    })
-}
-
-fn is_sqlite_busy(err: &rusqlite::Error) -> bool {
-    matches!(
-        err.sqlite_error_code(),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            gate.drain_if_changed(path, false, || {
+                drain_vscdb_once(path, &mut composers, &store)
+            })
+        },
+        shutdown,
     )
 }
 
-const ZERO_RECHECK_MIN_WAIT: Duration = Duration::from_millis(80);
-
-/// Returns `true` if a transient busy lock, a `-wal`-before-`-shm` visibility race,
-/// or a >1,024-row burst left more work to retry (so the caller backs off briefly
-/// without caching `last_stamp` prematurely).
+#[cfg(test)]
 fn drain_vscdb_if_changed(
     vscdb_path: &Path,
-    last_stamp: &mut Option<DbFileStamp>,
-    pending_zero_recheck: &mut Option<(DbFileStamp, Instant)>,
+    last_stamp: &mut Option<crate::ingest::sessions::sqlite_watch::DbFileStamp>,
+    pending_zero_recheck: &mut Option<(
+        crate::ingest::sessions::sqlite_watch::DbFileStamp,
+        std::time::Instant,
+    )>,
     composers: &mut HashMap<String, ComposerHint>,
     store: &Store,
 ) -> bool {
-    let Some(stamp) = read_db_stamp(vscdb_path) else {
-        return false;
+    let mut gate = StampGate {
+        last_stamp: *last_stamp,
+        pending_zero_recheck: *pending_zero_recheck,
     };
-    if *last_stamp == Some(stamp) {
-        return false;
-    }
-    match drain_vscdb_once(vscdb_path, composers, store) {
-        Ok((ingested, true)) => {
-            if ingested > 0 || last_stamp.is_none() {
-                *last_stamp = Some(stamp);
-                *pending_zero_recheck = None;
-                false
-            } else {
-                // On Linux inotify, watching both `globalStorage/` and `state.vscdb-wal`
-                // emits back-to-back events before `-shm` publishes the commit. Require at
-                // least `ZERO_RECHECK_MIN_WAIT` elapsed before caching `last_stamp` so a
-                // duplicate `<1ms` wake never prematurely suppresses the retry.
-                match *pending_zero_recheck {
-                    Some((prev, started))
-                        if prev == stamp && started.elapsed() >= ZERO_RECHECK_MIN_WAIT =>
-                    {
-                        *last_stamp = Some(stamp);
-                        *pending_zero_recheck = None;
-                        false
-                    }
-                    Some((prev, _)) if prev == stamp => true,
-                    _ => {
-                        *pending_zero_recheck = Some((stamp, Instant::now()));
-                        true
-                    }
-                }
-            }
-        }
-        Ok((_, false)) | Err(_) => {
-            *pending_zero_recheck = None;
-            true
-        }
-    }
+    let retry = gate.drain_if_changed(vscdb_path, false, || {
+        drain_vscdb_once(vscdb_path, composers, store)
+    });
+    *last_stamp = gate.last_stamp;
+    *pending_zero_recheck = gate.pending_zero_recheck;
+    retry
 }
 
 /// Strictly read-only, bounded `O(log N)` drain of new/updated rows from Cursor's `state.vscdb`.
@@ -312,16 +112,10 @@ fn drain_vscdb_once(
     composers: &mut HashMap<String, ComposerHint>,
     store: &Store,
 ) -> io::Result<(usize, bool)> {
-    let meta = std::fs::metadata(vscdb_path)?;
+    let meta = std::fs::symlink_metadata(vscdb_path)?;
     let identity = platform::file_identity(&meta);
 
-    let conn = Connection::open_with_flags(
-        vscdb_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|e| io::Error::other(format!("cursor vscdb open: {e}")))?;
-    let _ = conn.busy_timeout(Duration::from_millis(150));
-    let _ = conn.execute_batch("PRAGMA query_only = ON;");
+    let conn = open_sqlite_read_only(vscdb_path, 150)?;
 
     // Probe integer `rowid` support on `cursorDiskKV`.
     // Propagate `SQLITE_BUSY` / `SQLITE_LOCKED` as `Err` so the caller retries cleanly
@@ -808,8 +602,10 @@ mod tests {
     use crate::event::Verdict;
     use crate::ingest::sessions::SessionParser;
     use crate::ingest::sessions::cursor::CursorTranscriptParser;
+    use crate::ingest::sessions::sqlite_watch::DbFileStamp;
     use crate::scope::ProjectId;
     use crate::store::QueryFilter;
+    use std::time::Duration;
 
     #[test]
     fn vscdb_rowid_seek_enriches_transcript_without_full_scan_or_db_mutation() {
