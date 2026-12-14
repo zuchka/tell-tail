@@ -590,7 +590,7 @@ const cliRecipes = {
   },
   doctor: {
     cmd: "tt doctor",
-    out: "Tell-Tail v0.8.1\n  Data dir:       ~/Library/Application Support/tell-tail-v2\n  SQLite WAL:     ok (428,032 bytes, 142 events)\n  UDS socket:     ~/Library/Application Support/tell-tail-v2/tt.sock (active)\n  Codex sessions: ~/.codex/sessions (38 files)\n  Claude Code:    ~/.claude/projects (19 files, live hooks: passive-only)\n  Claude Desktop: ~/Library/Application Support/Claude/claude-code-sessions (4 Code manifests)\n  Antigravity:    desktop=12 · agy-cli=3 · ide=2\n  Cursor IDE:     ~/.cursor/projects (6 transcripts, state.vscdb: 184 MB, read-only)\n  OpenCode:       ~/.local/share/opencode/opencode.db (14 sessions, db: 22 MB, read-only)\n  Hermes:         ~/.hermes/state.db (9 sessions, db: 4.2 MB, read-only)\n  Pi:             ~/.pi/agent/sessions (7 sessions)",
+    out: "Tell-Tail v0.9.0\n  Data dir:       ~/Library/Application Support/tell-tail-v2\n  SQLite WAL:     ok (428,032 bytes, 142 events)\n  UDS socket:     ~/Library/Application Support/tell-tail-v2/tt.sock (active)\n  Codex sessions: ~/.codex/sessions (38 files)\n  Claude Code:    ~/.claude/projects (19 files, live hooks: passive-only)\n  Claude Desktop: ~/Library/Application Support/Claude/claude-code-sessions (4 Code manifests)\n  Antigravity:    desktop=12 · agy-cli=3 · ide=2\n  Cursor IDE:     ~/.cursor/projects (6 transcripts, state.vscdb: 184 MB, read-only)\n  OpenCode:       ~/.local/share/opencode/opencode.db (14 sessions, db: 22 MB, read-only)\n  Hermes:         ~/.hermes/state.db (9 sessions, db: 4.2 MB, read-only)\n  Pi:             ~/.pi/agent/sessions (7 sessions)",
   },
 };
 

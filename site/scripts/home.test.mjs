@@ -30,14 +30,19 @@ test("Tell-Tail 0.8.0 has tt install flow, repository, MIT license, and zero Din
   assert.doesNotMatch(html, /style="/, "Strict CSP forbids inline style attributes");
 });
 
-test("legacy anchors (#install, #use-in-codex) and v0.8.0 interactive sections exist", () => {
-  for (const id of ["install", "workbench", "agents", "use-in-codex", "security", "cli", "architecture"]) {
+test("legacy anchors (#install, #use-in-codex) and interactive sections + launch film exist", () => {
+  for (const id of ["install", "film", "workbench", "agents", "use-in-codex", "security", "cli", "architecture"]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id}`);
+  }
+  for (const asset of ["launch-film.mp4", "launch-poster.jpg", "launch-film.vtt"]) {
+    const raw = readFileSync(new URL("assets/tell-tail/" + asset, tellTailDist));
+    const version = createHash("sha256").update(raw).digest("hex").slice(0, 12);
+    assert.ok(html.includes(`/assets/tell-tail/${asset}?v=${version}`), `Missing fingerprinted ${asset}`);
   }
   assert.ok(html.includes("You tail your logs. <em>Now tail every agent.</em>"));
   assert.ok(html.includes('<p class="tagline"><code>tail -f</code> for agents.</p>'));
-  for (const metric of ["6.12 MiB", "6.58 MiB RSS", "5.8 ms", "23.8k rec/s"]) {
-    assert.ok(html.includes(metric), `Missing verified 0.8.1 metric ${metric}`);
+  for (const metric of ["6.49 MiB", "6.28 MiB RSS", "4.95 ms", "24.6k rec/s"]) {
+    assert.ok(html.includes(metric), `Missing verified 0.9.0 metric ${metric}`);
   }
   for (const page of ["install/", "agents/", "privacy/", "cli/", "benchmarks/", "web/", "migrating-from-0.7/"]) {
     assert.ok(html.includes(`href="${guideRoot}${page}"`), `Missing link to ${guideRoot}${page}`);
