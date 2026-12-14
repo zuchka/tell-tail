@@ -29,7 +29,7 @@
       <h1 id="hero-title">You tail your logs. <em>Now tail every agent.</em></h1>
       <p class="tagline"><code>tail -f</code> for agents.</p>
       <p class="hero-lede">
-        Watch Codex, Claude Code, Claude Desktop, Antigravity, Cursor, OpenCode, Hermes, MCP servers, and local app logs in one searchable timeline — with full diffs, exit codes, and 6-pass secret scrubbing before disk.
+        Watch Codex, Claude Code, Claude Desktop, Antigravity, Cursor, OpenCode, Hermes, Pi, MCP servers, and local app logs in one searchable timeline — with full diffs, exit codes, and 6-pass secret scrubbing before disk.
       </p>
     </div>
 
@@ -224,6 +224,16 @@
 
         <article class="card">
           <div class="card-top">
+            <h3>Pi (<code>pi-coding-agent</code>)</h3>
+            <span class="tag tag-green">Passive + MCP wrap</span>
+          </div>
+          <div class="path-line">~/.pi/agent/sessions/**/*.jsonl · mcp.json</div>
+          <p>Multiplexed tree-JSONL tailing with live tool lifecycles, native <code>edit</code> unified patches, interactive <code>!</code>/<code>!!</code> commands, <code>codemode</code> nested calls, and <code>/fork</code> replay guards.</p>
+          <p class="honest-note">Ephemeral <code>--no-session</code> runs stay in memory; global <code>mcp.json</code> works natively with <code>tt mcp-wrap</code>.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
             <h3>Any MCP Server</h3>
             <span class="tag tag-violet">Key-scoped wrap</span>
           </div>
@@ -383,6 +393,7 @@ cargo test checkout_timeout -- --nocapture</div>
           <li><strong>Cursor Composer chat UI:</strong> Reads agent transcripts, MCP logs, and <code>state.vscdb</code> strictly read-only; opaque UI-only chat turns are not intercepted.</li>
           <li><strong>OpenCode scope:</strong> Targets OpenCode v1.2+ SQLite (<code>opencode.db</code> &amp; channel <code>opencode-*.db</code>) strictly read-only; pre-1.2 flat-file <code>storage/</code> is out of scope, and <code>tt mcp-wrap</code> for OpenCode’s <code>"mcp"</code> schema is planned for Phase 2.</li>
           <li><strong>Hermes scope:</strong> Targets Hermes SQLite WAL (<code>state.db</code> &amp; active named profiles) strictly read-only across v1–v35+; rescue fallback JSONLs are out of scope, and <code>tt mcp-wrap</code> YAML rewriting for <code>config.yaml</code> is planned for Phase 2.</li>
+          <li><strong>Pi scope:</strong> Targets persisted Pi tree-JSONL sessions under <code>~/.pi/agent/sessions/</code> (honoring <code>PI_CODING_AGENT_DIR</code>, <code>PI_CODING_AGENT_SESSION_DIR</code>, and <code>settings.json</code> <code>sessionDir</code>) plus native Phase 1 <code>tt mcp-wrap</code> on <code>~/.pi/agent/mcp.json</code>; ephemeral <code>--no-session</code> runs and ad-hoc <code>--session</code> paths outside configured roots are not auto-discovered.</li>
           <li><strong>Passive capture cadence:</strong> Codex and Claude Code events land as the host flushes JSONL lines; install opt-in <code>tt setup claude</code> for sub-second Claude Code hook timing.</li>
         </ul>
       </div>

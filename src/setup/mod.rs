@@ -29,6 +29,7 @@ use crate::{
             OpenCodeWatchTarget, count_opencode_sessions, default_opencode_config_paths,
             discover_opencode_db_paths, inspect_opencode_mcp_config,
         },
+        pi::{count_pi_sessions, default_pi_mcp_config_path, default_pi_session_roots},
     },
     ipc, platform,
     scope::ProjectScope,
@@ -565,6 +566,8 @@ pub struct DoctorReport {
     pub hermes_dbs_found: usize,
     pub hermes_db_bytes: u64,
     pub hermes_sessions_found: usize,
+    pub pi_sessions_dir: Option<String>,
+    pub pi_sessions_found: usize,
     pub mcp_configs_found: Vec<McpConfigStatus>,
 }
 
@@ -675,6 +678,14 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         .sum();
     let hermes_sessions_found: usize = hermes_dbs.iter().map(|p| count_hermes_sessions(p)).sum();
 
+    let pi_roots = default_pi_session_roots();
+    let pi_sessions_found = count_pi_sessions(&pi_roots);
+    let pi_sessions_dir = pi_roots
+        .iter()
+        .find(|p| p.exists())
+        .or_else(|| pi_roots.first())
+        .map(|p| p.display().to_string());
+
     let mcp_configs_found = discover_mcp_configs_read_only();
 
     Ok(DoctorReport {
@@ -711,6 +722,8 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         hermes_dbs_found,
         hermes_db_bytes,
         hermes_sessions_found,
+        pi_sessions_dir,
+        pi_sessions_found,
         mcp_configs_found,
     })
 }
@@ -759,6 +772,9 @@ fn known_json_mcp_config_paths() -> Vec<(&'static str, PathBuf)> {
     if let Some(p) = default_cursor_mcp_config_path() {
         json_candidates.push(("Cursor", p));
     }
+    if let Some(p) = default_pi_mcp_config_path() {
+        json_candidates.push(("Pi", p));
+    }
     json_candidates
 }
 
@@ -768,7 +784,9 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
         if !path.is_file() {
             continue;
         }
-        if let Some((total, wrapped)) = inspect_json_mcp_config(&path) {
+        if let Some((total, wrapped)) = inspect_json_mcp_config(&path)
+            && total > 0
+        {
             out.push(McpConfigStatus {
                 label: label.to_string(),
                 path: path.display().to_string(),
@@ -824,12 +842,22 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
 }
 
 fn inspect_json_mcp_config(path: &Path) -> Option<(usize, usize)> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let doc: Value = serde_json::from_str(&raw).ok()?;
+    let parent = path.parent()?;
+    let buf = platform::read_regular_under_root(parent, path, 1024 * 1024).ok()?;
+    let raw = std::str::from_utf8(&buf).ok()?;
+    let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let doc: Value = serde_json::from_str(stripped).ok()?;
     let map = doc.get("mcpServers").and_then(Value::as_object)?;
     let mut total = 0usize;
     let mut wrapped = 0usize;
     for entry in map.values() {
+        let defines_server = entry.get("command").and_then(Value::as_str).is_some()
+            || entry.get("url").and_then(Value::as_str).is_some()
+            || entry.get("serverUrl").and_then(Value::as_str).is_some()
+            || entry.get("httpUrl").and_then(Value::as_str).is_some();
+        if !defines_server {
+            continue;
+        }
         total += 1;
         let is_wrapped = entry
             .get("args")
@@ -937,13 +965,17 @@ pub fn run_uninstall(purge_data: bool) -> io::Result<Vec<String>> {
 
 fn unwrap_all_known_mcp_configs(actions: &mut Vec<String>) -> io::Result<()> {
     for (_, path) in known_json_mcp_config_paths() {
-        if !path.is_file() {
-            continue;
-        }
-        let Ok(raw) = std::fs::read_to_string(&path) else {
+        let Some(parent) = path.parent() else {
             continue;
         };
-        let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+        let Ok(buf) = platform::read_regular_under_root(parent, &path, 1024 * 1024) else {
+            continue;
+        };
+        let Ok(raw) = std::str::from_utf8(&buf) else {
+            continue;
+        };
+        let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+        let Ok(doc) = serde_json::from_str::<Value>(stripped) else {
             continue;
         };
         let Some(map) = doc.get("mcpServers").and_then(Value::as_object) else {
@@ -1149,5 +1181,32 @@ mod tests {
         });
         let ev_d = parse_claude_hook_payload(denied.to_string().as_bytes()).unwrap();
         assert_eq!(ev_d.host_status, Some(HostStatus::Denied));
+    }
+
+    #[test]
+    fn json_mcp_inspector_skips_override_only_empty_and_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mcp = tmp.path().join("mcp.json");
+        std::fs::write(
+            &mcp,
+            "\u{feff}{\"mcpServers\":{\"real\":{\"command\":\"npx\",\"args\":[\"srv\"]},\"http\":{\"url\":\"https://x.test/mcp\"},\"override_only\":{\"enabled\":false}}}",
+        )
+        .unwrap();
+        assert_eq!(inspect_json_mcp_config(&mcp), Some((2, 0)));
+
+        let empty = tmp.path().join("empty.json");
+        std::fs::write(&empty, r#"{"mcpServers":{}}"#).unwrap();
+        assert_eq!(inspect_json_mcp_config(&empty), Some((0, 0)));
+
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link-mcp.json");
+            std::os::unix::fs::symlink(&mcp, &link).unwrap();
+            assert_eq!(
+                inspect_json_mcp_config(&link),
+                None,
+                "inspect_json_mcp_config must reject symlinks"
+            );
+        }
     }
 }
