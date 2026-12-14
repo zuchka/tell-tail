@@ -92,7 +92,7 @@ Adding Pi brings Tell-Tail to **5 JSONL session parsers** (Codex, Claude, Antigr
   - **Fair per-source ceilings + global cap:**
     - Each source enforces its own per-source `(max_watched_files, max_watched_dirs)` cap (Pi: `8` files / `6` dirs; Cursor: `8` / `8`; Codex, Claude, Antigravity: `12` / `10`) so a burst of 300 files in one agent can never starve another.
     - A global multiplexed cap (`MAX_MULTIPLEXED_FILES = 44`, `MAX_MULTIPLEXED_DIRS = 36`) enforces a hard upper bound across all 5 JSONL sources combined via fair round-robin selection across active sources (guaranteeing every active source keeps its newest sessions even if all 5 are simultaneously maxed out).
-  - **Also make `spawn_multi_root_session_watcher` lazy** so standalone tests/callers get `0` dormant FDs too.
+  - **Single canonical entry point:** `spawn_multiplexed_session_watcher` replaces the legacy per-agent wrappers (`spawn_session_watcher` / `spawn_multi_root_session_watcher`) so zero unused watcher wrappers remain.
 
 ### Exact FD Accounting
 
@@ -166,7 +166,7 @@ Verified directly against `pi-agent-core/dist/agent-loop.js:487-676`, `dist/core
 ## 7. Project Scoping, Worktrees & Lineage
 
 - **Primary scoping:** Every Pi session file begins with `{"type":"session","version":3,"id":"...","timestamp":"...","cwd":"/abs/path"}`. Pass `header.cwd` verbatim into `ProjectScope::from_cwd(Path::new(cwd))`—never rely on lossy hyphen-to-slash unmangling of `--<encoded-cwd>--` folder names (which corrupts hyphenated repos like `tell-tail` or `flint-remove-markdown`).
-- **Linked Git worktrees & subdirectories:** `ProjectScope::from_cwd` already resolves `.git` file `gitdir:` links (anchoring both the main repository and linked worktree via `cwd_match_prefix`) as well as nested subdirectories and non-Git folders.
+- **Worktrees & subdirectories:** `ProjectScope::from_cwd` anchors agent-managed worktrees (`.worktrees/`, `.claude/worktrees/`, `.claude-worktrees/`) back to the main repository while intentionally keeping manual sibling `git worktree add` checkouts isolated (matching when watching the worktree itself or via `--all-projects`), alongside nested subdirectories and non-Git folders.
 - **Fallback scoping (headerless legacy files or `$HOME` sessions):** If `header.cwd` is missing (or resolves to `$HOME` / filesystem root with no Git repo), infer project scope from absolute file `path` arguments on file tools (`edit`, `write`, `read`, `grep`, `find`, `ls`), ignoring `~/.pi/` and OS roots; otherwise leave `project_id: None` (visible under `--all-projects` / `a`).
 - **Branching & forks:**
   - `/tree` in-file branching stays in the same session file and emits under the same `session_id` cleanly.

@@ -186,39 +186,6 @@ pub fn parse_rfc3339_ms(s: &str) -> Option<i64> {
     Some((dt.unix_timestamp_nanos() / 1_000_000) as i64)
 }
 
-/// Spawn a cross-platform, FD-bounded passive watcher over a single session root directory.
-pub fn spawn_session_watcher<P: SessionParser>(
-    root: PathBuf,
-    parser: P,
-    store: Arc<Store>,
-    shutdown: watch::Receiver<bool>,
-) -> io::Result<tokio::task::JoinHandle<()>> {
-    spawn_multi_root_session_watcher(
-        vec![root],
-        parser,
-        SessionWatchLimits::default(),
-        store,
-        shutdown,
-    )
-}
-
-/// Spawn a cross-platform, FD-bounded passive watcher sharing ONE lazy `kqueue`/`inotify`
-/// instance and ONE combined FD budget across multiple root directories.
-pub fn spawn_multi_root_session_watcher<P: SessionParser>(
-    roots: Vec<PathBuf>,
-    parser: P,
-    limits: SessionWatchLimits,
-    store: Arc<Store>,
-    shutdown: watch::Receiver<bool>,
-) -> io::Result<tokio::task::JoinHandle<()>> {
-    spawn_multiplexed_session_watcher(
-        vec![SessionSource::new(roots, parser, limits)],
-        limits,
-        store,
-        shutdown,
-    )
-}
-
 /// Spawn ONE shared lazy `kqueue`/`inotify` watcher multiplexed across multiple JSONL
 /// session sources (e.g. Codex, Claude, Antigravity, Cursor transcripts, Pi).
 ///
@@ -1174,5 +1141,159 @@ mod tests {
         );
         assert!(watcher.is_some());
         assert!(wd.contains(&missing));
+    }
+
+    #[test]
+    fn pi_deep_over_2mb_cold_restart_preserves_running_summary_and_inferred_cwd() {
+        use crate::event::Verdict;
+        use crate::ingest::sessions::pi::PiParser;
+        use std::io::Write;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("deep-repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let target_file = repo.join("src/main.rs");
+        std::fs::create_dir_all(target_file.parent().unwrap()).unwrap();
+        std::fs::write(&target_file, "fn main() {}\n").unwrap();
+
+        let session = tmp.path().join("2026-12-13T10-00-00-000Z_deep.jsonl");
+        let home_str = platform::home_dir().unwrap().display().to_string();
+
+        {
+            let mut f = std::fs::File::create(&session).unwrap();
+            // Header cwd is `$HOME` (generic), so call scope/cwd is inferred from tool `path`.
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({
+                    "type": "session",
+                    "version": 3,
+                    "id": "deep-s1",
+                    "timestamp": "2026-12-13T10:00:00Z",
+                    "cwd": home_str
+                })
+            )
+            .unwrap();
+            // 20 lines BEFORE the tool calls so they fall outside `prime_line`'s 16-line window!
+            for i in 0..20 {
+                writeln!(
+                    f,
+                    "{{\"type\":\"custom\",\"id\":\"pre{i}\",\"timestamp\":\"2026-12-13T10:00:00Z\",\"customType\":\"pad\",\"data\":\"ok\"}}"
+                )
+                .unwrap();
+            }
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({
+                    "type": "message",
+                    "id": "a25",
+                    "timestamp": "2026-12-13T10:00:01Z",
+                    "message": {
+                        "role": "assistant",
+                        "timestamp": 1765620001000i64,
+                        "content": [
+                            { "type": "toolCall", "id": "tc_deep_bash", "name": "bash", "arguments": { "command": "cargo build --release --locked" } },
+                            { "type": "toolCall", "id": "tc_deep_read", "name": "read", "arguments": { "path": target_file.display().to_string() } }
+                        ]
+                    }
+                })
+            )
+            .unwrap();
+            // > 2.2 MiB of intervening entries so both tool calls fall outside `PRIME_TAIL_BYTES`!
+            let pad = "x".repeat(100_000);
+            for i in 0..24 {
+                writeln!(
+                    f,
+                    "{{\"type\":\"custom\",\"id\":\"pad{i}\",\"timestamp\":\"2026-12-13T10:00:02Z\",\"customType\":\"pad\",\"data\":\"{pad}\"}}"
+                )
+                .unwrap();
+            }
+        }
+
+        let store = Store::ephemeral().unwrap();
+
+        // Run 1: ingest Running calls & save checkpoint past 2.2 MiB.
+        {
+            let mut parser = PiParser::new();
+            let mut tracked = HashMap::new();
+            drain_one_file(&session, &mut parser, &mut tracked, &store);
+        }
+        let bash_before = store.find_by_call_id("tc_deep_bash").unwrap().unwrap();
+        assert_eq!(
+            bash_before.event.summary,
+            "bash: cargo build --release --locked"
+        );
+
+        // Append terminal results while daemon is stopped.
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&session)
+                .unwrap();
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({
+                    "type": "message",
+                    "id": "r_bash",
+                    "timestamp": "2026-12-13T10:00:05Z",
+                    "message": {
+                        "role": "toolResult",
+                        "toolCallId": "tc_deep_bash",
+                        "toolName": "bash",
+                        "content": [{ "type": "text", "text": "link failed\n\nCommand exited with code 101" }],
+                        "isError": true,
+                        "durationMs": 4000,
+                        "timestamp": 1765620005000i64
+                    }
+                })
+            )
+            .unwrap();
+            writeln!(
+                f,
+                "{}",
+                serde_json::json!({
+                    "type": "message",
+                    "id": "r_read",
+                    "timestamp": "2026-12-13T10:00:06Z",
+                    "message": {
+                        "role": "toolResult",
+                        "toolCallId": "tc_deep_read",
+                        "toolName": "read",
+                        "content": [{ "type": "text", "text": "fn main() {}" }],
+                        "isError": false,
+                        "durationMs": 3,
+                        "timestamp": 1765620006000i64
+                    }
+                })
+            )
+            .unwrap();
+        }
+
+        // Run 2: completely fresh PiParser after deep cold restart!
+        {
+            let mut parser = PiParser::new();
+            let mut tracked = HashMap::new();
+            drain_one_file(&session, &mut parser, &mut tracked, &store);
+        }
+
+        // Rich command summary preserved + `(exit 101)` appended cleanly!
+        let bash_after = store.find_by_call_id("tc_deep_bash").unwrap().unwrap();
+        assert_eq!(bash_after.event.verdict, Verdict::Failed);
+        assert_eq!(bash_after.event.exit_code, Some(101));
+        assert_eq!(
+            bash_after.event.summary,
+            "bash: cargo build --release --locked (exit 101)"
+        );
+
+        // Rich read summary + inferred project_id preserved (NOT clobbered by `$HOME`)!
+        let read_after = store.find_by_call_id("tc_deep_read").unwrap().unwrap();
+        assert_eq!(read_after.event.verdict, Verdict::Ok);
+        assert!(read_after.event.summary.contains("src/main.rs"));
+        assert_eq!(
+            read_after.event.project_id,
+            crate::scope::ProjectScope::from_cwd(&repo).primary_id()
+        );
     }
 }

@@ -32,7 +32,6 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -77,18 +76,16 @@ pub fn default_pi_mcp_config_path() -> Option<PathBuf> {
     default_pi_agent_dir().map(|d| d.join("mcp.json"))
 }
 
-/// Read `<agentDir>/settings.json` strictly read-only (symlink-rejected, capped at 256 KiB)
-/// to check for a custom `"sessionDir"` setting.
+/// Read `<agentDir>/settings.json` strictly read-only (`O_NOFOLLOW` symlink-rejected,
+/// capped at 256 KiB) to check for a custom `"sessionDir"` setting.
 fn read_settings_session_dir(agent_dir: &Path) -> Option<PathBuf> {
     let settings_path = agent_dir.join("settings.json");
-    let file = platform::open_regular(&settings_path).ok()?;
-    let mut raw = Vec::new();
-    file.take(MAX_SETTINGS_JSON_BYTES + 1)
-        .read_to_end(&mut raw)
-        .ok()?;
-    if raw.len() as u64 > MAX_SETTINGS_JSON_BYTES {
-        return None;
-    }
+    let raw = platform::read_regular_under_root(
+        agent_dir,
+        &settings_path,
+        MAX_SETTINGS_JSON_BYTES as usize,
+    )
+    .ok()?;
     let text = std::str::from_utf8(&raw).ok()?;
     let stripped = text.strip_prefix('\u{feff}').unwrap_or(text);
     let doc: Value = serde_json::from_str(stripped).ok()?;
@@ -97,7 +94,8 @@ fn read_settings_session_dir(agent_dir: &Path) -> Option<PathBuf> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())?;
-    Some(expand_tilde_path(dir))
+    let expanded = expand_tilde_path(dir);
+    expanded.is_absolute().then_some(expanded)
 }
 
 /// Resolve Pi session root directories in documented precedence order:
@@ -203,6 +201,18 @@ pub struct PiParser {
 impl PiParser {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn prime_header_line(&mut self, file: &Path, line: &[u8]) {
+        let Ok(doc) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if matches!(
+            doc.get("type").and_then(Value::as_str),
+            Some("session" | "model_change" | "thinking_level_change" | "session_info")
+        ) {
+            let _ = self.process_line(file, line, false);
+        }
     }
 
     fn process_line(&mut self, file: &Path, line: &[u8], emit: bool) -> Vec<NewEvent> {
@@ -381,7 +391,7 @@ impl SessionParser for PiParser {
     }
 
     fn prime_line(&mut self, file: &Path, line: &[u8]) {
-        let _ = self.process_line(file, line, false);
+        self.prime_header_line(file, line);
     }
 
     fn prime_tail_line(&mut self, file: &Path, line: &[u8]) {
@@ -602,6 +612,8 @@ fn handle_tool_result_message(
         &tool_name,
         is_error,
         raw_duration_ms.is_none(),
+        false,
+        raw_duration_ms,
         &output_text,
     );
 
@@ -649,10 +661,13 @@ fn handle_tool_result_message(
         .map(|p| p.scope.clone())
         .filter(|s| !s.ids.is_empty())
         .unwrap_or_else(|| state.scope.clone());
-    let effective_cwd = pending
-        .as_ref()
-        .and_then(|p| p.cwd.clone())
-        .or_else(|| state.cwd.clone());
+    let effective_cwd = pending.as_ref().and_then(|p| p.cwd.clone()).or_else(|| {
+        if !state.scope.ids.is_empty() {
+            state.cwd.clone()
+        } else {
+            None
+        }
+    });
     let project_id = effective_scope.primary_id();
 
     let ts_ms = pending.as_ref().map(|p| p.started_ms).unwrap_or(msg_ts_ms);
@@ -781,7 +796,14 @@ fn build_nested_call_event(
         ),
         "cancelled" => (HostStatus::Cancelled, Some(true), None, Some("cancelled")),
         "unfinished" => (HostStatus::Incomplete, Some(true), None, Some("incomplete")),
-        _ => classify_pi_tool_result(&tool_name, true, duration_ms.is_none(), err_text),
+        _ => classify_pi_tool_result(
+            &tool_name,
+            true,
+            duration_ms.is_none(),
+            true,
+            duration_ms,
+            err_text,
+        ),
     };
 
     let output_blob = if !err_text.is_empty() {
@@ -1007,6 +1029,8 @@ fn classify_pi_tool_result(
     tool_name: &str,
     is_error: bool,
     duration_absent: bool,
+    is_nested: bool,
+    duration_ms: Option<i64>,
     output_text: &str,
 ) -> (HostStatus, Option<bool>, Option<i32>, Option<&'static str>) {
     let is_shell = matches!(tool_name, "bash" | "powershell");
@@ -1019,11 +1043,20 @@ fn classify_pi_tool_result(
 
     let trimmed = output_text.trim();
     let last_line = trailing_nonempty_line(trimmed);
+    // Only inspect the final `Script error:\n` block emitted by `codemode/execute.js:557`
+    // so earlier script stdout (`console.log(...)`) cannot spoof Timeout or Cancelled.
+    let codemode_err_tail = is_codemode
+        .then(|| {
+            output_text
+                .rsplit_once("Script error:\n")
+                .map(|(_, tail)| tail.trim_start())
+        })
+        .flatten();
 
     // 1. Aborted / Cancelled
     if trimmed == "Operation aborted"
         || (is_shell && last_line == "Command aborted")
-        || (is_codemode && output_text.contains("Script error:\nScript aborted:"))
+        || codemode_err_tail.is_some_and(|t| t.starts_with("Script aborted:"))
     {
         return (HostStatus::Cancelled, Some(true), None, Some("cancelled"));
     }
@@ -1033,14 +1066,20 @@ fn classify_pi_tool_result(
         let exit_code = parse_timeout_shell_exit_code(last_line);
         return (HostStatus::Timeout, Some(true), exit_code, Some("timeout"));
     }
-    if is_codemode && output_text.contains("Script error:\nScript timed out:") {
+    if codemode_err_tail.is_some_and(|t| t.starts_with("Script timed out:")) {
         return (HostStatus::Timeout, Some(true), None, Some("timeout"));
     }
 
-    // 3. Structural pre-execution block / denial (`beforeToolCall` `{ block: true }`)
-    // Only when `durationMs` is absent (`prepareToolCall` returned immediately without
-    // entering `executePreparedToolCall`), preventing false `Denied` on OS `EACCES`.
-    if duration_absent && is_pi_blocked_text(trimmed) {
+    // 3. Structural pre-execution block / denial (`beforeToolCall` `{ block: true }`).
+    // Top-level calls omit `durationMs` in `prepareToolCall`; `NestedCallRecorder` always
+    // stamps `durationMs` (typically 0..=5ms), while Pi's exact framework sentinels
+    // (`"Tool execution was blocked"`, `"Extension failed, blocking execution:..."`)
+    // are unambiguous regardless. OS `EACCES` / bare `"Permission denied"` stay `Failed`.
+    let lower = trimmed.to_ascii_lowercase();
+    let is_framework_block = lower == "tool execution was blocked"
+        || lower.starts_with("extension failed, blocking execution:");
+    let nested_fast_block = is_nested && duration_ms.unwrap_or(0) <= 5;
+    if (is_framework_block || duration_absent || nested_fast_block) && is_pi_blocked_text(trimmed) {
         return (HostStatus::Denied, Some(true), None, Some("denied"));
     }
 
@@ -2195,5 +2234,162 @@ mod tests {
         let tmp2 = tempfile::tempdir().unwrap();
         std::fs::write(tmp2.path().join("settings.json"), "{bad json").unwrap();
         assert_eq!(read_settings_session_dir(tmp2.path()), None);
+
+        // Relative sessionDir (e.g. "./sessions" or ".") MUST be rejected!
+        let tmp3 = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp3.path().join("settings.json"),
+            r#"{"sessionDir": "./relative-sessions"}"#,
+        )
+        .unwrap();
+        assert_eq!(read_settings_session_dir(tmp3.path()), None);
+
+        std::fs::write(tmp3.path().join("settings.json"), r#"{"sessionDir": "."}"#).unwrap();
+        assert_eq!(read_settings_session_dir(tmp3.path()), None);
+
+        // Symlinked settings.json MUST be rejected via O_NOFOLLOW!
+        #[cfg(unix)]
+        {
+            let tmp4 = tempfile::tempdir().unwrap();
+            let real = tmp.path().join("settings.json");
+            std::os::unix::fs::symlink(&real, tmp4.path().join("settings.json")).unwrap();
+            assert_eq!(
+                read_settings_session_dir(tmp4.path()),
+                None,
+                "symlinked settings.json must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn teardown_regressions_nested_denial_codemode_spoof_and_header_only_prime() {
+        let mut parser = PiParser::new();
+        let store = Store::ephemeral().unwrap();
+        let file = Path::new("/tmp/pi-teardown-reg.jsonl");
+
+        // 1. Header-only prime_line MUST NOT populate pending_calls from head assistant messages!
+        let h = header_line("s_reg", "2026-12-13T10:00:00Z", "/tmp/proj", None);
+        let head_assistant = serde_json::json!({
+            "type": "message",
+            "id": "ha1",
+            "timestamp": "2026-12-13T10:00:01Z",
+            "message": {
+                "role": "assistant",
+                "timestamp": 1765620001000i64,
+                "content": [{ "type": "toolCall", "id": "stale_head_tc", "name": "bash", "arguments": { "command": "echo stale" } }]
+            }
+        })
+        .to_string();
+        parser.prime_line(file, h.as_bytes());
+        parser.prime_line(file, head_assistant.as_bytes());
+        assert!(
+            parser.files[file].pending_calls.is_empty(),
+            "prime_line must only load header/session metadata, never populate stale pending_calls"
+        );
+
+        // 2. Codemode nested `beforeToolCall` blocked calls (with `durationMs: 0`) -> Denied,
+        //    while nested OS `EACCES` (with `durationMs: 1`) -> Failed (never false Denied!).
+        let nested_res = serde_json::json!({
+            "type": "message",
+            "id": "r_nb",
+            "timestamp": "2026-12-13T10:00:02Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": "cm_nb",
+                "toolName": "codemode",
+                "content": [{ "type": "text", "text": "Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\nError: blocked" }],
+                "nestedCalls": {
+                    "complete": true,
+                    "calls": [
+                        { "id": "cm_nb/1", "name": "bash", "status": "error", "arguments": { "command": "rm -rf /" }, "durationMs": 0, "error": "Tool execution was blocked" },
+                        { "id": "cm_nb/2", "name": "bash", "status": "error", "arguments": { "command": "sudo x" }, "durationMs": 1, "error": "Blocked by policy: no sudo" },
+                        { "id": "cm_nb/3", "name": "read", "status": "error", "arguments": { "path": "/etc/shadow" }, "durationMs": 1, "error": "EACCES: permission denied, open '/etc/shadow'" }
+                    ]
+                },
+                "isError": true,
+                "durationMs": 50,
+                "timestamp": 1765620002000i64
+            }
+        })
+        .to_string();
+        let evs = parser.parse_line(file, nested_res.as_bytes());
+        store.ingest_batch(evs).unwrap();
+
+        assert_eq!(
+            store
+                .find_by_call_id("cm_nb/1")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Denied
+        );
+        assert_eq!(
+            store
+                .find_by_call_id("cm_nb/2")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Denied
+        );
+        assert_eq!(
+            store
+                .find_by_call_id("cm_nb/3")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Failed
+        );
+
+        // 3. Codemode stdout spoofing "Script error:\nScript timed out:" before a normal JS error
+        //    MUST resolve to HostStatus::Failed (NOT Timeout!), while genuine timeout/abort work.
+        let make_cm_err = |id: &str, text: &str| {
+            serde_json::json!({
+                "type": "message",
+                "id": id,
+                "timestamp": "2026-12-13T10:00:03Z",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": id,
+                    "toolName": "codemode",
+                    "content": [{ "type": "text", "text": text }],
+                    "isError": true,
+                    "durationMs": 100,
+                    "timestamp": 1765620003000i64
+                }
+            })
+            .to_string()
+        };
+        let spoof = parser.parse_line(
+            file,
+            make_cm_err(
+                "cm_spoof",
+                "Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\nScript timed out: fake log\nScript error:\nReferenceError: foo is not defined",
+            )
+            .as_bytes(),
+        );
+        assert_eq!(spoof[0].host_status, Some(HostStatus::Failed));
+
+        let real_to = parser.parse_line(
+            file,
+            make_cm_err(
+                "cm_to",
+                "Script failed\nWall time 5.0 seconds\nOutput:\nScript error:\nScript timed out: Execution timed out after 5000 ms",
+            )
+            .as_bytes(),
+        );
+        assert_eq!(real_to[0].host_status, Some(HostStatus::Timeout));
+
+        let real_ab = parser.parse_line(
+            file,
+            make_cm_err(
+                "cm_ab",
+                "Script failed\nWall time 0.4 seconds\nOutput:\nScript error:\nScript aborted: Execution aborted",
+            )
+            .as_bytes(),
+        );
+        assert_eq!(real_ab[0].host_status, Some(HostStatus::Cancelled));
     }
 }

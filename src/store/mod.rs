@@ -544,17 +544,20 @@ impl Store {
                     }
 
                     // Completing an in-flight `Running` call: preserve existing `tool_name`,
-                    // `summary`, and `Diff` input blob instead of clobbering on restart.
-                    let merged_summary = if !summary.is_empty() {
+                    // richer `summary` (e.g. `bash: cargo build` when a deep cold restart
+                    // sends only bare `bash (exit 101)`), and `Diff` input blob.
+                    let effective_tool =
+                        item.tool_name.as_deref().or(existing.tool_name.as_deref());
+                    let preserve_richer_existing = existing.summary.contains(": ")
+                        && is_bare_tool_summary(&summary, effective_tool);
+                    let merged_summary = if !summary.is_empty() && !preserve_richer_existing {
                         summary
-                    } else if let Some(code) = item.exit_code.filter(|&c| c != 0) {
-                        if existing.summary.contains("(exit ") {
-                            existing.summary.clone()
-                        } else {
-                            format!("{} (exit {code})", existing.summary)
-                        }
                     } else {
-                        existing.summary.clone()
+                        append_missing_terminal_suffix(
+                            &existing.summary,
+                            item.exit_code,
+                            item.host_status,
+                        )
                     };
                     let derived_duration = if item.host_status == Some(HostStatus::Running) {
                         item.duration_ms
@@ -1319,6 +1322,47 @@ fn host_status_rank(s: Option<HostStatus>) -> u8 {
         Some(HostStatus::Cancelled | HostStatus::Incomplete) => 2,
         Some(HostStatus::Failed | HostStatus::Denied | HostStatus::Timeout) => 3,
     }
+}
+
+fn is_bare_tool_summary(summary: &str, tool_name: Option<&str>) -> bool {
+    let trimmed = summary.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(tn) = tool_name.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    if trimmed == tn {
+        return true;
+    }
+    trimmed
+        .strip_prefix(tn)
+        .is_some_and(|rest| rest.starts_with(" (") && rest.ends_with(')'))
+}
+
+fn append_missing_terminal_suffix(
+    base: &str,
+    exit_code: Option<i32>,
+    host_status: Option<HostStatus>,
+) -> String {
+    if let Some(code) = exit_code.filter(|&c| c != 0) {
+        if base.contains("(exit ") {
+            return base.to_string();
+        }
+        return format!("{base} (exit {code})");
+    }
+    let tag = match host_status {
+        Some(HostStatus::Denied) => Some("(denied)"),
+        Some(HostStatus::Timeout) => Some("(timeout)"),
+        Some(HostStatus::Cancelled) => Some("(cancelled)"),
+        _ => None,
+    };
+    if let Some(t) = tag
+        && !base.contains(t)
+    {
+        return format!("{base} {t}");
+    }
+    base.to_string()
 }
 
 fn fetch_blob(conn: &Connection, id: &str) -> rusqlite::Result<Option<Blob>> {
