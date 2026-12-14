@@ -67,8 +67,11 @@ pub fn spawn_cursor_vscdb_watcher(
     spawn_sqlite_wal_watcher(
         "cursor vscdb",
         move || {
-            let parent = target.parent().map(Path::to_path_buf);
-            (parent, vec![target.clone()])
+            let parents = target
+                .parent()
+                .map(|p| vec![p.to_path_buf()])
+                .unwrap_or_default();
+            (parents, vec![target.clone()])
         },
         move |dbs| {
             let Some(path) = dbs.first() else {

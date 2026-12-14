@@ -1073,6 +1073,98 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     )
     .unwrap();
 
+    // 6. Hermes multi-profile SQLite DBs (`~/.hermes/state.db` + `profiles/work/state.db`) + `config.yaml`
+    let hermes_home = home.join(".hermes");
+    let hermes_work_dir = hermes_home.join("profiles/work");
+    fs::create_dir_all(&hermes_work_dir).unwrap();
+    let hermes_db = hermes_home.join("state.db");
+    let hermes_work_db = hermes_work_dir.join("state.db");
+    let seed_hermes_db = |db: &std::path::Path, sid: &str, call_id: &str, profile: &str| {
+        let h_conn = Connection::open(db).unwrap();
+        h_conn
+            .execute_batch(
+                "CREATE TABLE sessions (
+                   id TEXT PRIMARY KEY,
+                   source TEXT NOT NULL,
+                   model TEXT,
+                   model_config TEXT,
+                   parent_session_id TEXT,
+                   started_at REAL NOT NULL,
+                   title TEXT,
+                   cwd TEXT,
+                   git_branch TEXT,
+                   git_repo_root TEXT,
+                   profile_name TEXT
+                 );
+                 CREATE TABLE messages (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   session_id TEXT NOT NULL,
+                   role TEXT NOT NULL,
+                   content TEXT,
+                   tool_call_id TEXT,
+                   tool_calls TEXT,
+                   tool_name TEXT,
+                   timestamp REAL NOT NULL,
+                   finish_reason TEXT,
+                   effect_disposition TEXT
+                 );
+                 CREATE INDEX idx_messages_session_id ON messages(session_id, id);",
+            )
+            .unwrap();
+        let now_sec = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        h_conn
+            .execute(
+                "INSERT INTO sessions (id, source, model, started_at, title, cwd, git_branch, profile_name)
+                 VALUES (?1, 'cli', 'claude-sonnet-4-6', ?2, 'Hermes check', ?3, 'main', ?4)",
+                params![sid, now_sec - 2.0, canon_repo.display().to_string(), profile],
+            )
+            .unwrap();
+        let tc = serde_json::json!([{
+            "id": call_id,
+            "type": "function",
+            "function": {
+                "name": "terminal",
+                "arguments": "{\"command\":\"cargo check\"}"
+            }
+        }]);
+        h_conn
+            .execute(
+                "INSERT INTO messages (session_id, role, tool_calls, timestamp)
+                 VALUES (?1, 'assistant', ?2, ?3)",
+                params![sid, tc.to_string(), now_sec - 1.0],
+            )
+            .unwrap();
+        h_conn
+            .execute(
+                "INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp)
+                 VALUES (?1, 'tool', '{\"output\":\"Finished\",\"exit_code\":0}', ?2, 'terminal', ?3)",
+                params![sid, call_id, now_sec],
+            )
+            .unwrap();
+    };
+    seed_hermes_db(
+        &hermes_db,
+        "hermes_ses_default",
+        "call_hermes_e2e_1",
+        "default",
+    );
+    seed_hermes_db(
+        &hermes_work_db,
+        "hermes_ses_work",
+        "call_hermes_e2e_2",
+        "work",
+    );
+    let hermes_before = fs::read(&hermes_db).unwrap();
+    let hermes_work_before = fs::read(&hermes_work_db).unwrap();
+    fs::write(
+        hermes_home.join("config.yaml"),
+        "model: claude-sonnet-4-6\nmcp_servers:\n  linear:\n    command: npx\n    args: [\"-y\", \"linear-mcp\"]\n",
+    )
+    .unwrap();
+
     let run_tail_under_256 = || {
         let mut child = Command::new("/bin/sh")
             .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
@@ -1082,7 +1174,9 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
             .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_manifests)
             .env("CURSOR_STATE_DB", &vscdb_path)
             .env("OPENCODE_DATA", &opencode_data)
+            .env("HERMES_HOME", &hermes_home)
             .env_remove("OPENCODE_DB_PATH")
+            .env_remove("HERMES_DB_PATH")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1090,7 +1184,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         std::thread::sleep(Duration::from_millis(900));
         assert!(
             child.try_wait().unwrap().is_none(),
-            "tt tail crashed under ulimit -n 256 with all 6 agent suites!"
+            "tt tail crashed under ulimit -n 256 with all 7 agent suites!"
         );
         let _ = child.kill();
         let out = child.wait_with_output().unwrap();
@@ -1101,7 +1195,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         );
     };
 
-    // Run 1: All 6 agent sources ingest cleanly under ulimit -n 256
+    // Run 1: All 7 agent sources ingest cleanly under ulimit -n 256
     run_tail_under_256();
     assert_eq!(
         fs::read(&vscdb_path).unwrap(),
@@ -1112,6 +1206,16 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         fs::read(&opencode_db).unwrap(),
         opencode_before,
         "tt must NEVER mutate OpenCode opencode.db"
+    );
+    assert_eq!(
+        fs::read(&hermes_db).unwrap(),
+        hermes_before,
+        "tt must NEVER mutate Hermes default state.db"
+    );
+    assert_eq!(
+        fs::read(&hermes_work_db).unwrap(),
+        hermes_work_before,
+        "tt must NEVER mutate Hermes profile state.db"
     );
 
     let q1 = Command::new(tt_bin())
@@ -1143,12 +1247,22 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         "antigravity",
         "cursor",
         "opencode",
+        "hermes",
     ] {
         assert!(
             sources.contains(expected),
             "missing expected source '{expected}' in project query; saw: {sources:?}"
         );
     }
+    let hermes_calls: HashSet<&str> = evs1
+        .iter()
+        .filter(|e| e["source_name"].as_str() == Some("hermes"))
+        .filter_map(|e| e["call_id"].as_str())
+        .collect();
+    assert!(
+        hermes_calls.contains("call_hermes_e2e_1") && hermes_calls.contains("call_hermes_e2e_2"),
+        "both default and named Hermes profile DBs must ingest: {hermes_calls:?}"
+    );
 
     // Verify Cursor Layer 1 + Layer 2 merged `tc_merge_1` into 1 failed event with exit_code=2!
     let cursor_merged: Vec<&Value> = evs1
@@ -1186,7 +1300,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         "restart duplicated already-checkpointed multi-agent events!"
     );
 
-    // Verify `tt doctor --json` reports all 6 agents cleanly and remains read-only
+    // Verify `tt doctor --json` reports all 7 agents cleanly and remains read-only
     let fresh_data = tmp.path().join("doctor-fresh");
     let doc_out = Command::new(tt_bin())
         .args(["doctor", "--json"])
@@ -1197,8 +1311,10 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         .env("CURSOR_STATE_DB", &vscdb_path)
         .env("OPENCODE_DATA", &opencode_data)
         .env("OPENCODE_CONFIG_DIR", &opencode_cfg_dir)
+        .env("HERMES_HOME", &hermes_home)
         .env_remove("OPENCODE_DB_PATH")
         .env_remove("OPENCODE_CONFIG")
+        .env_remove("HERMES_DB_PATH")
         .output()
         .unwrap();
     assert!(doc_out.status.success());
@@ -1213,10 +1329,20 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     assert_eq!(rep["opencode_sessions_found"], 1);
     assert_eq!(rep["opencode_dbs_found"], 1);
     assert!(rep["opencode_db_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(rep["hermes_sessions_found"], 2);
+    assert_eq!(rep["hermes_dbs_found"], 2);
+    assert!(rep["hermes_db_bytes"].as_u64().unwrap() > 0);
     assert!(
         !opencode_data.join("opencode.db-wal").exists()
             && !opencode_data.join("opencode.db-shm").exists(),
         "tt doctor and read-only OpenCode watch must not create -wal/-shm sidecars on closed DB"
+    );
+    assert!(
+        !hermes_home.join("state.db-wal").exists()
+            && !hermes_home.join("state.db-shm").exists()
+            && !hermes_work_dir.join("state.db-wal").exists()
+            && !hermes_work_dir.join("state.db-shm").exists(),
+        "tt doctor and read-only Hermes watch must not create -wal/-shm sidecars on closed DBs"
     );
     let has_oc_mcp = rep["mcp_configs_found"]
         .as_array()
@@ -1226,6 +1352,15 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     assert!(
         has_oc_mcp,
         "tt doctor should discover OpenCode JSONC MCP config: {rep}"
+    );
+    let has_hermes_mcp = rep["mcp_configs_found"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["label"] == "Hermes" && c["servers_total"] == 1 && c["servers_wrapped"] == 0);
+    assert!(
+        has_hermes_mcp,
+        "tt doctor should discover Hermes config.yaml MCP config: {rep}"
     );
     assert!(
         !fresh_data.exists(),
@@ -2248,4 +2383,319 @@ fn opencode_live_wal_in_place_update_streams_and_inspects_cleanly() {
     assert!(q.status.success());
     let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
     assert_eq!(qdoc["events"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn hermes_live_wal_running_to_terminal_streams_and_inspects_cleanly() {
+    use rusqlite::{Connection, params};
+    use std::{fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("tt-data");
+    let sock = tmp.path().join("tt.sock");
+    let repo = tmp.path().join("hermes-app");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+
+    let hermes_db = tmp.path().join("state.db");
+    let conn = Connection::open(&hermes_db).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         CREATE TABLE sessions (
+           id TEXT PRIMARY KEY,
+           source TEXT NOT NULL,
+           model TEXT,
+           model_config TEXT,
+           parent_session_id TEXT,
+           started_at REAL NOT NULL,
+           title TEXT,
+           cwd TEXT,
+           git_branch TEXT,
+           git_repo_root TEXT,
+           profile_name TEXT
+         );
+         CREATE TABLE messages (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           session_id TEXT NOT NULL,
+           role TEXT NOT NULL,
+           content TEXT,
+           tool_call_id TEXT,
+           tool_calls TEXT,
+           tool_name TEXT,
+           timestamp REAL NOT NULL,
+           finish_reason TEXT,
+           effect_disposition TEXT
+         );
+         CREATE INDEX idx_messages_session_id ON messages(session_id, id);",
+    )
+    .unwrap();
+
+    let mut tail = Command::new(tt_bin())
+        .args(["tail", "--source", "hermes", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("HERMES_DB_PATH", &hermes_db)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Give watcher a brief beat to attach WAL watches, then write an assistant
+    // `tool_calls` row (`Running`), followed by its `role = 'tool'` failure row.
+    std::thread::sleep(Duration::from_millis(350));
+    let t0 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    conn.execute(
+        "INSERT INTO sessions (id, source, model, started_at, title, cwd, git_branch, profile_name)
+         VALUES ('ses_hermes_live', 'cli', 'claude-sonnet-4-6', ?1, 'Live Hermes WAL', ?2, 'main', 'default')",
+        params![t0, canon_repo.display().to_string()],
+    )
+    .unwrap();
+    let tc_doc = serde_json::json!([{
+        "id": "call_hermes_live_wal",
+        "type": "function",
+        "function": {
+            "name": "terminal",
+            "arguments": serde_json::json!({
+                "command": "GH_TOKEN=ghp_1234567890abcdef1234567890abcdef1234 cargo test"
+            }).to_string()
+        }
+    }]);
+    conn.execute(
+        "INSERT INTO messages (session_id, role, tool_calls, timestamp)
+         VALUES ('ses_hermes_live', 'assistant', ?1, ?2)",
+        params![tc_doc.to_string(), t0],
+    )
+    .unwrap();
+
+    std::thread::sleep(Duration::from_millis(350));
+    let res_doc = serde_json::json!({
+        "output": "panicked at src/main.rs:42\nExit code: 101",
+        "exit_code": 101
+    });
+    conn.execute(
+        "INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp)
+         VALUES ('ses_hermes_live', 'tool', ?1, 'call_hermes_live_wal', 'terminal', ?2)",
+        params![res_doc.to_string(), t0 + 0.35],
+    )
+    .unwrap();
+
+    std::thread::sleep(Duration::from_millis(450));
+    let _ = tail.kill();
+    let _ = tail.wait_with_output();
+
+    let inspect = Command::new(tt_bin())
+        .args(["inspect", "call_hermes_live_wal", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(
+        inspect.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
+    let detail: Value = serde_json::from_slice(&inspect.stdout).unwrap();
+    assert_eq!(detail["event"]["source_name"], "hermes");
+    assert_eq!(detail["event"]["verdict"], "failed");
+    assert_eq!(detail["event"]["exit_code"], 101);
+    assert_eq!(detail["event"]["duration_ms"], 350);
+    let cmd_text = detail["input"]["content"].as_str().unwrap();
+    assert!(!cmd_text.contains("ghp_1234567890"));
+    assert!(cmd_text.contains("[REDACTED:"));
+
+    // Query project must contain exactly ONE upserted row for `call_hermes_live_wal`.
+    let q = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--source",
+            "hermes",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(qdoc["events"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn hermes_root_worktrees_match_main_repo_and_linked_worktree_without_leaking_siblings() {
+    use rusqlite::{Connection, params};
+    use std::{collections::HashSet, fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("tt-data");
+    let sock = tmp.path().join("tt.sock");
+    fs::create_dir_all(&home).unwrap();
+
+    let main_repo = tmp.path().join("main-repo");
+    let git_wt_lane = main_repo.join(".git/worktrees/lane-z");
+    let git_wt_other = main_repo.join(".git/worktrees/other-z");
+    fs::create_dir_all(&git_wt_lane).unwrap();
+    fs::create_dir_all(&git_wt_other).unwrap();
+
+    let wt_lane = tmp.path().join("wt-lane-z");
+    fs::create_dir_all(wt_lane.join("src")).unwrap();
+    fs::write(
+        wt_lane.join(".git"),
+        format!("gitdir: {}\n", git_wt_lane.display()),
+    )
+    .unwrap();
+
+    let wt_other = tmp.path().join("wt-other-z");
+    fs::create_dir_all(&wt_other).unwrap();
+    fs::write(
+        wt_other.join(".git"),
+        format!("gitdir: {}\n", git_wt_other.display()),
+    )
+    .unwrap();
+
+    let hermes_db = tmp.path().join("state.db");
+    {
+        let conn = Connection::open(&hermes_db).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE sessions (
+               id TEXT PRIMARY KEY,
+               source TEXT NOT NULL,
+               model TEXT,
+               model_config TEXT,
+               parent_session_id TEXT,
+               started_at REAL NOT NULL,
+               title TEXT,
+               cwd TEXT,
+               git_branch TEXT,
+               git_repo_root TEXT,
+               profile_name TEXT
+             );
+             CREATE TABLE messages (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               session_id TEXT NOT NULL,
+               role TEXT NOT NULL,
+               content TEXT,
+               tool_call_id TEXT,
+               tool_calls TEXT,
+               tool_name TEXT,
+               timestamp REAL NOT NULL,
+               effect_disposition TEXT
+             );
+             CREATE INDEX idx_messages_session_id ON messages(session_id, id);",
+        )
+        .unwrap();
+        let t0 = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let root_cfg = serde_json::json!({
+            "_worktrees": [{ "path": wt_lane.display().to_string(), "subagent_id": "sub_z", "branch": "feat/lane-z" }]
+        });
+        conn.execute(
+            "INSERT INTO sessions VALUES ('s_root','cli','sonnet',?1,NULL,?2,'Root',?3,'main',?3,'default')",
+            params![root_cfg.to_string(), t0, main_repo.display().to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO sessions VALUES ('s_sub','subagent','sonnet','{\"_delegate_from\":\"s_root\",\"_subagent_id\":\"sub_z\"}','s_root',?1,'Sub',?2,'main',?2,'default')",
+            params![t0 + 0.1, main_repo.display().to_string()],
+        )
+        .unwrap();
+        let tc_root = serde_json::json!([{
+            "id": "call_root_only",
+            "type": "function",
+            "function": { "name": "terminal", "arguments": "{\"command\":\"cargo check\"}" }
+        }]);
+        conn.execute(
+            "INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s_root','assistant',?1,?2)",
+            params![tc_root.to_string(), t0 + 0.2],
+        )
+        .unwrap();
+        let tc_sub = serde_json::json!([{
+            "id": "call_sub_wt",
+            "type": "function",
+            "function": { "name": "terminal", "arguments": "{\"command\":\"git status\"}" }
+        }]);
+        conn.execute(
+            "INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s_sub','assistant',?1,?2)",
+            params![tc_sub.to_string(), t0 + 0.3],
+        )
+        .unwrap();
+    }
+
+    let mut tail = Command::new(tt_bin())
+        .args(["tail", "--source", "hermes", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("HERMES_DB_PATH", &hermes_db)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(650));
+    let _ = tail.kill();
+    let _ = tail.wait_with_output();
+
+    let query_ids = |dir: &std::path::Path| -> HashSet<String> {
+        let out = Command::new(tt_bin())
+            .args([
+                "query",
+                "--project",
+                dir.to_str().unwrap(),
+                "--source",
+                "hermes",
+                "--json",
+            ])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        doc["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["call_id"].as_str().map(str::to_string))
+            .collect()
+    };
+
+    // 1. Main repo sees BOTH root and delegated subagent worktree events.
+    let main_ids = query_ids(&main_repo);
+    assert!(
+        main_ids.contains("call_root_only") && main_ids.contains("call_sub_wt"),
+        "main repo must see root + subagent worktree events: {main_ids:?}"
+    );
+
+    // 2. Linked worktree (and its nested subdir!) sees ONLY its own subagent worktree event
+    //    and MUST NOT leak `call_root_only` from main repo.
+    for target in [wt_lane.as_path(), wt_lane.join("src").as_path()] {
+        let wt_ids = query_ids(target);
+        assert_eq!(
+            wt_ids,
+            HashSet::from(["call_sub_wt".to_string()]),
+            "querying {} must match worktree event without leaking main-repo calls: {wt_ids:?}",
+            target.display()
+        );
+    }
+
+    // 3. Unrelated sibling worktree sees zero events (strict isolation).
+    let other_ids = query_ids(&wt_other);
+    assert!(
+        other_ids.is_empty(),
+        "unrelated manual worktree must stay isolated: {other_ids:?}"
+    );
 }

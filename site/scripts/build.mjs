@@ -48,7 +48,7 @@ const body = readFileSync(new URL("home/index.html", base), "utf8").replace(
   },
 );
 const title = "Tell-Tail — tail -f for agents";
-const description = "You tail your logs. Now tail every agent. Watch Codex, Claude Code, Antigravity, Cursor, OpenCode, MCP servers, and local app logs in one searchable SQLite flight recorder.";
+const description = "You tail your logs. Now tail every agent. Watch Codex, Claude Code, Antigravity, Cursor, OpenCode, Hermes, MCP servers, and local app logs in one searchable SQLite flight recorder.";
 const ogAlt = `You tail your logs. Now tail every agent. Tell-Tail v${tellTail.version} — single Rust binary with live Watch TUI, Web UI, 6-pass secret scrubbing, and SQLite FTS5.`;
 const canonical = tellTail.websiteUrl + "/";
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${title}</title><meta name="description" content="${e(description)}"><link rel="canonical" href="${canonical}"><meta property="og:title" content="${title}"><meta property="og:description" content="${e(description)}"><meta property="og:type" content="website"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${tellTail.websiteUrl + tellTailSocialUrl}"><meta property="og:image:alt" content="${e(ogAlt)}"><meta name="twitter:card" content="summary_large_image">${preview ? '<meta name="robots" content="noindex,follow">' : ""}<link rel="icon" href="/assets/tell-tail/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="${tellTailStyleUrl}"><script src="${tellTailScriptUrl}" defer></script></head><body>${body}</body></html>`;

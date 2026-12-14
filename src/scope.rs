@@ -46,6 +46,7 @@ impl ProjectId {
 pub struct ProjectScope {
     pub ids: Vec<ProjectId>,
     pub worktree_name: Option<String>,
+    worktree_root: Option<PathBuf>,
     has_git_root: bool,
 }
 
@@ -60,6 +61,7 @@ impl ProjectScope {
         let mut ids = Vec::new();
         let mut has_git_root = false;
         let mut worktree_name = None;
+        let mut worktree_root = None;
 
         for (idx, dir) in path.ancestors().take(32).enumerate() {
             // Never walk up to filesystem root `/` or above `$HOME` unless `cwd` itself is that dir.
@@ -81,15 +83,20 @@ impl ProjectScope {
                 // while:
                 // 1) crossing submodule `.git` files (`gitdir: .../modules/...`) so a
                 //    monorepo root sees calls inside its submodules;
-                // 2) mapping agent-managed Claude worktrees (`.claude/worktrees/<name>`,
-                //    `~/.claude-worktrees/...`) back to their enclosing main repository
-                //    while keeping manual sibling worktrees isolated.
+                // 2) mapping agent-managed worktrees (`.claude/worktrees/<name>`,
+                //    `~/.claude-worktrees/...`, `.worktrees/<name>`) back to their
+                //    enclosing main repository while keeping manual sibling worktrees
+                //    isolated (recording `worktree_root` so direct worktree queries
+                //    match calls whose `cwd` ran inside that worktree).
                 if meta.is_dir() {
                     has_git_root = true;
                     break;
                 }
                 if is_submodule_gitfile(&dot_git) {
                     continue;
+                }
+                if is_linked_worktree_gitfile(&dot_git) {
+                    worktree_root = Some(dir.to_path_buf());
                 }
                 if let Some((main_repo, wt_name)) = resolve_managed_worktree_repo(dir, &dot_git) {
                     worktree_name = Some(wt_name);
@@ -108,6 +115,7 @@ impl ProjectScope {
         Self {
             ids,
             worktree_name,
+            worktree_root,
             has_git_root,
         }
     }
@@ -118,6 +126,19 @@ impl ProjectScope {
 
     pub fn has_git_root(&self) -> bool {
         self.has_git_root
+    }
+
+    /// Directory prefix for indexed `events.cwd` matching in `tt query` / `tt watch` / `--web`:
+    /// - Non-Git directories match events under `canonical_target`.
+    /// - Linked Git worktrees match events whose `cwd` ran inside the canonical `worktree_root`
+    ///   (so watching/querying a linked worktree sees subagent/worktree calls even when their
+    ///   `project_id` is anchored onto the main repo, without leaking main-repo calls!).
+    pub fn cwd_match_prefix(&self, canonical_target: &Path) -> Option<String> {
+        if let Some(wt_root) = &self.worktree_root {
+            return Some(wt_root.to_string_lossy().into_owned());
+        }
+        (!self.has_git_root && canonical_target.is_dir())
+            .then(|| canonical_target.to_string_lossy().into_owned())
     }
 
     /// Anchor this scope on an enclosing main repository (e.g. a Claude Desktop Code
@@ -162,12 +183,22 @@ fn is_submodule_gitfile(dot_git: &Path) -> bool {
     })
 }
 
-fn is_managed_claude_worktree_dir(dir: &Path) -> bool {
+fn is_linked_worktree_gitfile(dot_git: &Path) -> bool {
+    std::fs::read_to_string(dot_git).ok().is_some_and(|text| {
+        text.trim().starts_with("gitdir:")
+            && (text.contains("/worktrees/") || text.contains("\\worktrees\\"))
+    })
+}
+
+fn is_managed_agent_worktree_dir(dir: &Path) -> bool {
     let comps: Vec<String> = dir
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
-    if comps.iter().any(|c| c == ".claude-worktrees") {
+    if comps
+        .iter()
+        .any(|c| c == ".claude-worktrees" || c == ".worktrees")
+    {
         return true;
     }
     comps
@@ -175,11 +206,11 @@ fn is_managed_claude_worktree_dir(dir: &Path) -> bool {
         .any(|w| w[0] == ".claude" && w[1] == "worktrees")
 }
 
-/// If `dir` is an agent-managed Claude worktree (e.g. `<repo>/.claude/worktrees/<name>`
-/// or `~/.claude-worktrees/<repo>/<name>`), resolve its `.git` file (`gitdir: .../.git/worktrees/<name>`)
-/// back to `(canonical_main_repo, worktree_name)`.
+/// If `dir` is an agent-managed worktree (e.g. `<repo>/.claude/worktrees/<name>`,
+/// `<repo>/.worktrees/<name>`, or `~/.claude-worktrees/<repo>/<name>`), resolve its
+/// `.git` file (`gitdir: .../.git/worktrees/<name>`) back to `(canonical_main_repo, worktree_name)`.
 fn resolve_managed_worktree_repo(dir: &Path, dot_git: &Path) -> Option<(PathBuf, String)> {
-    if !is_managed_claude_worktree_dir(dir) {
+    if !is_managed_agent_worktree_dir(dir) {
         return None;
     }
     let text = std::fs::read_to_string(dot_git).ok()?;
@@ -311,5 +342,20 @@ mod tests {
         assert_eq!(scope2.primary_id(), Some(repo_id.0.clone()));
         assert!(scope2.matches(&repo_id));
         assert_eq!(scope2.worktree_name.as_deref(), Some("feat-ext"));
+
+        // 3. Hermes `.worktrees/<lane>` managed worktree maps back to main repo too.
+        let git_wt_hermes = repo.join(".git/worktrees/lane-a");
+        fs::create_dir_all(&git_wt_hermes).unwrap();
+        let hermes_wt = repo.join(".worktrees/lane-a");
+        fs::create_dir_all(&hermes_wt).unwrap();
+        fs::write(
+            hermes_wt.join(".git"),
+            format!("gitdir: {}\n", git_wt_hermes.display()),
+        )
+        .unwrap();
+        let scope3 = ProjectScope::from_cwd(&hermes_wt);
+        assert_eq!(scope3.primary_id(), Some(repo_id.0.clone()));
+        assert_eq!(scope3.worktree_name.as_deref(), Some("lane-a"));
+        assert!(scope3.cwd_match_prefix(&hermes_wt).is_some());
     }
 }

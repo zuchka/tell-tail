@@ -29,7 +29,7 @@
       <h1 id="hero-title">You tail your logs. <em>Now tail every agent.</em></h1>
       <p class="tagline"><code>tail -f</code> for agents.</p>
       <p class="hero-lede">
-        Watch Codex, Claude Code, Claude Desktop, Antigravity, Cursor, OpenCode, MCP servers, and local app logs in one searchable timeline — with full diffs, exit codes, and 6-pass secret scrubbing before disk.
+        Watch Codex, Claude Code, Claude Desktop, Antigravity, Cursor, OpenCode, Hermes, MCP servers, and local app logs in one searchable timeline — with full diffs, exit codes, and 6-pass secret scrubbing before disk.
       </p>
     </div>
 
@@ -214,6 +214,16 @@
 
         <article class="card">
           <div class="card-top">
+            <h3>Hermes (CLI, TUI, Desktop &amp; Gateway)</h3>
+            <span class="tag tag-green">Passive (read-only)</span>
+          </div>
+          <div class="path-line">~/.hermes/state.db · profiles/*/state.db?mode=ro</div>
+          <p>PK-indexed read-only SQLite WAL tailing across Hermes v1–v35+ profiles, live tool lifecycles, diffs, MCP calls, worktrees, and delegated subagents.</p>
+          <p class="honest-note">Rescue fallback JSONLs are out of scope; <code>tt doctor</code> discovers <code>config.yaml</code> MCP servers read-only.</p>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
             <h3>Any MCP Server</h3>
             <span class="tag tag-violet">Key-scoped wrap</span>
           </div>
@@ -372,6 +382,7 @@ cargo test checkout_timeout -- --nocapture</div>
           <li><strong>Claude Desktop chat tab:</strong> Captures Claude Desktop <em>Code</em> sessions and wrapped MCP servers; the standalone chat-only tab writes no local JSONL transcripts.</li>
           <li><strong>Cursor Composer chat UI:</strong> Reads agent transcripts, MCP logs, and <code>state.vscdb</code> strictly read-only; opaque UI-only chat turns are not intercepted.</li>
           <li><strong>OpenCode scope:</strong> Targets OpenCode v1.2+ SQLite (<code>opencode.db</code> &amp; channel <code>opencode-*.db</code>) strictly read-only; pre-1.2 flat-file <code>storage/</code> is out of scope, and <code>tt mcp-wrap</code> for OpenCode’s <code>"mcp"</code> schema is planned for Phase 2.</li>
+          <li><strong>Hermes scope:</strong> Targets Hermes SQLite WAL (<code>state.db</code> &amp; active named profiles) strictly read-only across v1–v35+; rescue fallback JSONLs are out of scope, and <code>tt mcp-wrap</code> YAML rewriting for <code>config.yaml</code> is planned for Phase 2.</li>
           <li><strong>Passive capture cadence:</strong> Codex and Claude Code events land as the host flushes JSONL lines; install opt-in <code>tt setup claude</code> for sub-second Claude Code hook timing.</li>
         </ul>
       </div>

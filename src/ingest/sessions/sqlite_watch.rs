@@ -288,13 +288,13 @@ fn sync_watches_lazy(
     watcher: &mut Option<RecommendedWatcher>,
     signal: &Arc<(Mutex<WakeState>, Condvar)>,
     label: &'static str,
-    parent_dir: Option<&Path>,
+    parent_dirs: &[PathBuf],
     dbs: &[PathBuf],
     watched_targets: &mut HashMap<PathBuf, (u64, u64)>,
 ) -> io::Result<()> {
-    let mut desired: HashSet<PathBuf> = HashSet::with_capacity(1 + dbs.len() * 2);
-    if let Some(parent) = parent_dir {
-        desired.insert(parent.to_path_buf());
+    let mut desired: HashSet<PathBuf> = HashSet::with_capacity(parent_dirs.len() + dbs.len() * 2);
+    for parent in parent_dirs {
+        desired.insert(parent.clone());
     }
     for db in dbs {
         desired.insert(db.clone());
@@ -359,7 +359,7 @@ pub fn spawn_sqlite_wal_watcher<R, D>(
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<tokio::task::JoinHandle<()>>
 where
-    R: FnMut() -> (Option<PathBuf>, Vec<PathBuf>) + Send + 'static,
+    R: FnMut() -> (Vec<PathBuf>, Vec<PathBuf>) + Send + 'static,
     D: FnMut(&[PathBuf]) -> bool + Send + 'static,
 {
     let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
@@ -379,12 +379,12 @@ where
 
     let mut watcher: Option<RecommendedWatcher> = None;
     let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
-    let (init_parent, init_dbs) = resolve_targets();
+    let (init_parents, init_dbs) = resolve_targets();
     sync_watches_lazy(
         &mut watcher,
         &signal,
         label,
-        init_parent.as_deref(),
+        &init_parents,
         &init_dbs,
         &mut watched_targets,
     )?;
@@ -421,12 +421,12 @@ where
             if should_stop {
                 break;
             }
-            let (parent, dbs) = resolve_targets();
+            let (parents, dbs) = resolve_targets();
             let _ = sync_watches_lazy(
                 &mut watcher,
                 &signal,
                 label,
-                parent.as_deref(),
+                &parents,
                 &dbs,
                 &mut watched_targets,
             );
@@ -507,7 +507,7 @@ mod tests {
             &mut watcher,
             &signal,
             "test",
-            Some(&missing),
+            std::slice::from_ref(&missing),
             &[],
             &mut targets,
         )
@@ -523,7 +523,7 @@ mod tests {
             &mut watcher,
             &signal,
             "test",
-            Some(&missing),
+            std::slice::from_ref(&missing),
             &[],
             &mut targets,
         )
@@ -539,7 +539,7 @@ mod tests {
             &mut watcher,
             &signal,
             "test",
-            Some(&missing),
+            std::slice::from_ref(&missing),
             &[],
             &mut targets,
         )

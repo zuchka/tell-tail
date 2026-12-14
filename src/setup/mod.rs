@@ -21,6 +21,10 @@ use crate::{
             count_cursor_transcripts, default_cursor_global_vscdb_path,
             default_cursor_mcp_config_path, default_cursor_projects_dir,
         },
+        hermes::{
+            HermesWatchTarget, count_hermes_sessions, default_hermes_config_paths,
+            discover_hermes_db_paths, inspect_hermes_mcp_config,
+        },
         opencode::{
             OpenCodeWatchTarget, count_opencode_sessions, default_opencode_config_paths,
             discover_opencode_db_paths, inspect_opencode_mcp_config,
@@ -557,6 +561,10 @@ pub struct DoctorReport {
     pub opencode_dbs_found: usize,
     pub opencode_db_bytes: u64,
     pub opencode_sessions_found: usize,
+    pub hermes_db_path: Option<String>,
+    pub hermes_dbs_found: usize,
+    pub hermes_db_bytes: u64,
+    pub hermes_sessions_found: usize,
     pub mcp_configs_found: Vec<McpConfigStatus>,
 }
 
@@ -653,6 +661,20 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         .map(|p| count_opencode_sessions(p))
         .sum();
 
+    let hermes_dbs = discover_hermes_db_paths();
+    let hermes_dbs_found = hermes_dbs.len();
+    let hermes_primary = hermes_dbs
+        .first()
+        .cloned()
+        .or_else(|| HermesWatchTarget::resolve_default().map(|t| t.display_root()));
+    let hermes_db_bytes: u64 = hermes_dbs
+        .iter()
+        .filter_map(|p| std::fs::symlink_metadata(p).ok())
+        .filter(|m| !m.file_type().is_symlink() && m.is_file())
+        .map(|m| m.len())
+        .sum();
+    let hermes_sessions_found: usize = hermes_dbs.iter().map(|p| count_hermes_sessions(p)).sum();
+
     let mcp_configs_found = discover_mcp_configs_read_only();
 
     Ok(DoctorReport {
@@ -685,6 +707,10 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         opencode_dbs_found,
         opencode_db_bytes,
         opencode_sessions_found,
+        hermes_db_path: hermes_primary.map(|p| p.display().to_string()),
+        hermes_dbs_found,
+        hermes_db_bytes,
+        hermes_sessions_found,
         mcp_configs_found,
     })
 }
@@ -774,6 +800,19 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
         {
             out.push(McpConfigStatus {
                 label: "OpenCode".to_string(),
+                path: cfg_path.display().to_string(),
+                servers_total: total,
+                servers_wrapped: wrapped,
+            });
+        }
+    }
+
+    for (label, cfg_path) in default_hermes_config_paths() {
+        if let Some((total, wrapped)) = inspect_hermes_mcp_config(&cfg_path)
+            && total > 0
+        {
+            out.push(McpConfigStatus {
+                label,
                 path: cfg_path.display().to_string(),
                 servers_total: total,
                 servers_wrapped: wrapped,

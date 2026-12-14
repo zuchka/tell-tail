@@ -13,7 +13,7 @@ Install `tt`, open a terminal in any project directory, and run:
 tt
 ```
 
-Bare `tt` (or `tt .`) launches the responsive Watch TUI scoped to your current repository. Tell-Tail passively watches **Codex (CLI & Desktop)**, **Claude Code & Claude Desktop (Code)**, **Antigravity (Desktop, IDE & `agy` CLI)**, **Cursor IDE**, **OpenCode (CLI, TUI & Desktop)**, wrapped **MCP servers**, and local **`.log`** files—with zero global config mutations and zero open TCP ports.
+Bare `tt` (or `tt .`) launches the responsive Watch TUI scoped to your current repository. Tell-Tail passively watches **Codex (CLI & Desktop)**, **Claude Code & Claude Desktop (Code)**, **Antigravity (Desktop, IDE & `agy` CLI)**, **Cursor IDE**, **OpenCode (CLI, TUI & Desktop)**, **Hermes (CLI, TUI, Desktop & Gateway)**, wrapped **MCP servers**, and local **`.log`** files—with zero global config mutations and zero open TCP ports.
 
 ## Try synthetic data first
 

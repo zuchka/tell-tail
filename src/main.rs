@@ -25,6 +25,7 @@ use tell_tail::{
                 default_cursor_projects_dir,
             },
             cursor_vscdb::spawn_cursor_vscdb_watcher,
+            hermes::{HermesWatchTarget, discover_hermes_db_paths, spawn_hermes_db_watcher},
             opencode::{
                 OpenCodeWatchTarget, discover_opencode_db_paths, spawn_opencode_db_watcher,
             },
@@ -167,10 +168,10 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         "not found".to_string()
                     }
                 );
-                let oc_extra = if report.opencode_dbs_found > 1 {
-                    format!(" (+{} channel)", report.opencode_dbs_found - 1)
-                } else {
-                    String::new()
+                let oc_extra = match report.opencode_dbs_found.saturating_sub(1) {
+                    0 => String::new(),
+                    1 => " (+1 channel)".to_string(),
+                    n => format!(" (+{n} channels)"),
                 };
                 println!(
                     "  OpenCode:       {}{oc_extra} ({} sessions, db: {})",
@@ -178,6 +179,21 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     report.opencode_sessions_found,
                     if report.opencode_db_bytes > 0 {
                         format!("{} bytes, read-only", report.opencode_db_bytes)
+                    } else {
+                        "not found".to_string()
+                    }
+                );
+                let hermes_extra = match report.hermes_dbs_found.saturating_sub(1) {
+                    0 => String::new(),
+                    1 => " (+1 profile)".to_string(),
+                    n => format!(" (+{n} profiles)"),
+                };
+                println!(
+                    "  Hermes:         {}{hermes_extra} ({} sessions, db: {})",
+                    report.hermes_db_path.as_deref().unwrap_or("not found"),
+                    report.hermes_sessions_found,
+                    if report.hermes_db_bytes > 0 {
+                        format!("{} bytes, read-only", report.hermes_db_bytes)
                     } else {
                         "not found".to_string()
                     }
@@ -203,7 +219,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(
-                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, Cursor, and OpenCode work passively with zero setup)"
+                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, Cursor, OpenCode, and Hermes work passively with zero setup)"
                     ),
                 ));
             }
@@ -383,8 +399,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 Some(p) => {
                     let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
                     let scope = resolve_target_scope(&canon);
-                    let prefix = (!scope.has_git_root() && canon.is_dir())
-                        .then(|| canon.to_string_lossy().into_owned());
+                    let prefix = scope.cwd_match_prefix(&canon);
                     (scope.primary_id(), prefix)
                 }
                 None => (None, None),
@@ -634,8 +649,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let project_id_str = target_scope.as_ref().and_then(ProjectScope::primary_id);
             let project_path_prefix = target_scope
                 .as_ref()
-                .filter(|s| !s.has_git_root())
-                .map(|_| canonical_target.to_string_lossy().into_owned());
+                .and_then(|s| s.cwd_match_prefix(&canonical_target));
             let title = canonical_target
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -861,6 +875,13 @@ fn describe_agent_roots() -> Vec<String> {
             if exists { "passive" } else { "waiting" }
         ));
     }
+    if HermesWatchTarget::resolve_default().is_some() {
+        let exists = discover_hermes_db_paths().iter().any(|p| p.is_file());
+        parts.push(format!(
+            "Hermes ({})",
+            if exists { "passive" } else { "waiting" }
+        ));
+    }
     parts
 }
 
@@ -944,6 +965,12 @@ fn spawn_primary_agent_watchers(
             }
             if let Some(oc_target) = OpenCodeWatchTarget::resolve_default()
                 && let Ok(h) = spawn_opencode_db_watcher(oc_target, store.clone(), stop_rx.clone())
+            {
+                inner.push(h);
+            }
+            if let Some(hermes_target) = HermesWatchTarget::resolve_default()
+                && let Ok(h) =
+                    spawn_hermes_db_watcher(hermes_target, store.clone(), stop_rx.clone())
             {
                 inner.push(h);
             }
