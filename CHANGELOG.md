@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9.0
+
+Zero-mutation passive monitoring for **OpenCode**, **Hermes**, and **Pi**—bringing
+Tell-Tail to 8 auto-discovered coding agent harnesses—backed by a shared read-only
+SQLite WAL watcher, a multiplexed lazy JSONL session watcher, and living adapter
+specifications.
+
+- **OpenCode adapter (`src/ingest/sessions/opencode.rs`):** Auto-discovers
+  OpenCode's read-only SQLite WAL store (`~/.local/share/opencode/opencode.db`,
+  `XDG_DATA_HOME`, `OPENCODE_DB`, and channel-scoped `opencode-*.db` files) with
+  `immutable=0` + `query_only=ON`, streaming `pending` → `running` → terminal
+  transitions, real diffs (`edit`, `apply_patch`), MCP tool calls, subagent links,
+  and linked-worktree scoping (`docs/specs/opencode.md`).
+- **Hermes Agent adapter (`src/ingest/sessions/hermes.rs`):** Auto-discovers
+  default and multi-profile Hermes Agent SQLite WAL databases
+  (`~/.hermes/state.db`, `HERMES_HOME`, `~/.hermes/profiles/*/state.db`, and
+  `HERMES_STATE_DB`) read-only, streaming `terminal`, `execute_code`, file edits,
+  `delegate_task` child runs, MCP tool calls, and linked-worktree scoping
+  (`docs/specs/hermes.md`).
+- **Pi coding agent adapter (`src/ingest/sessions/pi.rs`):** Auto-discovers Pi
+  v3 tree-JSONL sessions (`~/.pi/agent/sessions/`, `PI_CODING_AGENT_DIR`,
+  `PI_CODING_AGENT_SESSION_DIR`, and `<agentDir>/settings.json` `"sessionDir"`
+  validated via `O_NOFOLLOW`), covering all 8 built-in tools (including multi-edit
+  + native `details.patch` unified diffs), interactive `!`/`!!` `bashExecution`,
+  `codemode` + `nestedCalls.calls[]` children, `tool_search`, MCP tools, `/fork`
+  ancestor replay guarding, and native `tt mcp-wrap` / `tt uninstall` / `tt doctor`
+  support for `~/.pi/agent/mcp.json` (`docs/specs/pi.md`).
+- **Shared SQLite & multiplexed JSONL watchers (`sqlite_watch.rs`, `sessions/mod.rs`):**
+  Consolidates Cursor `state.vscdb`, OpenCode, and Hermes onto one shared
+  read-only SQLite WAL watcher and multiplexes all 5 JSONL session parsers (Codex,
+  Claude, Antigravity, Cursor transcripts, Pi) onto one lazy OS watcher (`0` FDs
+  when dormant, well inside stock macOS `ulimit -n 256` with zero idle session
+  handles and zero new Cargo dependencies).
+- **Living agent adapter contract (`docs/specs/AGENT_ADAPTER_SPEC.md`):**
+  Establishes a reusable spec template and per-agent living specs covering passive
+  discovery, FD/symlink safety, canonical verdicts, secret scrubbing, and
+  end-to-end verification across all 8 agent harnesses.
+
 ## 0.8.1
 
 TUI v2 visual polish and end-to-end teardown hardening across watchers, IPC,
