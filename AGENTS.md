@@ -2,9 +2,9 @@
 
 ## Architecture & Scope
 
-Tell-Tail (`tt`) is a single-binary local flight recorder and real-time `tail -f` for coding agents (Codex, Claude Code & Desktop Code, Antigravity, Cursor IDE, OpenCode, Hermes), MCP servers, and local app logs.
+Tell-Tail (`tt`) is a single-binary local flight recorder and real-time `tail -f` for coding agents (Codex, Claude Code & Desktop Code, Antigravity, Cursor IDE, OpenCode, Hermes, Pi), MCP servers, and local app logs.
 
-- **Living agent adapter specs:** Every new coding-agent harness follows `docs/specs/AGENT_ADAPTER_SPEC.md` plus a per-agent spec in `docs/specs/<agent>.md` (e.g., `docs/specs/opencode.md`, `docs/specs/hermes.md`). Keep both in sync as adapters evolve.
+- **Living agent adapter specs:** Every new coding-agent harness follows `docs/specs/AGENT_ADAPTER_SPEC.md` plus a per-agent spec in `docs/specs/<agent>.md` (e.g., `docs/specs/opencode.md`, `docs/specs/hermes.md`, `docs/specs/pi.md`). Keep both in sync as adapters evolve.
 
 - **One canonical model, one store:** `src/event.rs` → `src/scrub.rs` → `src/store/` (SQLite WAL + FTS5, `0600` in `0700` dir, 7d / 256 MiB or `--ephemeral` `:memory:`). Never introduce shadow caches or duplicate state stores.
 - **Scrub, don't amputate:** Capture real multiline commands, colored unified diffs, MCP JSON-RPC payloads, exit codes, and stack traces; scrub deterministically via `src/scrub.rs` before writing to SQLite or clipboard.

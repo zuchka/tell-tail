@@ -61,4 +61,4 @@ tt doctor
 tt doctor --json
 ```
 
-Inspects data directory, SQLite WAL status, UDS socket state, discovered agent session roots, Claude hook binary health, Cursor `state.vscdb`, OpenCode `opencode.db`, and Hermes `state.db` sizes (strictly read-only), and discovered/wrapped MCP configs—without mutating database contents, editing configs, or creating new files.
+Inspects data directory, SQLite WAL status, UDS socket state, discovered agent session roots (including Pi `~/.pi/agent/sessions/`), Claude hook binary health, Cursor `state.vscdb`, OpenCode `opencode.db`, and Hermes `state.db` sizes (strictly read-only), and discovered/wrapped MCP configs—without mutating database contents, editing configs, or creating new files.

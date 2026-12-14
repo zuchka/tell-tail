@@ -191,14 +191,14 @@ Verified directly against `pi-agent-core/dist/agent-loop.js:487-676`, `dist/core
 
 ## 9. End-to-End Wiring Checklist
 
-- [ ] Upgrade `src/ingest/sessions/mod.rs` with lazy `RecommendedWatcher` + `spawn_multiplexed_session_watcher` (fair per-source caps + global cap `44` files / `36` dirs)
-- [ ] `src/ingest/sessions/pi.rs` + export in `src/ingest/sessions/mod.rs`
-- [ ] `src/main.rs` (multiplex Codex, Claude, Antigravity, Cursor, Pi in `spawn_primary_agent_watchers`; update `describe_agent_roots`, `Command::Doctor` display, `Command::Setup` hint)
-- [ ] `src/cli.rs` (top-level `about`, `--no-agents`, `--source` examples, `mcp-wrap` config examples)
-- [ ] `src/setup/mod.rs` (`DoctorReport` Pi fields `pi_sessions_dir` / `pi_sessions_found`, `run_doctor`, register Pi `mcp.json` in `known_json_mcp_config_paths`)
-- [ ] `src/tui/theme.rs` (doc comment update)
-- [ ] `tests/e2e.rs` (Pi live `Running` → terminal upsert, `edit` `details.patch` upgrade, `bashExecution` `!`/`!!`, `codemode` `nestedCalls`, `/fork` replay guard, `tt mcp-wrap` + `tt uninstall` on Pi `mcp.json`, and 8-agent `ulimit -n 256` FD ceiling test)
-- [ ] `README.md`, `AGENTS.md`, `docs/guides/{agents,cli,index,migrating-from-0.7}.md`, `site/home/{index.html,privacy.html,home.js}`, `site/scripts/build.mjs`
+- [x] Upgrade `src/ingest/sessions/mod.rs` with lazy `RecommendedWatcher` + `spawn_multiplexed_session_watcher` (fair per-source caps + global cap `44` files / `36` dirs)
+- [x] `src/ingest/sessions/pi.rs` + export in `src/ingest/sessions/mod.rs`
+- [x] `src/main.rs` (multiplex Codex, Claude, Antigravity, Cursor, Pi in `spawn_primary_agent_watchers`; update `describe_agent_roots`, `Command::Doctor` display, `Command::Setup` hint)
+- [x] `src/cli.rs` (top-level `about`, `--no-agents`, `--source` examples, `mcp-wrap` config examples)
+- [x] `src/setup/mod.rs` (`DoctorReport` Pi fields `pi_sessions_dir` / `pi_sessions_found`, `run_doctor`, register Pi `mcp.json` in `known_json_mcp_config_paths`)
+- [x] `src/tui/theme.rs` (doc comment update)
+- [x] `tests/e2e.rs` (Pi live `Running` → terminal upsert, `edit` `details.patch` upgrade, `bashExecution` `!`/`!!`, `codemode` `nestedCalls`, `/fork` replay guard, `tt mcp-wrap` + `tt uninstall` on Pi `mcp.json`, and 8-agent `ulimit -n 256` FD ceiling test)
+- [x] `README.md`, `AGENTS.md`, `docs/guides/{agents,cli,index,migrating-from-0.7}.md`, `site/home/{index.html,privacy.html,home.js}`, `site/scripts/build.mjs`
 
 ---
 
