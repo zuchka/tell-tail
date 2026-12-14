@@ -18,6 +18,9 @@ const tellTailHome = (preview ? tellTail.previewWebsiteUrl : tellTail.websiteUrl
 const source = execFileSync("git", ["rev-parse", "HEAD"], { cwd: base, encoding: "utf8" }).trim();
 const assetVersion = path => createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 12);
 const tellTailSocialUrl = "/assets/tell-tail/monitor-social.png?v=" + assetVersion(new URL("assets/tell-tail/monitor-social.png", base));
+const tellTailFilmUrl = "/assets/tell-tail/launch-film.mp4?v=" + assetVersion(new URL("assets/tell-tail/launch-film.mp4", base));
+const tellTailPosterUrl = "/assets/tell-tail/launch-poster.jpg?v=" + assetVersion(new URL("assets/tell-tail/launch-poster.jpg", base));
+const tellTailCaptionsUrl = "/assets/tell-tail/launch-film.vtt?v=" + assetVersion(new URL("assets/tell-tail/launch-film.vtt", base));
 
 const assets = new URL("assets/", out);
 rmSync(assets, { recursive: true, force: true });
@@ -40,6 +43,9 @@ const values = {
   tellTailVersion: e(tellTail.version),
   tellTailRelease: e(tellTail.releaseRef),
   tellTailRepositoryUrl: tellTail.repositoryUrl,
+  tellTailFilmUrl,
+  tellTailPosterUrl,
+  tellTailCaptionsUrl,
 };
 const body = readFileSync(new URL("home/index.html", base), "utf8").replace(
   /\{\{(\w+)\}\}/g, (_, key) => {

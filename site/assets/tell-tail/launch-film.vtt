@@ -1,0 +1,43 @@
+WEBVTT
+
+00:00.000 --> 00:02.033
+You tail your logs.
+
+00:02.033 --> 00:03.967
+Now tail your agents.
+
+00:03.967 --> 00:07.767
+Tail every agent.
+
+00:07.767 --> 00:11.633
+Running tt . in acme-api opens the live Tell-Tail terminal UI with the 2-row activity histogram, grouped Agents, MCP, and Logs bar, and colored unified diffs.
+
+00:11.633 --> 00:15.467
+Tail Codex, Claude, Antigravity, Cursor, MCP — every agent.
+
+00:15.467 --> 00:19.333
+Agents and logs unified in one command: tt for every agent.
+
+00:19.333 --> 00:21.267
+Tail it. Freeze it. Fix it.
+
+00:21.267 --> 00:25.100
+Live incident frozen with Space: HTTP 504 timeout and exit 101 inspected with real colored diffs and redacted secrets.
+
+00:25.100 --> 00:27.033
+Diffs scrubbed deterministically before disk.
+
+00:27.033 --> 00:30.867
+One store. One binary. Zero cloud.
+
+00:30.867 --> 00:34.733
+Local loopback Web UI filtering HTTP 504 events with FTS5 search and copying a scrubbed report.
+
+00:34.733 --> 00:36.633
+From tail -f to tt .
+
+00:36.633 --> 00:38.533
+Log lines morph into the Tell-Tail upright hook mark.
+
+00:38.533 --> 00:43.000
+Tell-Tail — tell-tail.dev — run tt .

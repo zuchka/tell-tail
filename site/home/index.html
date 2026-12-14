@@ -8,6 +8,7 @@
       <span class="ver-pill">v{{tellTailVersion}}</span>
     </a>
     <nav aria-label="Primary">
+      <a href="#film">Film</a>
       <a href="#workbench">Workbench</a>
       <a href="#agents">Agents</a>
       <a href="#security">Scrubber</a>
@@ -59,6 +60,25 @@
           Also available via <code>brew install zuchka/tell-tail/tell-tail</code>, <code>cargo install tell-tail --locked</code>, or try <code>tt demo --web --open</code>.
         </p>
       </noscript>
+    </div>
+  </section>
+
+  <!-- 43-second Launch Film -->
+  <section class="wrap film-wrap" id="film" aria-labelledby="film-heading">
+    <div class="film-surround">
+      <div class="film-bar">
+        <div class="film-meta">
+          <h2 class="film-title" id="film-heading">Watch Tell-Tail in 43 seconds</h2>
+          <span class="film-sub">Real <code>tt .</code> TUI, Coral incident freeze &amp; diff, and local <code>--web</code> FTS5 search · Sound on</span>
+        </div>
+        <a class="link-accent film-skip" href="#workbench">Or try the live interactive demo ↓</a>
+      </div>
+      <div class="film-frame">
+        <video class="film-video" controls playsinline preload="metadata" poster="{{tellTailPosterUrl}}" aria-label="Tell-Tail 43-second launch film showing tt . live TUI, incident freeze and diff inspection, and local Web UI FTS5 search">
+          <source src="{{tellTailFilmUrl}}" type="video/mp4">
+          <track kind="captions" src="{{tellTailCaptionsUrl}}" srclang="en" label="English captions">
+        </video>
+      </div>
     </div>
   </section>
 
@@ -353,7 +373,7 @@ cargo test checkout_timeout -- --nocapture</div>
     </div>
   </section>
 
-  <!-- Section 5: Verified 0.8.1 Benchmarks & Honest Limits -->
+  <!-- Section 5: Verified 0.9.0 Benchmarks & Honest Limits -->
   <section class="section" id="architecture" aria-labelledby="arch-heading">
     <div class="wrap">
       <div class="sec-head">
@@ -364,24 +384,24 @@ cargo test checkout_timeout -- --nocapture</div>
       </div>
       <div class="arch-grid">
         <div class="card">
-          <div class="stat-num tnum">6.12 MiB</div>
+          <div class="stat-num tnum">6.49 MiB</div>
           <h3>Single stripped binary</h3>
-          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, and the embedded Web UI (<code>6,422,176</code> bytes). Zero runtime dependencies.</p>
+          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, 8 agent adapters, and the embedded Web UI (<code>6,805,648</code> bytes). Zero runtime dependencies.</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">6.58 MiB RSS</div>
+          <div class="stat-num tnum">6.28 MiB RSS</div>
           <h3>Bounded footprint</h3>
-          <p><code>24</code> FDs idle (<code>128</code> FDs / <code>8.66 MiB</code> with 380 populated files across all 5 sources under macOS’s <code>ulimit -n 256</code>).</p>
+          <p><code>9</code> FDs idle (<code>119</code> FDs / <code>8.33 MiB</code> with 380 populated files under macOS’s <code>ulimit -n 256</code>).</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">5.8 ms</div>
+          <div class="stat-num tnum">4.95 ms</div>
           <h3>Cold FTS5 CLI query</h3>
           <p>Median end-to-end <code>tt query --failed --text upstream --limit 50 --json</code> over 10,000 scrubbed events (<code>5.6 MiB</code> WAL).</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">23.8k rec/s</div>
+          <div class="stat-num tnum">24.6k rec/s</div>
           <h3>Durable scrubbed ingest</h3>
-          <p><code>23,774</code> mixed JSON/logfmt/text records/s (<code>2.34 MiB/s</code>) through all 6 scrubbing passes into on-disk SQLite WAL + FTS5.</p>
+          <p><code>24,581</code> mixed JSON/logfmt/text records/s (<code>2.42 MiB/s</code>) through all 6 scrubbing passes into on-disk SQLite WAL + FTS5.</p>
         </div>
       </div>
 

@@ -40,6 +40,8 @@ for (const path of [
   "/sitemap.xml",
   "/robots.txt",
   "/assets/tell-tail/monitor-social.png",
+  "/assets/tell-tail/launch-poster.jpg",
+  "/assets/tell-tail/launch-film.vtt",
   "/docs/",
   "/docs/next/",
   "/docs/install/",
@@ -63,7 +65,7 @@ for (const path of [
     assert.ok(html.includes(host + "/install.sh") && html.includes("tt .</code>"));
   } else if (path.endsWith("build-info.json")) {
     assert.deepEqual(await response.json(), JSON.parse(readFileSync(new URL(path.slice(1), base))), path);
-  } else if (path === "/install.sh" || path.endsWith(".png")) {
+  } else if (path === "/install.sh" || path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".vtt")) {
     assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(readFileSync(new URL(path.slice(1), base))), path);
   } else if (path === "/sitemap.xml") {
     assert.ok((await response.text()).includes(`<loc>${host}/</loc>`));

@@ -93,7 +93,11 @@ def build_tell_tail(output, workspace, preview_host=False):
                     PRODUCT['websiteUrl'] + '/install.sh',
                     PRODUCT['previewWebsiteUrl'] + '/install.sh',
                 ))
-        shutil.copytree(ROOT / 'assets/tell-tail', docs / 'assets/tell-tail')
+        shutil.copytree(
+            ROOT / 'assets/tell-tail',
+            docs / 'assets/tell-tail',
+            ignore=shutil.ignore_patterns('launch-film.*', 'launch-poster.*'),
+        )
         (docs / 'stylesheets').mkdir()
         shutil.copy2(ROOT / 'assets/tokens.css', docs / 'stylesheets/tokens.css')
         shutil.copy2(ROOT / 'docs/stylesheets/extra.css', docs / 'stylesheets/extra.css')
