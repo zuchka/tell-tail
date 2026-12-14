@@ -985,6 +985,94 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     }
     let vscdb_before = fs::read(&vscdb_path).unwrap();
 
+    // 5. OpenCode v2 SQLite DB (`opencode.db`) + JSONC MCP config
+    let opencode_data = home.join(".local/share/opencode");
+    fs::create_dir_all(&opencode_data).unwrap();
+    let opencode_db = opencode_data.join("opencode.db");
+    {
+        let oc_conn = Connection::open(&opencode_db).unwrap();
+        oc_conn
+            .execute_batch(
+                "CREATE TABLE project (
+                   id TEXT PRIMARY KEY,
+                   worktree TEXT NOT NULL,
+                   time_created INTEGER NOT NULL,
+                   time_updated INTEGER NOT NULL
+                 );
+                 CREATE TABLE session_v2 (
+                   id TEXT PRIMARY KEY,
+                   project_id TEXT NOT NULL,
+                   parent_id TEXT,
+                   slug TEXT NOT NULL,
+                   directory TEXT NOT NULL,
+                   title TEXT,
+                   version TEXT NOT NULL,
+                   agent TEXT,
+                   model TEXT,
+                   time_created INTEGER NOT NULL,
+                   time_updated INTEGER NOT NULL
+                 );
+                 CREATE TABLE session_part (
+                   message_id TEXT NOT NULL,
+                   session_id TEXT NOT NULL,
+                   ordinal INTEGER NOT NULL,
+                   type TEXT NOT NULL,
+                   call_id TEXT,
+                   time_created INTEGER NOT NULL,
+                   time_updated INTEGER NOT NULL,
+                   data TEXT NOT NULL,
+                   PRIMARY KEY (message_id, ordinal)
+                 );
+                 CREATE INDEX session_part_session_message_idx
+                   ON session_part (session_id, message_id, ordinal);",
+            )
+            .unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        oc_conn
+            .execute(
+                "INSERT INTO project (id, worktree, time_created, time_updated) VALUES ('oc_p1', ?1, ?2, ?2)",
+                params![canon_repo.display().to_string(), now],
+            )
+            .unwrap();
+        oc_conn
+            .execute(
+                "INSERT INTO session_v2 (id, project_id, parent_id, slug, directory, title, version, agent, model, time_created, time_updated)
+                 VALUES ('ses_oc_1', 'oc_p1', NULL, 'unified', ?1, 'OpenCode check', '2.4.0', 'build', '{\"providerID\":\"anthropic\",\"id\":\"claude-sonnet-4\"}', ?2, ?2)",
+                params![canon_repo.display().to_string(), now],
+            )
+            .unwrap();
+        let oc_part = serde_json::json!({
+            "type": "tool",
+            "id": "call_oc_e2e_1",
+            "name": "shell",
+            "state": {
+                "status": "completed",
+                "input": { "command": "cargo test --lib" },
+                "content": [{ "type": "text", "text": "ok" }],
+                "metadata": { "status": "exited", "exit": 0 }
+            },
+            "time": { "created": now - 50, "ran": now - 40, "completed": now }
+        });
+        oc_conn
+            .execute(
+                "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)
+                 VALUES ('msg_oc_1', 'ses_oc_1', 0, 'tool', 'call_oc_e2e_1', ?1, ?2, ?3)",
+                params![now - 50, now, oc_part.to_string()],
+            )
+            .unwrap();
+    }
+    let opencode_before = fs::read(&opencode_db).unwrap();
+    let opencode_cfg_dir = home.join(".config/opencode");
+    fs::create_dir_all(&opencode_cfg_dir).unwrap();
+    fs::write(
+        opencode_cfg_dir.join("opencode.jsonc"),
+        "{\n  // OpenCode MCP config\n  \"mcp\": { \"github\": { \"type\": \"local\", \"command\": [\"npx\", \"-y\", \"gh\"] } }\n}\n",
+    )
+    .unwrap();
+
     let run_tail_under_256 = || {
         let mut child = Command::new("/bin/sh")
             .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
@@ -993,6 +1081,8 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
             .env("TT_SOCKET", &sock)
             .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_manifests)
             .env("CURSOR_STATE_DB", &vscdb_path)
+            .env("OPENCODE_DATA", &opencode_data)
+            .env_remove("OPENCODE_DB_PATH")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1000,7 +1090,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         std::thread::sleep(Duration::from_millis(900));
         assert!(
             child.try_wait().unwrap().is_none(),
-            "tt tail crashed under ulimit -n 256 with all 5 agent suites!"
+            "tt tail crashed under ulimit -n 256 with all 6 agent suites!"
         );
         let _ = child.kill();
         let out = child.wait_with_output().unwrap();
@@ -1011,12 +1101,17 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         );
     };
 
-    // Run 1: All 5 agent sources ingest cleanly under ulimit -n 256
+    // Run 1: All 6 agent sources ingest cleanly under ulimit -n 256
     run_tail_under_256();
     assert_eq!(
         fs::read(&vscdb_path).unwrap(),
         vscdb_before,
         "tt must NEVER mutate Cursor state.vscdb"
+    );
+    assert_eq!(
+        fs::read(&opencode_db).unwrap(),
+        opencode_before,
+        "tt must NEVER mutate OpenCode opencode.db"
     );
 
     let q1 = Command::new(tt_bin())
@@ -1047,6 +1142,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         "claude-desktop",
         "antigravity",
         "cursor",
+        "opencode",
     ] {
         assert!(
             sources.contains(expected),
@@ -1090,7 +1186,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         "restart duplicated already-checkpointed multi-agent events!"
     );
 
-    // Verify `tt doctor --json` reports all 5 agents cleanly and remains read-only
+    // Verify `tt doctor --json` reports all 6 agents cleanly and remains read-only
     let fresh_data = tmp.path().join("doctor-fresh");
     let doc_out = Command::new(tt_bin())
         .args(["doctor", "--json"])
@@ -1099,6 +1195,10 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         .env("TT_SOCKET", tmp.path().join("no.sock"))
         .env("CLAUDE_DESKTOP_CODE_SESSIONS_DIR", &desktop_manifests)
         .env("CURSOR_STATE_DB", &vscdb_path)
+        .env("OPENCODE_DATA", &opencode_data)
+        .env("OPENCODE_CONFIG_DIR", &opencode_cfg_dir)
+        .env_remove("OPENCODE_DB_PATH")
+        .env_remove("OPENCODE_CONFIG")
         .output()
         .unwrap();
     assert!(doc_out.status.success());
@@ -1110,6 +1210,23 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     assert_eq!(rep["antigravity_cli_sessions_found"], 50);
     assert_eq!(rep["cursor_transcripts_found"], 100);
     assert!(rep["cursor_vscdb_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(rep["opencode_sessions_found"], 1);
+    assert_eq!(rep["opencode_dbs_found"], 1);
+    assert!(rep["opencode_db_bytes"].as_u64().unwrap() > 0);
+    assert!(
+        !opencode_data.join("opencode.db-wal").exists()
+            && !opencode_data.join("opencode.db-shm").exists(),
+        "tt doctor and read-only OpenCode watch must not create -wal/-shm sidecars on closed DB"
+    );
+    let has_oc_mcp = rep["mcp_configs_found"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["label"] == "OpenCode" && c["servers_total"] == 1 && c["servers_wrapped"] == 0);
+    assert!(
+        has_oc_mcp,
+        "tt doctor should discover OpenCode JSONC MCP config: {rep}"
+    );
     assert!(
         !fresh_data.exists(),
         "tt doctor must remain strictly read-only"
@@ -1972,4 +2089,163 @@ fn tail_from_start_never_drops_large_files_and_wrap_reaps_grandchildren_and_scop
         !still_alive,
         "grandchild pid {gc_pid} must not remain orphaned after tt wrap SIGINT"
     );
+}
+
+#[test]
+fn opencode_live_wal_in_place_update_streams_and_inspects_cleanly() {
+    use rusqlite::{Connection, params};
+    use std::{fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("tt-data");
+    let sock = tmp.path().join("tt.sock");
+    let repo = tmp.path().join("oc-app");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+
+    let oc_db = tmp.path().join("opencode.db");
+    let conn = Connection::open(&oc_db).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         CREATE TABLE session_v2 (
+           id TEXT PRIMARY KEY,
+           project_id TEXT NOT NULL,
+           parent_id TEXT,
+           slug TEXT NOT NULL,
+           directory TEXT NOT NULL,
+           title TEXT,
+           version TEXT NOT NULL,
+           agent TEXT,
+           model TEXT,
+           time_created INTEGER NOT NULL,
+           time_updated INTEGER NOT NULL
+         );
+         CREATE TABLE session_part (
+           message_id TEXT NOT NULL,
+           session_id TEXT NOT NULL,
+           ordinal INTEGER NOT NULL,
+           type TEXT NOT NULL,
+           call_id TEXT,
+           time_created INTEGER NOT NULL,
+           time_updated INTEGER NOT NULL,
+           data TEXT NOT NULL,
+           PRIMARY KEY (message_id, ordinal)
+         );
+         CREATE INDEX session_part_session_message_idx
+           ON session_part (session_id, message_id, ordinal);",
+    )
+    .unwrap();
+
+    let mut tail = Command::new(tt_bin())
+        .args(["tail", "--source", "opencode", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("OPENCODE_DB_PATH", &oc_db)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Give watcher a brief beat to attach WAL watches, then write a `running` call
+    // and UPDATE it in place to `completed` with a nonzero exit and secret in command.
+    std::thread::sleep(Duration::from_millis(350));
+    let t0 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    conn.execute(
+        "INSERT INTO session_v2 (id, project_id, parent_id, slug, directory, title, version, agent, model, time_created, time_updated)
+         VALUES ('ses_live', 'p1', NULL, 'oc-app', ?1, 'Live WAL', '2.4.0', 'build', NULL, ?2, ?2)",
+        params![canon_repo.display().to_string(), t0],
+    )
+    .unwrap();
+    let running_doc = serde_json::json!({
+        "type": "tool",
+        "id": "call_live_wal",
+        "name": "shell",
+        "state": {
+            "status": "running",
+            "input": { "command": "GH_TOKEN=ghp_1234567890abcdef1234567890abcdef1234 cargo test" },
+            "metadata": {}
+        },
+        "time": { "created": t0, "ran": t0 }
+    });
+    conn.execute(
+        "INSERT INTO session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)
+         VALUES ('msg_live', 'ses_live', 0, 'tool', 'call_live_wal', ?1, ?1, ?2)",
+        params![t0, running_doc.to_string()],
+    )
+    .unwrap();
+
+    std::thread::sleep(Duration::from_millis(350));
+    let done_doc = serde_json::json!({
+        "type": "tool",
+        "id": "call_live_wal",
+        "name": "shell",
+        "state": {
+            "status": "completed",
+            "input": { "command": "GH_TOKEN=ghp_1234567890abcdef1234567890abcdef1234 cargo test" },
+            "content": [{ "type": "text", "text": "panicked at src/main.rs:42\nExit code: 101" }],
+            "metadata": { "status": "exited", "exit": 101 }
+        },
+        "time": { "created": t0, "ran": t0, "completed": t0 + 250 }
+    });
+    conn.execute(
+        "UPDATE session_part SET time_updated = ?1, data = ?2 WHERE message_id = 'msg_live' AND ordinal = 0",
+        params![t0 + 250, done_doc.to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE session_v2 SET time_updated = ?1 WHERE id = 'ses_live'",
+        params![t0 + 250],
+    )
+    .unwrap();
+
+    // Wait briefly for instant kqueue WAL wake to settle, then inspect persisted event.
+    std::thread::sleep(Duration::from_millis(450));
+    let _ = tail.kill();
+    let _ = tail.wait_with_output();
+
+    let inspect = Command::new(tt_bin())
+        .args(["inspect", "call_live_wal", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(
+        inspect.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
+    let detail: Value = serde_json::from_slice(&inspect.stdout).unwrap();
+    assert_eq!(detail["event"]["source_name"], "opencode");
+    assert_eq!(detail["event"]["verdict"], "failed");
+    assert_eq!(detail["event"]["exit_code"], 101);
+    assert_eq!(detail["event"]["duration_ms"], 250);
+    let cmd_text = detail["input"]["content"].as_str().unwrap();
+    assert!(!cmd_text.contains("ghp_1234567890"));
+    assert!(cmd_text.contains("[REDACTED:"));
+
+    // Query project must contain exactly ONE row for `call_live_wal` (no Running duplicate!).
+    let q = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--source",
+            "opencode",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(qdoc["events"].as_array().unwrap().len(), 1);
 }

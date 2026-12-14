@@ -21,6 +21,10 @@ use crate::{
             count_cursor_transcripts, default_cursor_global_vscdb_path,
             default_cursor_mcp_config_path, default_cursor_projects_dir,
         },
+        opencode::{
+            OpenCodeWatchTarget, count_opencode_sessions, default_opencode_config_paths,
+            discover_opencode_db_paths, inspect_opencode_mcp_config,
+        },
     },
     ipc, platform,
     scope::ProjectScope,
@@ -549,6 +553,10 @@ pub struct DoctorReport {
     pub cursor_transcripts_found: usize,
     pub cursor_vscdb_path: Option<String>,
     pub cursor_vscdb_bytes: u64,
+    pub opencode_db_path: Option<String>,
+    pub opencode_dbs_found: usize,
+    pub opencode_db_bytes: u64,
+    pub opencode_sessions_found: usize,
     pub mcp_configs_found: Vec<McpConfigStatus>,
 }
 
@@ -628,6 +636,23 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         .map(|m| m.len())
         .unwrap_or(0);
 
+    let opencode_dbs = discover_opencode_db_paths();
+    let opencode_dbs_found = opencode_dbs.len();
+    let opencode_primary = opencode_dbs
+        .first()
+        .cloned()
+        .or_else(|| OpenCodeWatchTarget::resolve_default().map(|t| t.display_root()));
+    let opencode_db_bytes: u64 = opencode_dbs
+        .iter()
+        .filter_map(|p| std::fs::symlink_metadata(p).ok())
+        .filter(|m| !m.file_type().is_symlink() && m.is_file())
+        .map(|m| m.len())
+        .sum();
+    let opencode_sessions_found: usize = opencode_dbs
+        .iter()
+        .map(|p| count_opencode_sessions(p))
+        .sum();
+
     let mcp_configs_found = discover_mcp_configs_read_only();
 
     Ok(DoctorReport {
@@ -656,6 +681,10 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         cursor_transcripts_found,
         cursor_vscdb_path: cursor_vscdb.map(|p| p.display().to_string()),
         cursor_vscdb_bytes,
+        opencode_db_path: opencode_primary.map(|p| p.display().to_string()),
+        opencode_dbs_found,
+        opencode_db_bytes,
+        opencode_sessions_found,
         mcp_configs_found,
     })
 }
@@ -734,6 +763,22 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
             servers_total: total,
             servers_wrapped: wrapped,
         });
+    }
+
+    for cfg_path in default_opencode_config_paths() {
+        if !cfg_path.is_file() {
+            continue;
+        }
+        if let Some((total, wrapped)) = inspect_opencode_mcp_config(&cfg_path)
+            && total > 0
+        {
+            out.push(McpConfigStatus {
+                label: "OpenCode".to_string(),
+                path: cfg_path.display().to_string(),
+                servers_total: total,
+                servers_wrapped: wrapped,
+            });
+        }
     }
 
     out

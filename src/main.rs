@@ -25,6 +25,9 @@ use tell_tail::{
                 default_cursor_projects_dir,
             },
             cursor_vscdb::spawn_cursor_vscdb_watcher,
+            opencode::{
+                OpenCodeWatchTarget, discover_opencode_db_paths, spawn_opencode_db_watcher,
+            },
             spawn_multi_root_session_watcher, spawn_session_watcher,
         },
         watcher::{
@@ -164,6 +167,21 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         "not found".to_string()
                     }
                 );
+                let oc_extra = if report.opencode_dbs_found > 1 {
+                    format!(" (+{} channel)", report.opencode_dbs_found - 1)
+                } else {
+                    String::new()
+                };
+                println!(
+                    "  OpenCode:       {}{oc_extra} ({} sessions, db: {})",
+                    report.opencode_db_path.as_deref().unwrap_or("not found"),
+                    report.opencode_sessions_found,
+                    if report.opencode_db_bytes > 0 {
+                        format!("{} bytes, read-only", report.opencode_db_bytes)
+                    } else {
+                        "not found".to_string()
+                    }
+                );
                 if !report.mcp_configs_found.is_empty() {
                     println!("  MCP configs:");
                     for cfg in &report.mcp_configs_found {
@@ -185,7 +203,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(
-                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, and Cursor work passively with zero setup)"
+                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, Cursor, and OpenCode work passively with zero setup)"
                     ),
                 ));
             }
@@ -836,6 +854,13 @@ fn describe_agent_roots() -> Vec<String> {
             if exists { "passive" } else { "waiting" }
         ));
     }
+    if OpenCodeWatchTarget::resolve_default().is_some() {
+        let exists = discover_opencode_db_paths().iter().any(|p| p.is_file());
+        parts.push(format!(
+            "OpenCode ({})",
+            if exists { "passive" } else { "waiting" }
+        ));
+    }
     parts
 }
 
@@ -914,6 +939,11 @@ fn spawn_primary_agent_watchers(
             }
             if let Some(vscdb) = default_cursor_global_vscdb_path()
                 && let Ok(h) = spawn_cursor_vscdb_watcher(vscdb, store.clone(), stop_rx.clone())
+            {
+                inner.push(h);
+            }
+            if let Some(oc_target) = OpenCodeWatchTarget::resolve_default()
+                && let Ok(h) = spawn_opencode_db_watcher(oc_target, store.clone(), stop_rx.clone())
             {
                 inner.push(h);
             }

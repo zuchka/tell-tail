@@ -81,7 +81,7 @@
 
     <h2>What Tell-Tail reads locally</h2>
     <ul>
-      <li><strong>Passive agent transcripts:</strong> Reads local session files written by Codex (<code>~/.codex/sessions/</code>), Claude Code &amp; Claude Desktop Code (<code>~/.claude/projects/</code> and Code manifests; Chat and Cowork are deliberately ignored), Antigravity (<code>~/.gemini/antigravity*/brain/</code>), and Cursor IDE (read-only <code>state.vscdb</code> and <code>agent-transcripts/</code>).</li>
+      <li><strong>Passive agent transcripts:</strong> Reads local session files written by Codex (<code>~/.codex/sessions/</code>), Claude Code &amp; Claude Desktop Code (<code>~/.claude/projects/</code> and Code manifests; Chat and Cowork are deliberately ignored), Antigravity (<code>~/.gemini/antigravity*/brain/</code>), Cursor IDE (read-only <code>state.vscdb</code> and <code>agent-transcripts/</code>), and OpenCode (read-only <code>~/.local/share/opencode/opencode.db</code>).</li>
       <li><strong>Project logs &amp; wrapped commands:</strong> Follows up to 16 newest <code>.log</code> files in the watched project directory, explicit files passed via <code>--add</code>, piped stdin (<code>tt tail -</code>), and commands run through <code>tt wrap -- &lt;cmd&gt;</code>.</li>
       <li><strong>Optional MCP proxy &amp; Claude live hooks:</strong> <code>tt mcp-proxy</code> / <code>tt mcp-wrap</code> tap JSON-RPC payloads for explicitly wrapped MCP servers; <code>tt setup claude</code> installs reversible, key-scoped hooks in <code>~/.claude/settings.json</code>.</li>
     </ul>
