@@ -613,7 +613,6 @@ fn handle_tool_result_message(
         is_error,
         raw_duration_ms.is_none(),
         false,
-        raw_duration_ms,
         &output_text,
     );
 
@@ -796,14 +795,7 @@ fn build_nested_call_event(
         ),
         "cancelled" => (HostStatus::Cancelled, Some(true), None, Some("cancelled")),
         "unfinished" => (HostStatus::Incomplete, Some(true), None, Some("incomplete")),
-        _ => classify_pi_tool_result(
-            &tool_name,
-            true,
-            duration_ms.is_none(),
-            true,
-            duration_ms,
-            err_text,
-        ),
+        _ => classify_pi_tool_result(&tool_name, true, duration_ms.is_none(), true, err_text),
     };
 
     let output_blob = if !err_text.is_empty() {
@@ -1030,7 +1022,6 @@ fn classify_pi_tool_result(
     is_error: bool,
     duration_absent: bool,
     is_nested: bool,
-    duration_ms: Option<i64>,
     output_text: &str,
 ) -> (HostStatus, Option<bool>, Option<i32>, Option<&'static str>) {
     let is_shell = matches!(tool_name, "bash" | "powershell");
@@ -1070,25 +1061,33 @@ fn classify_pi_tool_result(
         return (HostStatus::Timeout, Some(true), None, Some("timeout"));
     }
 
-    // 3. Structural pre-execution block / denial (`beforeToolCall` `{ block: true }`).
-    // Top-level calls omit `durationMs` in `prepareToolCall`; `NestedCallRecorder` always
-    // stamps `durationMs` (typically 0..=5ms), while Pi's exact framework sentinels
-    // (`"Tool execution was blocked"`, `"Extension failed, blocking execution:..."`)
-    // are unambiguous regardless. OS `EACCES` / bare `"Permission denied"` stay `Failed`.
-    let lower = trimmed.to_ascii_lowercase();
-    let is_framework_block = lower == "tool execution was blocked"
-        || lower.starts_with("extension failed, blocking execution:");
-    let nested_fast_block = is_nested && duration_ms.unwrap_or(0) <= 5;
-    if (is_framework_block || duration_absent || nested_fast_block) && is_pi_blocked_text(trimmed) {
-        return (HostStatus::Denied, Some(true), None, Some("denied"));
-    }
-
-    // 4. Shell nonzero exit code
+    // 3. Shell nonzero exit code MUST run before `Denied`: a `"Command exited with code N"`
+    // footer proves a real shell process executed and exited (never blocked in `beforeToolCall`),
+    // even if the command's own stdout started with `"Blocked..."` or `"Denied..."`.
     if is_shell
         && let Some(code) = parse_trailing_exit_code(last_line)
         && code != 0
     {
         return (HostStatus::Completed, Some(true), Some(code), None);
+    }
+
+    // 4. Pre-execution block / denial (`beforeToolCall` `{ block: true }`).
+    // - Top-level calls omit `durationMs` in `prepareToolCall` (structural proof), while exact
+    //   Pi framework sentinels (`"Tool execution was blocked"`, `"Extension failed, blocking execution:..."`)
+    //   are always unambiguous.
+    // - Nested calls (`NestedCallRecorder`) ALWAYS stamp `durationMs` (including 3s+ interactive
+    //   user prompts), so use a strict semantic matcher (`is_nested_pi_blocked_text`) with no
+    //   fragile timing cliff, keeping OS `EACCES` and HTTP/MCP `"Not allowed"` strictly `Failed`.
+    let is_denied = if is_nested {
+        is_nested_pi_blocked_text(trimmed)
+    } else {
+        let lower = trimmed.to_ascii_lowercase();
+        let is_framework_block = lower == "tool execution was blocked"
+            || lower.starts_with("extension failed, blocking execution:");
+        (is_framework_block || duration_absent) && is_pi_blocked_text(trimmed)
+    };
+    if is_denied {
+        return (HostStatus::Denied, Some(true), None, Some("denied"));
     }
 
     // 5. General failure
@@ -1115,8 +1114,41 @@ fn parse_timeout_shell_exit_code(last_line: &str) -> Option<i32> {
     token.parse::<i32>().ok()
 }
 
+/// Strict semantic matcher for nested `codemode` `beforeToolCall` blocks, where
+/// `NestedCallRecorder` always stamps `durationMs` (from 0ms policy hooks to 3s+
+/// interactive user prompts). Matches only unambiguous Pi framework/policy/user
+/// denial phrases — never bare `"Not allowed"`, `"Blocked"`, or OS `EACCES`.
+fn is_nested_pi_blocked_text(text: &str) -> bool {
+    if text.is_empty()
+        || (text.starts_with("Tool ") && text.ends_with(" not found"))
+        || text.starts_with("Validation failed for tool ")
+        || text.starts_with("Invalid arguments")
+    {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    lower == "tool execution was blocked"
+        || lower.starts_with("extension failed, blocking execution:")
+        || lower.starts_with("user denied")
+        || lower.starts_with("user rejected")
+        || lower.starts_with("user declined")
+        || lower.starts_with("permission denied by user")
+        || lower.starts_with("policy denied")
+        || lower.starts_with("policy blocked")
+        || lower.contains("denied by user")
+        || lower.contains("rejected by user")
+        || lower.contains("permission denied by user")
+        || lower.contains("blocked by policy")
+        || lower.contains("blocked by hook")
+        || lower.contains("blocked by safety")
+        || lower.contains("blocked by permission")
+        || lower.contains("blocked by guard")
+        || lower.contains("doesn't want to proceed")
+}
+
 /// Match explicit Pi `beforeToolCall` block/denial messages.
-/// Only invoked when `isError == true` AND `durationMs` is absent.
+/// Only invoked for top-level calls when `isError == true` AND `durationMs` is absent
+/// (or exact Pi framework sentinel text matched).
 fn is_pi_blocked_text(text: &str) -> bool {
     if text.is_empty() {
         return false;
@@ -2303,7 +2335,10 @@ mod tests {
                     "calls": [
                         { "id": "cm_nb/1", "name": "bash", "status": "error", "arguments": { "command": "rm -rf /" }, "durationMs": 0, "error": "Tool execution was blocked" },
                         { "id": "cm_nb/2", "name": "bash", "status": "error", "arguments": { "command": "sudo x" }, "durationMs": 1, "error": "Blocked by policy: no sudo" },
-                        { "id": "cm_nb/3", "name": "read", "status": "error", "arguments": { "path": "/etc/shadow" }, "durationMs": 1, "error": "EACCES: permission denied, open '/etc/shadow'" }
+                        { "id": "cm_nb/3", "name": "read", "status": "error", "arguments": { "path": "/etc/shadow" }, "durationMs": 1, "error": "EACCES: permission denied, open '/etc/shadow'" },
+                        { "id": "cm_nb/4", "name": "bash", "status": "error", "arguments": { "command": "echo 'Blocked by firewall' && exit 1" }, "durationMs": 4, "error": "Blocked by firewall\n\nCommand exited with code 1" },
+                        { "id": "cm_nb/5", "name": "bash", "status": "error", "arguments": { "command": "rm -rf /tmp/x" }, "durationMs": 3200, "error": "User denied destructive command" },
+                        { "id": "cm_nb/6", "name": "mcp__api__delete", "status": "error", "arguments": { "id": 1 }, "durationMs": 2, "error": "Not allowed: method DELETE disabled" }
                     ]
                 },
                 "isError": true,
@@ -2336,6 +2371,30 @@ mod tests {
         assert_eq!(
             store
                 .find_by_call_id("cm_nb/3")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Failed
+        );
+        // Fast bash printing "Blocked by firewall" + exit 1 -> Failed with exit_code=1 (NEVER Denied!)
+        let nb4 = store.find_by_call_id("cm_nb/4").unwrap().unwrap();
+        assert_eq!(nb4.event.verdict, Verdict::Failed);
+        assert_eq!(nb4.event.exit_code, Some(1));
+        // Interactive 3.2s user denial inside codemode -> Denied (no 5ms timing cliff!)
+        assert_eq!(
+            store
+                .find_by_call_id("cm_nb/5")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Denied
+        );
+        // Fast 2ms MCP HTTP 405 "Not allowed" -> Failed (NEVER false Denied!)
+        assert_eq!(
+            store
+                .find_by_call_id("cm_nb/6")
                 .unwrap()
                 .unwrap()
                 .event
