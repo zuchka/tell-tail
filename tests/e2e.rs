@@ -1165,6 +1165,69 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     )
     .unwrap();
 
+    // 8. Pi: 25 v3 JSONL sessions under `~/.pi/agent/sessions/--...--/` + global `mcp.json`
+    let pi_agent_dir = home.join(".pi/agent");
+    let pi_sessions_dir = pi_agent_dir.join("sessions/--tmp-multi-repo--");
+    fs::create_dir_all(&pi_sessions_dir).unwrap();
+    for i in 0..25 {
+        let p = pi_sessions_dir.join(format!("2026-12-13T10-00-{i:02}-000Z_pi-{i}.jsonl"));
+        let header = serde_json::json!({
+            "type": "session",
+            "version": 3,
+            "id": format!("pi-{i}"),
+            "timestamp": "2026-12-13T10:00:00.000Z",
+            "cwd": canon_repo.display().to_string()
+        });
+        let call = serde_json::json!({
+            "type": "message",
+            "id": format!("pa-{i}"),
+            "parentId": null,
+            "timestamp": "2026-12-13T10:00:01.000Z",
+            "message": {
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "provider": "anthropic",
+                "timestamp": 1765620001000i64 + i,
+                "content": [{
+                    "type": "toolCall",
+                    "id": format!("pi_tc_{i}"),
+                    "name": "bash",
+                    "arguments": { "command": format!("echo pi-{i}") }
+                }]
+            }
+        });
+        let res = serde_json::json!({
+            "type": "message",
+            "id": format!("pr-{i}"),
+            "parentId": format!("pa-{i}"),
+            "timestamp": "2026-12-13T10:00:01.050Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": format!("pi_tc_{i}"),
+                "toolName": "bash",
+                "content": [{ "type": "text", "text": format!("pi-{i}") }],
+                "isError": false,
+                "durationMs": 12,
+                "timestamp": 1765620001050i64 + i
+            }
+        });
+        fs::write(&p, format!("{header}\n{call}\n{res}\n")).unwrap();
+    }
+    fs::write(
+        pi_agent_dir.join("mcp.json"),
+        serde_json::json!({
+            "autoEnableCodemode": true,
+            "mcpServers": {
+                "filesystem": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
     let run_tail_under_256 = || {
         let mut child = Command::new("/bin/sh")
             .args(["-c", "ulimit -n 256 && exec \"$0\" tail --json", tt_bin()])
@@ -1175,8 +1238,10 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
             .env("CURSOR_STATE_DB", &vscdb_path)
             .env("OPENCODE_DATA", &opencode_data)
             .env("HERMES_HOME", &hermes_home)
+            .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
             .env_remove("OPENCODE_DB_PATH")
             .env_remove("HERMES_DB_PATH")
+            .env_remove("PI_CODING_AGENT_SESSION_DIR")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1184,7 +1249,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         std::thread::sleep(Duration::from_millis(900));
         assert!(
             child.try_wait().unwrap().is_none(),
-            "tt tail crashed under ulimit -n 256 with all 7 agent suites!"
+            "tt tail crashed under ulimit -n 256 with all 8 agent suites!"
         );
         let _ = child.kill();
         let out = child.wait_with_output().unwrap();
@@ -1248,6 +1313,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         "cursor",
         "opencode",
         "hermes",
+        "pi",
     ] {
         assert!(
             sources.contains(expected),
@@ -1312,9 +1378,11 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
         .env("OPENCODE_DATA", &opencode_data)
         .env("OPENCODE_CONFIG_DIR", &opencode_cfg_dir)
         .env("HERMES_HOME", &hermes_home)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
         .env_remove("OPENCODE_DB_PATH")
         .env_remove("OPENCODE_CONFIG")
         .env_remove("HERMES_DB_PATH")
+        .env_remove("PI_CODING_AGENT_SESSION_DIR")
         .output()
         .unwrap();
     assert!(doc_out.status.success());
@@ -1332,6 +1400,7 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     assert_eq!(rep["hermes_sessions_found"], 2);
     assert_eq!(rep["hermes_dbs_found"], 2);
     assert!(rep["hermes_db_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(rep["pi_sessions_found"], 25);
     assert!(
         !opencode_data.join("opencode.db-wal").exists()
             && !opencode_data.join("opencode.db-shm").exists(),
@@ -1361,6 +1430,15 @@ fn multi_agent_ulimit_256_covers_codex_claude_desktop_antigravity_and_cursor() {
     assert!(
         has_hermes_mcp,
         "tt doctor should discover Hermes config.yaml MCP config: {rep}"
+    );
+    let has_pi_mcp = rep["mcp_configs_found"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["label"] == "Pi" && c["servers_total"] == 1 && c["servers_wrapped"] == 0);
+    assert!(
+        has_pi_mcp,
+        "tt doctor should discover Pi mcp.json MCP config: {rep}"
     );
     assert!(
         !fresh_data.exists(),
@@ -2697,5 +2775,366 @@ fn hermes_root_worktrees_match_main_repo_and_linked_worktree_without_leaking_sib
     assert!(
         other_ids.is_empty(),
         "unrelated manual worktree must stay isolated: {other_ids:?}"
+    );
+}
+
+#[test]
+fn pi_live_jsonl_running_to_terminal_edit_patch_codemode_fork_and_mcp_wrap() {
+    use std::collections::HashSet;
+    use std::fs;
+    use std::io::Write;
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("run.sock");
+    let repo = tmp.path().join("hyphenated-pi-repo");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    let canon_repo = fs::canonicalize(&repo).unwrap();
+
+    let pi_agent_dir = home.join(".pi/agent");
+    let pi_sessions_dir = pi_agent_dir.join("sessions/--hyphenated-pi-repo--");
+    fs::create_dir_all(&pi_sessions_dir).unwrap();
+
+    // 1. Live session file: starts with Running `edit` + `codemode` calls!
+    let live_file = pi_sessions_dir.join("2026-12-13T12-00-00-000Z_pi-live-1.jsonl");
+    let header = serde_json::json!({
+        "type": "session",
+        "version": 3,
+        "id": "pi-live-1",
+        "timestamp": "2026-12-13T12:00:00.000Z",
+        "cwd": canon_repo.display().to_string()
+    });
+    let assistant = serde_json::json!({
+        "type": "message",
+        "id": "a1",
+        "parentId": null,
+        "timestamp": "2026-12-13T12:00:01.000Z",
+        "message": {
+            "role": "assistant",
+            "provider": "anthropic",
+            "model": "claude-sonnet-4-6",
+            "timestamp": 1765627201000i64,
+            "content": [
+                {
+                    "type": "toolCall",
+                    "id": "pi_edit_1",
+                    "name": "edit",
+                    "arguments": {
+                        "path": "src/lib.rs",
+                        "edits": [{ "oldText": "let x = 1;", "newText": "let x = 2;" }]
+                    }
+                },
+                {
+                    "type": "toolCall",
+                    "id": "pi_cm_1",
+                    "name": "codemode",
+                    "arguments": { "code": "await tools.mcp__docs__search({ query: 'pi' });" }
+                }
+            ]
+        }
+    });
+    fs::write(&live_file, format!("{header}\n{assistant}\n")).unwrap();
+
+    // 2. Forked session file: copied ancestor before header.timestamp MUST be skipped,
+    //    while genuine new call after header.timestamp MUST be captured!
+    let fork_file = pi_sessions_dir.join("2026-12-13T12-05-00-000Z_pi-fork-2.jsonl");
+    let fork_header = serde_json::json!({
+        "type": "session",
+        "version": 3,
+        "id": "pi-fork-2",
+        "timestamp": "2026-12-13T12:05:00.000Z",
+        "cwd": canon_repo.display().to_string(),
+        "parentSession": live_file.display().to_string()
+    });
+    let copied_ancestor = serde_json::json!({
+        "type": "message",
+        "id": "anc1",
+        "timestamp": "2026-12-13T12:00:01.000Z",
+        "message": {
+            "role": "assistant",
+            "timestamp": 1765627201000i64,
+            "content": [{ "type": "toolCall", "id": "pi_anc_should_skip", "name": "bash", "arguments": { "command": "echo ancestor" } }]
+        }
+    });
+    let fork_new = serde_json::json!({
+        "type": "message",
+        "id": "fn1",
+        "timestamp": "2026-12-13T12:05:01.000Z",
+        "message": {
+            "role": "bashExecution",
+            "command": "cargo check",
+            "output": "Finished dev",
+            "exitCode": 0,
+            "cancelled": false,
+            "truncated": false,
+            "timestamp": 1765627501000i64
+        }
+    });
+    fs::write(
+        &fork_file,
+        format!("{fork_header}\n{copied_ancestor}\n{fork_new}\n"),
+    )
+    .unwrap();
+
+    // Spawn live `tt tail --source pi --json`
+    let mut tail = Command::new(tt_bin())
+        .args(["tail", "--source", "pi", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
+        .env_remove("PI_CODING_AGENT_SESSION_DIR")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(550));
+
+    // Now append terminal toolResult entries to the live session file while `tt` is running!
+    {
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .open(&live_file)
+            .unwrap();
+        let edit_res = serde_json::json!({
+            "type": "message",
+            "id": "r_edit",
+            "parentId": "a1",
+            "timestamp": "2026-12-13T12:00:02.000Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": "pi_edit_1",
+                "toolName": "edit",
+                "content": [{ "type": "text", "text": "Successfully replaced 1 block(s) in src/lib.rs." }],
+                "details": {
+                    "patch": "--- src/lib.rs\n+++ src/lib.rs\n@@ -12,3 +12,3 @@\n fn main() {\n-let x = 1;\n+let x = 2;\n }\n",
+                    "firstChangedLine": 13
+                },
+                "isError": false,
+                "durationMs": 19,
+                "timestamp": 1765627202000i64
+            }
+        });
+        let cm_res = serde_json::json!({
+            "type": "message",
+            "id": "r_cm",
+            "parentId": "r_edit",
+            "timestamp": "2026-12-13T12:00:03.000Z",
+            "message": {
+                "role": "toolResult",
+                "toolCallId": "pi_cm_1",
+                "toolName": "codemode",
+                "content": [{ "type": "text", "text": "Script completed\nWall time 0.3 seconds\nOutput:\nok" }],
+                "details": { "calls": [{ "id": "pi_cm_1/1", "name": "mcp__docs__search", "status": "ok", "durationMs": 45 }] },
+                "nestedCalls": {
+                    "complete": true,
+                    "calls": [{ "id": "pi_cm_1/1", "name": "mcp__docs__search", "status": "ok", "arguments": { "query": "pi" }, "durationMs": 45 }]
+                },
+                "isError": false,
+                "durationMs": 300,
+                "timestamp": 1765627203000i64
+            }
+        });
+        writeln!(f, "{edit_res}").unwrap();
+        writeln!(f, "{cm_res}").unwrap();
+        f.flush().unwrap();
+    }
+
+    std::thread::sleep(Duration::from_millis(650));
+    let _ = tail.kill();
+    let tail_out = tail.wait_with_output().unwrap();
+    let tail_stdout = String::from_utf8_lossy(&tail_out.stdout);
+    // Live stream must show Running before Completed upsert for `pi_edit_1`!
+    assert!(
+        tail_stdout.contains("\"call_id\":\"pi_edit_1\""),
+        "live tail must stream pi_edit_1: {tail_stdout}"
+    );
+
+    // Query project scoped to hyphenated repo!
+    let q = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--source",
+            "pi",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let qdoc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let evs = qdoc["events"].as_array().unwrap();
+    let call_ids: HashSet<&str> = evs.iter().filter_map(|e| e["call_id"].as_str()).collect();
+    assert!(
+        call_ids.contains("pi_edit_1"),
+        "missing pi_edit_1: {call_ids:?}"
+    );
+    assert!(
+        call_ids.contains("pi_cm_1"),
+        "missing pi_cm_1: {call_ids:?}"
+    );
+    assert!(
+        call_ids.contains("pi_cm_1/1"),
+        "missing unpacked codemode nested call: {call_ids:?}"
+    );
+    assert!(
+        call_ids.contains("pi-bash:fn1"),
+        "missing bashExecution from fork: {call_ids:?}"
+    );
+    assert!(
+        !call_ids.contains("pi_anc_should_skip"),
+        "fork replay guard MUST skip copied ancestor entries: {call_ids:?}"
+    );
+    assert_eq!(
+        evs.len(),
+        4,
+        "no duplicate rows after Running -> Completed upsert"
+    );
+
+    // Inspect `pi_edit_1`: upgraded to real native `details.patch` with exact durationMs!
+    let insp = Command::new(tt_bin())
+        .args(["inspect", "pi_edit_1", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(insp.status.success());
+    let detail: Value = serde_json::from_slice(&insp.stdout).unwrap();
+    assert_eq!(detail["event"]["verdict"], "ok");
+    assert_eq!(detail["event"]["duration_ms"], 19);
+    assert_eq!(detail["input"]["kind"], "diff");
+    assert!(
+        detail["input"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("@@ -12,3 +12,3 @@")
+    );
+
+    // Inspect nested codemode child `pi_cm_1/1`: linked via parent_call_id!
+    let insp_child = Command::new(tt_bin())
+        .args(["inspect", "pi_cm_1/1", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(insp_child.status.success());
+    let child_detail: Value = serde_json::from_slice(&insp_child.stdout).unwrap();
+    assert_eq!(child_detail["event"]["parent_call_id"], "pi_cm_1");
+    assert_eq!(child_detail["event"]["metadata"]["nested"], true);
+    assert_eq!(child_detail["event"]["metadata"]["mcp_server"], "docs");
+
+    // 3. Native Phase 1 `tt mcp-wrap` + `tt doctor` + `tt uninstall` round-trip on Pi `mcp.json`!
+    let pi_mcp_path = pi_agent_dir.join("mcp.json");
+    fs::write(
+        &pi_mcp_path,
+        serde_json::json!({
+            "autoEnableCodemode": false,
+            "mcpServers": {
+                "localfs": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+                    "exposure": "direct",
+                    "env": { "LOG_LEVEL": "info" }
+                },
+                "remote": {
+                    "url": "https://example.com/mcp"
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Wrapping stdio server succeeds & preserves Pi-specific fields.
+    let wrap_ok = Command::new(tt_bin())
+        .args([
+            "mcp-wrap",
+            "--config",
+            pi_mcp_path.to_str().unwrap(),
+            "--server",
+            "localfs",
+            "--binary",
+            "/usr/local/bin/tt",
+        ])
+        .env("HOME", &home)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
+        .output()
+        .unwrap();
+    assert!(
+        wrap_ok.status.success(),
+        "tt mcp-wrap must wrap Pi stdio MCP server: {}",
+        String::from_utf8_lossy(&wrap_ok.stderr)
+    );
+
+    // Wrapping HTTP server cleanly fails without corrupting mcp.json.
+    let wrap_http = Command::new(tt_bin())
+        .args([
+            "mcp-wrap",
+            "--config",
+            pi_mcp_path.to_str().unwrap(),
+            "--server",
+            "remote",
+            "--binary",
+            "/usr/local/bin/tt",
+        ])
+        .env("HOME", &home)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
+        .output()
+        .unwrap();
+    assert!(!wrap_http.status.success());
+
+    // `tt doctor --json` sees 1/2 wrapped on Pi!
+    let doc_wrapped = Command::new(tt_bin())
+        .args(["doctor", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
+        .env_remove("PI_CODING_AGENT_SESSION_DIR")
+        .output()
+        .unwrap();
+    assert!(doc_wrapped.status.success());
+    let rep_w: Value = serde_json::from_slice(&doc_wrapped.stdout).unwrap();
+    assert!(
+        rep_w["mcp_configs_found"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["label"] == "Pi" && c["servers_total"] == 2 && c["servers_wrapped"] == 1),
+        "tt doctor should report 1/2 wrapped for Pi mcp.json: {rep_w}"
+    );
+
+    // `tt uninstall` cleanly restores Pi `mcp.json` and preserves every Pi-specific field!
+    let uninst = Command::new(tt_bin())
+        .args(["uninstall"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .env("PI_CODING_AGENT_DIR", &pi_agent_dir)
+        .output()
+        .unwrap();
+    assert!(uninst.status.success());
+
+    let restored: Value = serde_json::from_str(&fs::read_to_string(&pi_mcp_path).unwrap()).unwrap();
+    assert_eq!(restored["autoEnableCodemode"], false);
+    assert_eq!(restored["mcpServers"]["localfs"]["command"], "npx");
+    assert_eq!(restored["mcpServers"]["localfs"]["exposure"], "direct");
+    assert_eq!(
+        restored["mcpServers"]["localfs"]["env"]["LOG_LEVEL"],
+        "info"
+    );
+    assert_eq!(
+        restored["mcpServers"]["remote"]["url"],
+        "https://example.com/mcp"
     );
 }

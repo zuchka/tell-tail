@@ -29,6 +29,7 @@ use crate::{
             OpenCodeWatchTarget, count_opencode_sessions, default_opencode_config_paths,
             discover_opencode_db_paths, inspect_opencode_mcp_config,
         },
+        pi::{count_pi_sessions, default_pi_mcp_config_path, default_pi_session_roots},
     },
     ipc, platform,
     scope::ProjectScope,
@@ -565,6 +566,8 @@ pub struct DoctorReport {
     pub hermes_dbs_found: usize,
     pub hermes_db_bytes: u64,
     pub hermes_sessions_found: usize,
+    pub pi_sessions_dir: Option<String>,
+    pub pi_sessions_found: usize,
     pub mcp_configs_found: Vec<McpConfigStatus>,
 }
 
@@ -675,6 +678,14 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         .sum();
     let hermes_sessions_found: usize = hermes_dbs.iter().map(|p| count_hermes_sessions(p)).sum();
 
+    let pi_roots = default_pi_session_roots();
+    let pi_sessions_found = count_pi_sessions(&pi_roots);
+    let pi_sessions_dir = pi_roots
+        .iter()
+        .find(|p| p.exists())
+        .or_else(|| pi_roots.first())
+        .map(|p| p.display().to_string());
+
     let mcp_configs_found = discover_mcp_configs_read_only();
 
     Ok(DoctorReport {
@@ -711,6 +722,8 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
         hermes_dbs_found,
         hermes_db_bytes,
         hermes_sessions_found,
+        pi_sessions_dir,
+        pi_sessions_found,
         mcp_configs_found,
     })
 }
@@ -758,6 +771,9 @@ fn known_json_mcp_config_paths() -> Vec<(&'static str, PathBuf)> {
     }
     if let Some(p) = default_cursor_mcp_config_path() {
         json_candidates.push(("Cursor", p));
+    }
+    if let Some(p) = default_pi_mcp_config_path() {
+        json_candidates.push(("Pi", p));
     }
     json_candidates
 }
@@ -824,8 +840,15 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
 }
 
 fn inspect_json_mcp_config(path: &Path) -> Option<(usize, usize)> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let doc: Value = serde_json::from_str(&raw).ok()?;
+    let file = platform::open_regular(path).ok()?;
+    let mut buf = Vec::new();
+    file.take(1024 * 1024 + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() > 1024 * 1024 {
+        return None;
+    }
+    let raw = std::str::from_utf8(&buf).ok()?;
+    let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let doc: Value = serde_json::from_str(stripped).ok()?;
     let map = doc.get("mcpServers").and_then(Value::as_object)?;
     let mut total = 0usize;
     let mut wrapped = 0usize;
@@ -943,7 +966,8 @@ fn unwrap_all_known_mcp_configs(actions: &mut Vec<String>) -> io::Result<()> {
         let Ok(raw) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+        let stripped = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let Ok(doc) = serde_json::from_str::<Value>(stripped) else {
             continue;
         };
         let Some(map) = doc.get("mcpServers").and_then(Value::as_object) else {

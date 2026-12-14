@@ -16,7 +16,7 @@ use tell_tail::{
             wrap_mcp_json_config,
         },
         sessions::{
-            SessionWatchLimits,
+            SessionSource, SessionWatchLimits,
             antigravity::{AntigravityParser, default_antigravity_roots},
             claude::{ClaudeParser, default_claude_projects_dir, resolve_target_scope},
             codex::{CodexParser, default_codex_sessions_dir},
@@ -29,7 +29,8 @@ use tell_tail::{
             opencode::{
                 OpenCodeWatchTarget, discover_opencode_db_paths, spawn_opencode_db_watcher,
             },
-            spawn_multi_root_session_watcher, spawn_session_watcher,
+            pi::{PiParser, default_pi_session_roots},
+            spawn_multiplexed_session_watcher,
         },
         watcher::{
             WatchLogConfig, scan_reader_once_with_hook, spawn_log_watcher,
@@ -198,6 +199,11 @@ async fn run(cli: Cli) -> io::Result<i32> {
                         "not found".to_string()
                     }
                 );
+                println!(
+                    "  Pi:             {} ({} sessions)",
+                    report.pi_sessions_dir.as_deref().unwrap_or("not found"),
+                    report.pi_sessions_found
+                );
                 if !report.mcp_configs_found.is_empty() {
                     println!("  MCP configs:");
                     for cfg in &report.mcp_configs_found {
@@ -219,7 +225,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(
-                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, Cursor, OpenCode, and Hermes work passively with zero setup)"
+                        "unsupported setup target '{agent}' (supported: claude; Codex, Claude Desktop Code, Antigravity, Cursor, OpenCode, Hermes, and Pi work passively with zero setup)"
                     ),
                 ));
             }
@@ -882,6 +888,14 @@ fn describe_agent_roots() -> Vec<String> {
             if exists { "passive" } else { "waiting" }
         ));
     }
+    let pi_roots = default_pi_session_roots();
+    if !pi_roots.is_empty() {
+        let exists = pi_roots.iter().any(|p| p.exists());
+        parts.push(format!(
+            "Pi ({})",
+            if exists { "passive" } else { "waiting" }
+        ));
+    }
     parts
 }
 
@@ -919,39 +933,55 @@ fn spawn_primary_agent_watchers(
 
         let mut inner = Vec::new();
         if enable_agents {
-            if let Some(dir) = default_codex_sessions_dir()
-                && let Ok(h) =
-                    spawn_session_watcher(dir, CodexParser::new(), store.clone(), stop_rx.clone())
-            {
-                inner.push(h);
+            let mut jsonl_sources = Vec::new();
+            if let Some(dir) = default_codex_sessions_dir() {
+                jsonl_sources.push(SessionSource::new(
+                    vec![dir],
+                    CodexParser::new(),
+                    SessionWatchLimits::default(),
+                ));
             }
-            if let Some(dir) = default_claude_projects_dir()
-                && let Ok(h) =
-                    spawn_session_watcher(dir, ClaudeParser::new(), store.clone(), stop_rx.clone())
-            {
-                inner.push(h);
+            if let Some(dir) = default_claude_projects_dir() {
+                jsonl_sources.push(SessionSource::new(
+                    vec![dir],
+                    ClaudeParser::new(),
+                    SessionWatchLimits::default(),
+                ));
             }
             let ag_roots = default_antigravity_roots();
             if !ag_roots.is_empty() {
                 let root_paths: Vec<_> = ag_roots.iter().map(|(_, p)| p.clone()).collect();
-                if let Ok(h) = spawn_multi_root_session_watcher(
+                jsonl_sources.push(SessionSource::new(
                     root_paths,
                     AntigravityParser::with_roots(ag_roots),
                     SessionWatchLimits::default(),
-                    store.clone(),
-                    stop_rx.clone(),
-                ) {
-                    inner.push(h);
-                }
+                ));
             }
-            if let Some(dir) = default_cursor_projects_dir()
-                && let Ok(h) = spawn_multi_root_session_watcher(
+            if let Some(dir) = default_cursor_projects_dir() {
+                jsonl_sources.push(SessionSource::new(
                     vec![dir],
                     CursorTranscriptParser::new(),
                     SessionWatchLimits {
                         max_watched_files: 8,
                         max_watched_dirs: 8,
                     },
+                ));
+            }
+            let pi_roots = default_pi_session_roots();
+            if !pi_roots.is_empty() {
+                jsonl_sources.push(SessionSource::new(
+                    pi_roots,
+                    PiParser::new(),
+                    SessionWatchLimits {
+                        max_watched_files: 8,
+                        max_watched_dirs: 6,
+                    },
+                ));
+            }
+            if !jsonl_sources.is_empty()
+                && let Ok(h) = spawn_multiplexed_session_watcher(
+                    jsonl_sources,
+                    SessionWatchLimits::multiplexed_default(),
                     store.clone(),
                     stop_rx.clone(),
                 )

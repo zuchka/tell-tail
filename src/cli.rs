@@ -23,7 +23,7 @@ const SUBCOMMANDS: &[&str] = &[
 #[command(
     name = "tt",
     version,
-    about = "Real-time tail -f and flight recorder for Codex, Claude Code/Desktop, Antigravity, Cursor, OpenCode, Hermes, MCP servers, and local logs.\nShorthand: `tt` or `tt .` defaults to `tt watch .`."
+    about = "Real-time tail -f and flight recorder for Codex, Claude Code/Desktop, Antigravity, Cursor, OpenCode, Hermes, Pi, MCP servers, and local logs.\nShorthand: `tt` or `tt .` defaults to `tt watch .`."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -97,7 +97,7 @@ pub enum Command {
         /// Skip auto-discovering project log files.
         #[arg(long)]
         no_logs: bool,
-        /// Skip passive agent session watchers (Codex, Claude, Antigravity, Cursor, OpenCode, Hermes).
+        /// Skip passive agent session watchers (Codex, Claude, Antigravity, Cursor, OpenCode, Hermes, Pi).
         #[arg(long)]
         no_agents: bool,
     },
@@ -106,7 +106,7 @@ pub enum Command {
     Tail {
         /// Optional log file(s) to stream directly (or `-` for stdin).
         paths: Vec<PathBuf>,
-        /// Filter to a specific source name (e.g. `codex`, `claude-code`, `claude-desktop`, `antigravity`, `cursor`, `opencode`, `hermes`, `github`, `api.log`).
+        /// Filter to a specific source name (e.g. `codex`, `claude-code`, `claude-desktop`, `antigravity`, `cursor`, `opencode`, `hermes`, `pi`, `github`, `api.log`).
         #[arg(long)]
         source: Option<String>,
         /// Show failures and denials only.
@@ -134,7 +134,7 @@ pub enum Command {
         /// Scope to a project directory.
         #[arg(long)]
         project: Option<PathBuf>,
-        /// Filter by source name (e.g. `codex`, `claude-code`, `claude-desktop`, `antigravity`, `cursor`, `opencode`, `hermes`, `api.log`).
+        /// Filter by source name (e.g. `codex`, `claude-code`, `claude-desktop`, `antigravity`, `cursor`, `opencode`, `hermes`, `pi`, `api.log`).
         #[arg(long)]
         source: Option<String>,
         /// Filter by exact tool name (e.g. `exec_command`, `Bash`, `apply_patch`).
@@ -187,7 +187,7 @@ pub enum Command {
 
     /// Wrap one named stdio MCP server inside a JSON or Codex TOML config (key-scoped, reversible).
     McpWrap {
-        /// Path to `.mcp.json`, `claude_desktop_config.json`, or `~/.codex/config.toml`.
+        /// Path to `.mcp.json`, `claude_desktop_config.json`, `~/.pi/agent/mcp.json`, or `~/.codex/config.toml`.
         #[arg(long)]
         config: PathBuf,
         /// Server key name under `mcpServers` or `[mcp_servers]`.

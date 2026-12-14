@@ -1,11 +1,14 @@
 //! Zero-mutation, FD-bounded passive session parsers for Codex (CLI & Desktop),
 //! Claude Code CLI & Claude Desktop Code (including nested subagents),
-//! Antigravity (Desktop 2.0, IDE & `agy` CLI), Cursor IDE, OpenCode, and Hermes.
+//! Antigravity (Desktop 2.0, IDE & `agy` CLI), Cursor IDE, OpenCode, Hermes, and Pi.
 //!
 //! Key guarantees:
 //! - NEVER calls `RecursiveMode::Recursive` on `macos_kqueue` (prevents `EMFILE`
-//!   FD exhaustion when `~/.codex/sessions` or `~/.claude/projects` has hundreds
-//!   of historical files under macOS's default `ulimit -n 256`).
+//!   FD exhaustion when `~/.codex/sessions`, `~/.claude/projects`, or `~/.pi/agent/sessions`
+//!   has hundreds of historical files under macOS's default `ulimit -n 256`).
+//! - Allocates `RecommendedWatcher` lazily (`0` FDs when all watched roots are absent)
+//!   and multiplexes all JSONL session parsers onto ONE shared watcher with fair
+//!   per-source floors and a hard global FD ceiling.
 //! - Holds ZERO open `File` descriptors when idle (open -> seek -> drain -> close).
 //! - Persists `(dev, ino, offset)` checkpoints in SQLite so restarts never
 //!   duplicate history, while priming `session_meta`/`cwd` from file headers.
@@ -18,6 +21,7 @@ pub mod cursor;
 pub mod cursor_vscdb;
 pub mod hermes;
 pub mod opencode;
+pub mod pi;
 pub(crate) mod sqlite_watch;
 
 use crate::{
@@ -44,11 +48,15 @@ const PRIME_TAIL_BYTES: u64 = 2 * 1024 * 1024;
 /// Only track session files modified within the last 24h (enforced on EVERY scan,
 /// never bypassed on periodic ticks).
 const RECENT_FILE_WINDOW: Duration = Duration::from_secs(24 * 3600);
-/// Default per-watcher FD ceilings sized so Codex + Claude + Antigravity + Cursor
+/// Default per-watcher FD ceilings sized so Codex + Claude + Antigravity + Cursor + Pi
 /// (plus macOS `notify` kqueue FDs and project `.log` discovery) all coexist
 /// comfortably under stock macOS `ulimit -n 256`.
 pub const DEFAULT_MAX_WATCHED_FILES: usize = 12;
 pub const DEFAULT_MAX_WATCHED_DIRS: usize = 10;
+/// Global FD ceilings for the shared multiplexed JSONL session watcher across all
+/// file-based coding-agent parsers (Codex, Claude, Antigravity, Cursor transcripts, Pi).
+pub const DEFAULT_MULTIPLEXED_MAX_FILES: usize = 44;
+pub const DEFAULT_MULTIPLEXED_MAX_DIRS: usize = 36;
 
 #[derive(Clone, Copy, Debug)]
 pub struct SessionWatchLimits {
@@ -61,6 +69,36 @@ impl Default for SessionWatchLimits {
         Self {
             max_watched_files: DEFAULT_MAX_WATCHED_FILES,
             max_watched_dirs: DEFAULT_MAX_WATCHED_DIRS,
+        }
+    }
+}
+
+impl SessionWatchLimits {
+    pub const fn multiplexed_default() -> Self {
+        Self {
+            max_watched_files: DEFAULT_MULTIPLEXED_MAX_FILES,
+            max_watched_dirs: DEFAULT_MULTIPLEXED_MAX_DIRS,
+        }
+    }
+}
+
+/// One passive JSONL session source registered on a multiplexed watcher.
+pub struct SessionSource {
+    pub roots: Vec<PathBuf>,
+    pub parser: Box<dyn SessionParser>,
+    pub limits: SessionWatchLimits,
+}
+
+impl SessionSource {
+    pub fn new<P: SessionParser>(
+        roots: Vec<PathBuf>,
+        parser: P,
+        limits: SessionWatchLimits,
+    ) -> Self {
+        Self {
+            roots,
+            parser: Box::new(parser),
+            limits,
         }
     }
 }
@@ -88,6 +126,13 @@ pub trait SessionParser: Send + 'static {
     /// from a persisted byte offset without emitting historical events.
     fn prime_line(&mut self, file: &Path, line: &[u8]) {
         let _ = self.parse_line(file, line);
+    }
+
+    /// Return `true` if resuming from a persisted checkpoint requires re-reading
+    /// the file header (e.g. `parentSession`, `header.timestamp`, `model_change`)
+    /// lazily right before draining newly appended bytes, even when `cwd` was saved.
+    fn needs_head_prime_on_resume(&self) -> bool {
+        false
     }
 
     /// Return `true` if this parser keeps cross-line in-flight turn state (such as a
@@ -119,7 +164,15 @@ struct TrackedState {
     identity: (u64, u64),
     framer: Framer,
     primed: bool,
+    head_primed: bool,
     tail_primed: bool,
+}
+
+struct SourceRuntime {
+    roots: Vec<PathBuf>,
+    parser: Box<dyn SessionParser>,
+    limits: SessionWatchLimits,
+    tracked: HashMap<PathBuf, TrackedState>,
 }
 
 #[derive(Default)]
@@ -149,36 +202,38 @@ pub fn spawn_session_watcher<P: SessionParser>(
     )
 }
 
-/// Spawn a cross-platform, FD-bounded passive watcher sharing ONE `kqueue`/`inotify`
+/// Spawn a cross-platform, FD-bounded passive watcher sharing ONE lazy `kqueue`/`inotify`
 /// instance and ONE combined FD budget across multiple root directories.
 pub fn spawn_multi_root_session_watcher<P: SessionParser>(
     roots: Vec<PathBuf>,
-    mut parser: P,
+    parser: P,
     limits: SessionWatchLimits,
+    store: Arc<Store>,
+    shutdown: watch::Receiver<bool>,
+) -> io::Result<tokio::task::JoinHandle<()>> {
+    spawn_multiplexed_session_watcher(
+        vec![SessionSource::new(roots, parser, limits)],
+        limits,
+        store,
+        shutdown,
+    )
+}
+
+/// Spawn ONE shared lazy `kqueue`/`inotify` watcher multiplexed across multiple JSONL
+/// session sources (e.g. Codex, Claude, Antigravity, Cursor transcripts, Pi).
+///
+/// Allocates zero OS watcher FDs while all configured roots are absent, enforces each
+/// source's per-source cap first, and then applies `global_limits` via fair round-robin
+/// across active sources so a burst in one agent can never starve another.
+pub fn spawn_multiplexed_session_watcher(
+    sources: Vec<SessionSource>,
+    global_limits: SessionWatchLimits,
     store: Arc<Store>,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<tokio::task::JoinHandle<()>> {
     // Condvar + Mutex wake/stop pair: guaranteed non-blocking shutdown even under
     // arbitrary filesystem notify bursts (never fills or drops a stop signal!).
     let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
-
-    let notify_sig = signal.clone();
-    let mut watcher: RecommendedWatcher =
-        notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res
-                && matches!(
-                    ev.kind,
-                    NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-                )
-            {
-                let (lock, cvar) = &*notify_sig;
-                if let Ok(mut st) = lock.lock() {
-                    st.woke = true;
-                    cvar.notify_one();
-                }
-            }
-        })
-        .map_err(|e| io::Error::other(format!("session watcher init failed: {e}")))?;
 
     struct StopOnDrop(Arc<(Mutex<WakeState>, Condvar)>);
     impl Drop for StopOnDrop {
@@ -206,16 +261,25 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
         }
     });
 
+    let mut runtimes: Vec<SourceRuntime> = sources
+        .into_iter()
+        .map(|s| SourceRuntime {
+            roots: s.roots,
+            parser: s.parser,
+            limits: s.limits,
+            tracked: HashMap::new(),
+        })
+        .collect();
+
     Ok(tokio::task::spawn_blocking(move || {
-        let mut tracked: HashMap<PathBuf, TrackedState> = HashMap::new();
+        let mut watcher: Option<RecommendedWatcher> = None;
         let mut watched_files: HashSet<PathBuf> = HashSet::new();
         let mut watched_dirs: HashSet<PathBuf> = HashSet::new();
 
-        scan_and_drain_roots(
-            &roots,
-            limits,
-            &mut parser,
-            &mut tracked,
+        scan_and_drain_sources(
+            &mut runtimes,
+            global_limits,
+            &signal,
             &mut watcher,
             &mut watched_files,
             &mut watched_dirs,
@@ -242,11 +306,10 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
             if should_stop {
                 break;
             }
-            scan_and_drain_roots(
-                &roots,
-                limits,
-                &mut parser,
-                &mut tracked,
+            scan_and_drain_sources(
+                &mut runtimes,
+                global_limits,
+                &signal,
                 &mut watcher,
                 &mut watched_files,
                 &mut watched_dirs,
@@ -256,75 +319,196 @@ pub fn spawn_multi_root_session_watcher<P: SessionParser>(
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn scan_and_drain_roots<P: SessionParser>(
-    roots: &[PathBuf],
-    limits: SessionWatchLimits,
-    parser: &mut P,
-    tracked: &mut HashMap<PathBuf, TrackedState>,
-    watcher: &mut RecommendedWatcher,
+fn create_lazy_watcher(signal: &Arc<(Mutex<WakeState>, Condvar)>) -> Option<RecommendedWatcher> {
+    let notify_sig = signal.clone();
+    notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if let Ok(ev) = res
+            && matches!(
+                ev.kind,
+                NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
+            )
+        {
+            let (lock, cvar) = &*notify_sig;
+            if let Ok(mut st) = lock.lock() {
+                st.woke = true;
+                cvar.notify_one();
+            }
+        }
+    })
+    .ok()
+}
+
+/// Fair round-robin selection across active sources up to `global_cap`.
+/// Within each round, sources with newer candidate items are visited first so
+/// recency breaks ties cleanly while no single high-volume source can starve others.
+fn select_fair_files(
+    per_source: Vec<Vec<(SystemTime, PathBuf)>>,
+    global_cap: usize,
+) -> Vec<Vec<PathBuf>> {
+    let n = per_source.len();
+    let mut selected: Vec<Vec<PathBuf>> = vec![Vec::new(); n];
+    if global_cap == 0 || n == 0 {
+        return selected;
+    }
+    let mut total = 0usize;
+    let max_rounds = per_source.iter().map(Vec::len).max().unwrap_or(0);
+    for round in 0..max_rounds {
+        if total >= global_cap {
+            break;
+        }
+        let mut order: Vec<(SystemTime, usize)> = per_source
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, items)| items.get(round).map(|(ts, _)| (*ts, idx)))
+            .collect();
+        order.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        for (_, idx) in order {
+            if total >= global_cap {
+                break;
+            }
+            selected[idx].push(per_source[idx][round].1.clone());
+            total += 1;
+        }
+    }
+    selected
+}
+
+fn select_fair_dirs(per_source: Vec<Vec<PathBuf>>, global_cap: usize) -> HashSet<PathBuf> {
+    let mut desired = HashSet::new();
+    if global_cap == 0 {
+        return desired;
+    }
+    let max_rounds = per_source.iter().map(Vec::len).max().unwrap_or(0);
+    for round in 0..max_rounds {
+        if desired.len() >= global_cap {
+            break;
+        }
+        for items in &per_source {
+            if desired.len() >= global_cap {
+                break;
+            }
+            if let Some(dir) = items.get(round) {
+                desired.insert(dir.clone());
+            }
+        }
+    }
+    desired
+}
+
+fn scan_and_drain_sources(
+    runtimes: &mut [SourceRuntime],
+    global_limits: SessionWatchLimits,
+    signal: &Arc<(Mutex<WakeState>, Condvar)>,
+    watcher: &mut Option<RecommendedWatcher>,
     watched_files: &mut HashSet<PathBuf>,
     watched_dirs: &mut HashSet<PathBuf>,
     store: &Store,
 ) {
     let now = SystemTime::now();
-    let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
-    let mut recent_dirs: Vec<(SystemTime, PathBuf)> = Vec::new();
-    let mut existing_roots: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        if root.exists() {
-            existing_roots.push(root.clone());
-            collect_recent(root, 0, now, parser, &mut candidates, &mut recent_dirs);
+    let mut per_source_candidates: Vec<Vec<(SystemTime, PathBuf)>> =
+        Vec::with_capacity(runtimes.len());
+    let mut per_source_roots: Vec<Vec<PathBuf>> = Vec::with_capacity(runtimes.len());
+    let mut per_source_recent_dirs: Vec<Vec<(SystemTime, PathBuf)>> =
+        Vec::with_capacity(runtimes.len());
+
+    for src in runtimes.iter() {
+        let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
+        let mut recent_dirs: Vec<(SystemTime, PathBuf)> = Vec::new();
+        let mut existing_roots: Vec<PathBuf> = Vec::new();
+        for root in &src.roots {
+            if root.exists() {
+                existing_roots.push(root.clone());
+                collect_recent(
+                    root,
+                    0,
+                    now,
+                    &*src.parser,
+                    &mut candidates,
+                    &mut recent_dirs,
+                );
+            }
         }
+        // Allow parser-specific deduplication (e.g. preferring `transcript_full.jsonl`
+        // over sibling `transcript.jsonl`) before enforcing active file ceilings.
+        candidates = src.parser.select_active_files(candidates);
+        candidates.sort_by(|a, b| b.0.cmp(&a.0));
+        candidates.truncate(src.limits.max_watched_files);
+        recent_dirs.sort_by(|a, b| b.0.cmp(&a.0));
+
+        per_source_candidates.push(candidates);
+        per_source_roots.push(existing_roots);
+        per_source_recent_dirs.push(recent_dirs);
     }
 
-    // Allow parser-specific deduplication (e.g. preferring `transcript_full.jsonl`
-    // over sibling `transcript.jsonl`) before enforcing the active file ceiling.
-    candidates = parser.select_active_files(candidates);
+    let selected_files_per_source =
+        select_fair_files(per_source_candidates, global_limits.max_watched_files);
 
-    // Keep ONLY the top `max_watched_files` active recent files.
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
-    candidates.truncate(limits.max_watched_files);
-
-    // Build bounded desired directory watch set: existing roots + newest active dirs.
-    let mut desired_dirs: HashSet<PathBuf> = HashSet::new();
-    for root in existing_roots {
-        if desired_dirs.len() < limits.max_watched_dirs {
-            desired_dirs.insert(root);
+    // Build per-source ordered desired directory lists (roots -> active parents -> recent dirs),
+    // capped per source, then fairly merged up to `global_limits.max_watched_dirs`.
+    let mut per_source_dirs: Vec<Vec<PathBuf>> = Vec::with_capacity(runtimes.len());
+    for (idx, src) in runtimes.iter().enumerate() {
+        let cap = src.limits.max_watched_dirs;
+        let mut seen: HashSet<PathBuf> = HashSet::new();
+        let mut ordered: Vec<PathBuf> = Vec::new();
+        let mut push_dir = |d: PathBuf| {
+            if ordered.len() < cap && seen.insert(d.clone()) {
+                ordered.push(d);
+            }
+        };
+        for root in &per_source_roots[idx] {
+            push_dir(root.clone());
         }
-    }
-    for (_, file_path) in &candidates {
-        if let Some(parent) = file_path.parent()
-            && desired_dirs.len() < limits.max_watched_dirs
-        {
-            desired_dirs.insert(parent.to_path_buf());
+        for file_path in &selected_files_per_source[idx] {
+            if let Some(parent) = file_path.parent() {
+                push_dir(parent.to_path_buf());
+            }
         }
-    }
-    recent_dirs.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, dir_path) in recent_dirs {
-        if desired_dirs.len() >= limits.max_watched_dirs {
-            break;
+        for (_, dir_path) in &per_source_recent_dirs[idx] {
+            push_dir(dir_path.clone());
         }
-        desired_dirs.insert(dir_path);
+        per_source_dirs.push(ordered);
     }
-    sync_watches(watcher, watched_dirs, &desired_dirs);
 
-    let desired_files: HashSet<PathBuf> = candidates.iter().map(|(_, p)| p.clone()).collect();
-    sync_watches(watcher, watched_files, &desired_files);
-
-    // Evict tracked & parser state for files that aged out of the active set.
-    let aged_out: Vec<PathBuf> = tracked
-        .keys()
-        .filter(|p| !desired_files.contains(*p))
+    let desired_dirs = select_fair_dirs(per_source_dirs, global_limits.max_watched_dirs);
+    let desired_files: HashSet<PathBuf> = selected_files_per_source
+        .iter()
+        .flatten()
         .cloned()
         .collect();
-    for p in aged_out {
-        tracked.remove(&p);
-        parser.evict(&p);
+
+    if desired_dirs.is_empty() && desired_files.is_empty() {
+        // Dormant: hold ZERO OS kqueue/inotify watcher FDs when no roots exist.
+        if watcher.is_some() {
+            *watcher = None;
+            watched_dirs.clear();
+            watched_files.clear();
+        }
+    } else {
+        if watcher.is_none() {
+            *watcher = create_lazy_watcher(signal);
+        }
+        if let Some(w) = watcher.as_mut() {
+            sync_watches(w, watched_dirs, &desired_dirs);
+            sync_watches(w, watched_files, &desired_files);
+        }
     }
 
-    for (_, path) in candidates {
-        drain_one_file(&path, parser, tracked, store);
+    // Evict aged-out files and drain active files per source.
+    for (src, active_files) in runtimes.iter_mut().zip(selected_files_per_source) {
+        let active_set: HashSet<&PathBuf> = active_files.iter().collect();
+        let aged_out: Vec<PathBuf> = src
+            .tracked
+            .keys()
+            .filter(|p| !active_set.contains(p))
+            .cloned()
+            .collect();
+        for p in aged_out {
+            src.tracked.remove(&p);
+            src.parser.evict(&p);
+        }
+        for path in active_files {
+            drain_one_file(&path, &mut *src.parser, &mut src.tracked, store);
+        }
     }
 }
 
@@ -348,9 +532,9 @@ fn sync_watches(
     }
 }
 
-fn drain_one_file<P: SessionParser>(
+fn drain_one_file(
     path: &Path,
-    parser: &mut P,
+    parser: &mut dyn SessionParser,
     tracked: &mut HashMap<PathBuf, TrackedState>,
     store: &Store,
 ) {
@@ -378,6 +562,7 @@ fn drain_one_file<P: SessionParser>(
             identity,
             framer: Framer::new(MAX_JSONL_LINE_BYTES),
             primed: resumed_offset == 0 || has_saved_cwd,
+            head_primed: resumed_offset == 0 || !parser.needs_head_prime_on_resume(),
             tail_primed: resumed_offset == 0 || !parser.needs_tail_prime(),
         }
     });
@@ -389,6 +574,7 @@ fn drain_one_file<P: SessionParser>(
         state.offset = 0;
         state.framer.clear();
         state.primed = true;
+        state.head_primed = true;
         state.tail_primed = true;
     }
 
@@ -402,8 +588,10 @@ fn drain_one_file<P: SessionParser>(
     };
 
     // If resuming mid-file after restart, prime parser metadata from the head of
-    // the file without re-emitting historical events.
-    if !state.primed && state.offset > 0 {
+    // the file without re-emitting historical events. When `needs_head_prime_on_resume`
+    // is set, also run lazily right before draining newly appended bytes even if `cwd`
+    // was restored from SQLite (so `parentSession`, `header.timestamp`, `model`, etc. load).
+    if (!state.primed || (!state.head_primed && file_len > state.offset)) && state.offset > 0 {
         let mut head = Vec::new();
         if (&mut file)
             .take(PRIME_HEAD_BYTES.min(state.offset))
@@ -418,6 +606,7 @@ fn drain_one_file<P: SessionParser>(
             }
         }
         state.primed = true;
+        state.head_primed = true;
     }
 
     if file_len == state.offset {
@@ -494,11 +683,11 @@ fn drain_one_file<P: SessionParser>(
     );
 }
 
-fn collect_recent<P: SessionParser>(
+fn collect_recent(
     dir: &Path,
     depth: usize,
     now: SystemTime,
-    parser: &P,
+    parser: &dyn SessionParser,
     files_out: &mut Vec<(SystemTime, PathBuf)>,
     dirs_out: &mut Vec<(SystemTime, PathBuf)>,
 ) {
@@ -802,5 +991,188 @@ mod tests {
         assert_eq!(done.event.exit_code, Some(101));
         assert_eq!(done.event.duration_ms, Some(40_000));
         assert!(done.output.unwrap().content.contains("error[E0425]"));
+    }
+
+    #[test]
+    fn pi_mid_turn_cold_restart_recovers_pending_call_metadata_and_fork_header() {
+        use crate::event::{BlobKind, HostStatus, Verdict};
+        use crate::ingest::sessions::pi::PiParser;
+        use crate::store::QueryFilter;
+        use std::io::Write;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("tell-tail");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let session = tmp.path().join("2026-12-13T10-05-00-000Z_pi-fork.jsonl");
+
+        let header = serde_json::json!({
+            "type": "session",
+            "version": 3,
+            "id": "pi-fork",
+            "timestamp": "2026-12-13T10:05:00.000Z",
+            "cwd": repo.display().to_string(),
+            "parentSession": "/old/source.jsonl"
+        });
+        let model = serde_json::json!({
+            "type": "model_change",
+            "id": "m1",
+            "timestamp": "2026-12-13T10:05:00.010Z",
+            "provider": "anthropic",
+            "modelId": "claude-sonnet-4-6"
+        });
+        let assistant = serde_json::json!({
+            "type": "message",
+            "id": "a1",
+            "timestamp": "2026-12-13T10:05:01.000Z",
+            "message": {
+                "role": "assistant",
+                "timestamp": 1765620301000i64,
+                "content": [
+                    { "type": "toolCall", "id": "tc_e1", "name": "edit", "arguments": { "path": "src/main.rs", "edits": [{ "oldText": "a", "newText": "b" }] } }
+                ]
+            }
+        });
+        std::fs::write(&session, format!("{header}\n{model}\n{assistant}\n")).unwrap();
+
+        let store = Store::ephemeral().unwrap();
+
+        // Run 1: ingest Running edit call & persist SQLite checkpoint.
+        {
+            let mut parser = PiParser::new();
+            let mut tracked = HashMap::new();
+            drain_one_file(&session, &mut parser, &mut tracked, &store);
+        }
+        let running = store.find_by_call_id("tc_e1").unwrap().unwrap();
+        assert_eq!(running.event.verdict, Verdict::Running);
+        assert_eq!(running.input.as_ref().unwrap().kind, BlobKind::Diff);
+
+        // Append toolResult while daemon is stopped (cold restart mid-turn!).
+        {
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&session)
+                .unwrap();
+            let res = serde_json::json!({
+                "type": "message",
+                "id": "r1",
+                "timestamp": "2026-12-13T10:05:01.080Z",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": "tc_e1",
+                    "toolName": "edit",
+                    "content": [{ "type": "text", "text": "Successfully replaced 1 block(s) in src/main.rs." }],
+                    "details": { "patch": "--- src/main.rs\n+++ src/main.rs\n@@ -10,1 +10,1 @@\n-a\n+b\n", "firstChangedLine": 10 },
+                    "isError": false,
+                    "durationMs": 22,
+                    "timestamp": 1765620301080i64
+                }
+            });
+            writeln!(f, "{res}").unwrap();
+        }
+
+        // Run 2: completely fresh PiParser + tracked map resuming from SQLite checkpoint.
+        {
+            let mut parser = PiParser::new();
+            let mut tracked = HashMap::new();
+            drain_one_file(&session, &mut parser, &mut tracked, &store);
+        }
+
+        let all = store.query(&QueryFilter::default()).unwrap();
+        assert_eq!(
+            all.len(),
+            1,
+            "must upsert existing edit row without duplicates"
+        );
+        let done = store.find_by_call_id("tc_e1").unwrap().unwrap();
+        assert_eq!(done.event.verdict, Verdict::Ok);
+        assert_eq!(done.event.host_status, Some(HostStatus::Completed));
+        assert_eq!(done.event.duration_ms, Some(22));
+        assert!(done.event.summary.contains("src/main.rs"));
+        assert!(
+            done.input
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("@@ -10,1 +10,1 @@")
+        );
+        assert_eq!(
+            done.event.metadata.as_ref().unwrap()["parent_session"],
+            "/old/source.jsonl"
+        );
+        assert_eq!(
+            done.event.metadata.as_ref().unwrap()["model"],
+            "claude-sonnet-4-6"
+        );
+    }
+
+    #[test]
+    fn multiplexed_fair_selection_prevents_starvation_and_holds_zero_dormant_watchers() {
+        let now = SystemTime::now();
+        let src_flooded: Vec<(SystemTime, PathBuf)> = (0..12)
+            .map(|i| {
+                (
+                    now - Duration::from_secs(i),
+                    PathBuf::from(format!("/codex/f{i}.jsonl")),
+                )
+            })
+            .collect();
+        let src_small: Vec<(SystemTime, PathBuf)> = (0..2)
+            .map(|i| {
+                (
+                    now - Duration::from_secs(100 + i),
+                    PathBuf::from(format!("/pi/p{i}.jsonl")),
+                )
+            })
+            .collect();
+
+        // Even with a tight global cap of 6, the smaller source gets BOTH of its files!
+        let picked = select_fair_files(vec![src_flooded, src_small], 6);
+        assert_eq!(picked[0].len(), 4);
+        assert_eq!(picked[1].len(), 2);
+
+        // Dormant scan_and_drain_sources holds ZERO RecommendedWatcher when roots do not exist.
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("does-not-exist");
+        let store = Store::ephemeral().unwrap();
+        let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
+        let mut runtimes = vec![SourceRuntime {
+            roots: vec![missing.clone()],
+            parser: Box::new(PruningTestParser),
+            limits: SessionWatchLimits::default(),
+            tracked: HashMap::new(),
+        }];
+        let mut watcher: Option<RecommendedWatcher> = None;
+        let mut wf = HashSet::new();
+        let mut wd = HashSet::new();
+
+        scan_and_drain_sources(
+            &mut runtimes,
+            SessionWatchLimits::multiplexed_default(),
+            &signal,
+            &mut watcher,
+            &mut wf,
+            &mut wd,
+            &store,
+        );
+        assert!(
+            watcher.is_none(),
+            "dormant multiplexed watcher must allocate zero OS kqueue/inotify FDs"
+        );
+        assert!(wf.is_empty());
+        assert!(wd.is_empty());
+
+        // Once the root appears, watcher activates lazily.
+        std::fs::create_dir_all(&missing).unwrap();
+        scan_and_drain_sources(
+            &mut runtimes,
+            SessionWatchLimits::multiplexed_default(),
+            &signal,
+            &mut watcher,
+            &mut wf,
+            &mut wd,
+            &store,
+        );
+        assert!(watcher.is_some());
+        assert!(wd.contains(&missing));
     }
 }

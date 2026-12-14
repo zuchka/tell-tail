@@ -708,7 +708,8 @@ pub fn wrap_mcp_json_config(
     project_dir: Option<&Path>,
 ) -> io::Result<bool> {
     let raw = std::fs::read_to_string(config_path)?;
-    let mut doc: Value = serde_json::from_str(&raw)
+    let stripped = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let mut doc: Value = serde_json::from_str(stripped)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("invalid JSON: {e}")))?;
 
     let entry = doc
@@ -774,7 +775,8 @@ pub fn wrap_mcp_json_config(
 
 pub fn unwrap_mcp_json_config(config_path: &Path, server_name: &str) -> io::Result<bool> {
     let raw = std::fs::read_to_string(config_path)?;
-    let mut doc: Value = serde_json::from_str(&raw)
+    let stripped = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let mut doc: Value = serde_json::from_str(stripped)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("invalid JSON: {e}")))?;
 
     let entry = doc
