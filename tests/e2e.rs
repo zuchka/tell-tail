@@ -1838,6 +1838,9 @@ fn doctor_query_inspect_are_strictly_read_only_and_uninstall_unwraps_mcp_configs
     assert!(q_fresh.status.success());
     let qdoc: Value = serde_json::from_slice(&q_fresh.stdout).unwrap();
     assert_eq!(qdoc["count"], 0);
+    assert_eq!(qdoc["store"]["db_exists"], false);
+    assert_eq!(qdoc["store"]["daemon_running"], false);
+    assert_eq!(qdoc["store"]["latest_seq"], 0);
     assert!(
         !data.exists(),
         "tt query on fresh dir must not create TT_DATA_DIR or events.sqlite3"
@@ -3695,4 +3698,959 @@ fn teardown_regressions_tcc_dirs_add_scoping_dir_reject_subcommand_hint_and_web_
         }),
         "scoped `tt . --no-logs --add future_bare.log` must surface once created: {doc_fut}"
     );
+}
+
+#[test]
+fn agent_query_around_kind_self_noise_freshness_and_bounded_inspect_work_end_to_end() {
+    use std::time::Duration;
+    use tell_tail::{
+        event::{BlobKind, EventKind, HostStatus, NewEvent, RawBlob, Severity, SourceKind, now_ms},
+        scope::ProjectScope,
+        store::Store,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let repo = tmp.path().join("repo");
+    let other_repo = tmp.path().join("other-repo");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(other_repo.join(".git")).unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+    let canon_other = other_repo.canonicalize().unwrap();
+    let repo_pid = ProjectScope::from_cwd(&canon_repo).primary_id().unwrap();
+    let other_pid = ProjectScope::from_cwd(&canon_other).primary_id().unwrap();
+
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+
+    // 1. `--around` on a fresh machine fails cleanly with NotFound and creates 0 files.
+    let fresh_around = Command::new(tt_bin())
+        .args(["query", "--around", "1", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!fresh_around.status.success());
+    assert!(!data.exists(), "--around on fresh dir must create 0 files");
+
+    // 2. Seed realistic cross-layer events directly into SQLite WAL.
+    let store = Store::open(data.join("events.sqlite3")).unwrap();
+    let t0 = now_ms() - 60_000;
+
+    let anchor = store
+        .ingest(NewEvent {
+            ts_ms: t0,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("sess_codex".into()),
+            call_id: Some("call_anchor".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("exec_command".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: Some(101),
+            duration_ms: Some(900),
+            severity: None,
+            summary: "exec_command: cargo test checkout_timeout (exit 101)".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Command,
+                "cargo test checkout_timeout",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                "assertion failed: left 504 != right 200",
+            )),
+            metadata: None,
+        })
+        .unwrap();
+
+    let big_stack = format!(
+        "HEADER: POST /checkout 日本語 🚀\n{}FINAL_CAUSE: ECONNREFUSED 127.0.0.1:5432 at src/db.rs:88\n",
+        "    at middleware::trace (src/http.rs:42)\n".repeat(300)
+    );
+    let api_err = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 1_500,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            summary: "ERROR POST /checkout 504 ECONNREFUSED".into(),
+            input: None,
+            output: Some(RawBlob::new(BlobKind::Stacktrace, big_stack)),
+            metadata: None,
+        })
+        .unwrap();
+
+    let claude_ok = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 2_000,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "claude-code".into(),
+            session_id: Some("sess_claude".into()),
+            call_id: Some("call_claude_1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Bash".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(40),
+            severity: None,
+            summary: "Bash: git status".into(),
+            input: Some(RawBlob::new(BlobKind::Command, "git status")),
+            output: Some(RawBlob::new(BlobKind::Output, "nothing to commit")),
+            metadata: None,
+        })
+        .unwrap();
+
+    // Global/Desktop unscoped MCP failure (`project_id = None`) within window!
+    let mcp_err = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 3_000,
+            project_id: None,
+            source_kind: SourceKind::Mcp,
+            source_name: "github".into(),
+            session_id: Some("mcp_gh_1".into()),
+            call_id: Some("rpc:1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::McpRpc,
+            tool_name: Some("github.create_pr".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: None,
+            duration_ms: Some(220),
+            severity: None,
+            summary: "github.create_pr — 403 forbidden".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Json,
+                r#"{"repo":"zuchka/tell-tail"}"#,
+            )),
+            output: Some(RawBlob::new(BlobKind::Output, "403 missing scope")),
+            metadata: None,
+        })
+        .unwrap();
+
+    // Unrelated repo event within the same timestamp window (must stay isolated!)
+    let other_ev = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 4_000,
+            project_id: Some(other_pid),
+            source_kind: SourceKind::Log,
+            source_name: "other.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            summary: "ERROR unrelated project failure".into(),
+            input: None,
+            output: None,
+            metadata: None,
+        })
+        .unwrap();
+
+    // Self-inspection `tt query` call echoing ECONNREFUSED in its stdout blob!
+    let self_call = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 5_000,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "claude-code".into(),
+            session_id: Some("sess_claude".into()),
+            call_id: Some("call_self_1".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Bash".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(18),
+            severity: None,
+            summary: "Bash: tt query --text ECONNREFUSED --json".into(),
+            input: Some(RawBlob::new(
+                BlobKind::Command,
+                "tt query --text ECONNREFUSED --json",
+            )),
+            output: Some(RawBlob::new(
+                BlobKind::Output,
+                r#"{"events":[{"summary":"ERROR POST /checkout 504 ECONNREFUSED"}]}"#,
+            )),
+            metadata: None,
+        })
+        .unwrap();
+
+    // Out-of-window log event (+90s after anchor)
+    let far_ev = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 90_000,
+            project_id: Some(repo_pid),
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            summary: "ERROR much later unrelated timeout".into(),
+            input: None,
+            output: None,
+            metadata: None,
+        })
+        .unwrap();
+    drop(store);
+
+    // 3. `--around #<anchor> --window 15s --project <repo> --json`:
+    //    connects anchor + api.log + claude + global MCP, excluding other_repo, far_ev, and self_call.
+    let around_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--around",
+            &format!("#{}", anchor.seq),
+            "--window",
+            "15s",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(
+        around_out.status.success(),
+        "tt query --around failed: {}",
+        String::from_utf8_lossy(&around_out.stderr)
+    );
+    let around_raw = String::from_utf8(around_out.stdout).unwrap();
+    // Non-TTY `--json` is compact single-line JSON with null optionals omitted.
+    assert_eq!(
+        around_raw.lines().count(),
+        1,
+        "expected compact single-line JSON"
+    );
+    assert!(
+        !around_raw.contains(":null"),
+        "optional None fields must be omitted in JSON: {around_raw}"
+    );
+    let around_doc: Value = serde_json::from_str(&around_raw).unwrap();
+    assert_eq!(around_doc["anchor_seq"], anchor.seq);
+    assert_eq!(around_doc["store"]["db_exists"], true);
+    assert_eq!(around_doc["store"]["daemon_running"], false);
+    assert_eq!(around_doc["store"]["latest_seq"], far_ev.seq);
+    assert!(around_doc["store"]["latest_received_ms"].is_i64());
+    assert!(around_doc["store"]["latest_age_ms"].is_i64());
+
+    let around_seqs: Vec<u64> = around_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        around_seqs,
+        vec![mcp_err.seq, claude_ok.seq, api_err.seq, anchor.seq],
+        "expected cross-layer window without other_repo, far_ev, or self_call"
+    );
+    assert!(!around_seqs.contains(&other_ev.seq));
+    assert!(!around_seqs.contains(&far_ev.seq));
+    assert!(!around_seqs.contains(&self_call.seq));
+
+    // 4. `--kind log,mcp --failed --project <repo>` pulls external failures only (no agent echo!).
+    let ext_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--kind",
+            "log,mcp",
+            "--failed",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(ext_out.status.success());
+    let ext_doc: Value = serde_json::from_slice(&ext_out.stdout).unwrap();
+    let ext_seqs: Vec<u64> = ext_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ext_seqs, vec![far_ev.seq, mcp_err.seq, api_err.seq]);
+
+    // 5. `--exclude-source`, `--session`, and `--after-seq` filters
+    let excl_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--exclude-source",
+            "codex,claude-code",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(excl_out.status.success());
+    let excl_doc: Value = serde_json::from_slice(&excl_out.stdout).unwrap();
+    assert!(
+        excl_doc["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| !matches!(e["source_name"].as_str(), Some("codex" | "claude-code")))
+    );
+
+    let sess_out = Command::new(tt_bin())
+        .args(["query", "--session", "sess_claude", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(sess_out.status.success());
+    let sess_doc: Value = serde_json::from_slice(&sess_out.stdout).unwrap();
+    let sess_seqs: Vec<u64> = sess_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(sess_seqs, vec![claude_ok.seq]);
+
+    let after_out = Command::new(tt_bin())
+        .args(["query", "--after-seq", &self_call.seq.to_string(), "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(after_out.status.success());
+    let after_doc: Value = serde_json::from_slice(&after_out.stdout).unwrap();
+    let after_seqs: Vec<u64> = after_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(after_seqs, vec![far_ev.seq]);
+
+    // 6. Recursive FTS5 self-noise suppression vs `--include-self`
+    let fts_clean = Command::new(tt_bin())
+        .args(["query", "--text", "ECONNREFUSED", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(fts_clean.status.success());
+    let fts_clean_doc: Value = serde_json::from_slice(&fts_clean.stdout).unwrap();
+    let clean_seqs: Vec<u64> = fts_clean_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(clean_seqs, vec![api_err.seq]);
+
+    let fts_all = Command::new(tt_bin())
+        .args([
+            "query",
+            "--text",
+            "ECONNREFUSED",
+            "--include-self",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(fts_all.status.success());
+    let fts_all_doc: Value = serde_json::from_slice(&fts_all.stdout).unwrap();
+    let all_seqs: Vec<u64> = fts_all_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(all_seqs, vec![self_call.seq, api_err.seq]);
+
+    // 7. Token-bounded `tt inspect --max-bytes` preserves head + tail + UTF-8 cleanly
+    let insp_out = Command::new(tt_bin())
+        .args([
+            "inspect",
+            &format!("#{}", api_err.seq),
+            "--max-bytes",
+            "512",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(insp_out.status.success());
+    let insp_raw = String::from_utf8(insp_out.stdout).unwrap();
+    assert_eq!(
+        insp_raw.lines().count(),
+        1,
+        "expected compact single-line inspect JSON"
+    );
+    let insp_doc: Value = serde_json::from_str(&insp_raw).unwrap();
+    assert_eq!(insp_doc["output"]["truncated"], true);
+    assert!(insp_doc["output"]["bytes_original"].as_u64().unwrap() > 10_000);
+    let sliced = insp_doc["output"]["content"].as_str().unwrap();
+    assert!(
+        sliced.len() <= 512,
+        "sliced length {} exceeded 512",
+        sliced.len()
+    );
+    assert!(sliced.starts_with("HEADER: POST /checkout 日本語 🚀"));
+    assert!(sliced.contains("FINAL_CAUSE: ECONNREFUSED 127.0.0.1:5432 at src/db.rs:88"));
+
+    let bad_cap = Command::new(tt_bin())
+        .args(["inspect", &api_err.seq.to_string(), "--max-bytes", "0"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!bad_cap.status.success());
+
+    let bad_kind = Command::new(tt_bin())
+        .args(["query", "--kind", "bogus"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!bad_kind.status.success());
+
+    // 8. Live UDS daemon reports `store.daemon_running == true`, then `false` once stopped!
+    let mut daemon = Command::new(tt_bin())
+        .args(["tail", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut live_seen = false;
+    for _ in 0..40 {
+        if sock.exists() {
+            let live_q = Command::new(tt_bin())
+                .args(["query", "--limit", "1", "--json"])
+                .env("HOME", &home)
+                .env("TT_DATA_DIR", &data)
+                .env("TT_SOCKET", &sock)
+                .output()
+                .unwrap();
+            if live_q.status.success() {
+                let live_doc: Value = serde_json::from_slice(&live_q.stdout).unwrap();
+                if live_doc["store"]["daemon_running"] == true {
+                    live_seen = true;
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    assert!(
+        live_seen,
+        "live tt daemon must report store.daemon_running == true"
+    );
+
+    // Once the daemon exits, `tt query --json` must report `daemon_running == false` even if a stale socket path remains.
+    let after_stop = Command::new(tt_bin())
+        .args(["query", "--limit", "1", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(after_stop.status.success());
+    let after_stop_doc: Value = serde_json::from_slice(&after_stop.stdout).unwrap();
+    assert_eq!(after_stop_doc["store"]["daemon_running"], false);
+}
+
+#[test]
+fn teardown_round2_regressions_around_burst_after_seq_project_validation_and_self_noise_e2e() {
+    use tell_tail::{
+        event::{BlobKind, EventKind, HostStatus, NewEvent, RawBlob, Severity, SourceKind, now_ms},
+        scope::ProjectScope,
+        store::Store,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let file_in_repo = repo.join("README.txt");
+    std::fs::write(&file_in_repo, "hello").unwrap();
+    let canon_repo = repo.canonicalize().unwrap();
+    let repo_pid = ProjectScope::from_cwd(&canon_repo).primary_id().unwrap();
+
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    let store = Store::open(data.join("events.sqlite3")).unwrap();
+    let t0 = now_ms() - 40_000;
+
+    // 1. Pre-anchor patch + anchor failure + 35 post-anchor log burst lines (Probe 1)
+    let patch_ev = store
+        .ingest(NewEvent {
+            ts_ms: t0 - 2_000,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("s_burst".into()),
+            call_id: Some("c_patch".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("apply_patch".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: Some(0),
+            duration_ms: Some(15),
+            severity: None,
+            summary: "apply_patch: src/checkout.rs".into(),
+            input: Some(RawBlob::new(BlobKind::Diff, "--- a/x\n+++ b/x\n-1\n+2")),
+            output: None,
+            metadata: None,
+        })
+        .unwrap();
+
+    let anchor_ev = store
+        .ingest(NewEvent {
+            ts_ms: t0,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "codex".into(),
+            session_id: Some("s_burst".into()),
+            call_id: Some("c_fail".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("exec_command".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(true),
+            exit_code: Some(101),
+            duration_ms: Some(300),
+            severity: None,
+            summary: "exec_command: cargo test (exit 101)".into(),
+            input: Some(RawBlob::new(BlobKind::Command, "cargo test")),
+            output: Some(RawBlob::new(BlobKind::Output, "FAILED")),
+            metadata: None,
+        })
+        .unwrap();
+
+    let mut burst_seqs = Vec::new();
+    for i in 0..35 {
+        let row = store
+            .ingest(NewEvent {
+                ts_ms: t0 + 300 + i * 100,
+                project_id: Some(repo_pid.clone()),
+                source_kind: SourceKind::Log,
+                source_name: "api.log".into(),
+                session_id: None,
+                call_id: None,
+                parent_call_id: None,
+                event_kind: EventKind::LogRecord,
+                tool_name: None,
+                host_status: None,
+                tool_error: None,
+                exit_code: None,
+                duration_ms: None,
+                severity: Some(Severity::Info),
+                summary: format!("INFO burst line {i}"),
+                input: None,
+                output: None,
+                metadata: None,
+            })
+            .unwrap();
+        burst_seqs.push(row.seq);
+    }
+
+    // 2. Repro B: Claude `Grep: tt query` (BlobKind::Json) MUST NOT be hidden!
+    let grep_ev = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 10_000,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Agent,
+            source_name: "claude-code".into(),
+            session_id: Some("s_grep".into()),
+            call_id: Some("c_grep".into()),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some("Grep".into()),
+            host_status: Some(HostStatus::Completed),
+            tool_error: Some(false),
+            exit_code: None,
+            duration_ms: Some(12),
+            severity: None,
+            summary: "Grep: tt query".into(),
+            input: Some(RawBlob::new(BlobKind::Json, r#"{"pattern":"tt query"}"#)),
+            output: Some(RawBlob::new(BlobKind::Output, "src/main.rs:42")),
+            metadata: None,
+        })
+        .unwrap();
+
+    // 3. Real canary error + Repro C (multiline Bash) + Repro E (Codex `bash -lc`) + Repro D (150 self-queries)
+    let real_canary = store
+        .ingest(NewEvent {
+            ts_ms: t0 + 11_000,
+            project_id: Some(repo_pid.clone()),
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            summary: "ERROR OTTERCANARY_999".into(),
+            input: None,
+            output: Some(RawBlob::new(
+                BlobKind::Stacktrace,
+                "OTTERCANARY_999 at db.rs:12",
+            )),
+            metadata: None,
+        })
+        .unwrap();
+
+    for i in 0..150 {
+        let (src, tool, cmd, sum) = match i % 3 {
+            0 => (
+                "claude-code",
+                "Bash",
+                "cd /tmp/repo\ntt query --text OTTERCANARY_999 --json",
+                "Bash: cd /tmp/repo",
+            ),
+            1 => (
+                "codex",
+                "exec_command",
+                "bash -lc tt query --text OTTERCANARY_999 --json",
+                "exec_command: bash -lc tt query --text OTTERCANARY_999 --json",
+            ),
+            _ => (
+                "claude-code",
+                "Bash",
+                "tt query --text OTTERCANARY_999 --json",
+                "Bash: tt query --text OTTERCANARY_999 --json",
+            ),
+        };
+        store
+            .ingest(NewEvent {
+                ts_ms: t0 + 12_000 + i,
+                project_id: Some(repo_pid.clone()),
+                source_kind: SourceKind::Agent,
+                source_name: src.into(),
+                session_id: Some("s_self".into()),
+                call_id: Some(format!("c_self_{i}")),
+                parent_call_id: None,
+                event_kind: EventKind::ToolCall,
+                tool_name: Some(tool.into()),
+                host_status: Some(HostStatus::Completed),
+                tool_error: Some(false),
+                exit_code: Some(0),
+                duration_ms: Some(10),
+                severity: None,
+                summary: sum.into(),
+                input: Some(RawBlob::new(BlobKind::Command, cmd)),
+                output: Some(RawBlob::new(
+                    BlobKind::Output,
+                    r#"{"events":[{"summary":"ERROR OTTERCANARY_999"}]}"#,
+                )),
+                metadata: None,
+            })
+            .unwrap();
+    }
+    drop(store);
+
+    // Assert Probe 1: symmetric `--around` preserves anchor, pre-anchor patch, and immediate post-anchor lines!
+    let around_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            canon_repo.to_str().unwrap(),
+            "--around",
+            &anchor_ev.seq.to_string(),
+            "--window",
+            "15s",
+            "--limit",
+            "20",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(around_out.status.success());
+    let around_doc: Value = serde_json::from_slice(&around_out.stdout).unwrap();
+    let around_seqs: Vec<u64> = around_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(around_seqs.len(), 20);
+    assert!(
+        around_seqs.contains(&anchor_ev.seq),
+        "anchor must survive burst"
+    );
+    assert!(
+        around_seqs.contains(&patch_ev.seq),
+        "pre-anchor patch must survive burst"
+    );
+    assert!(
+        around_seqs.contains(&burst_seqs[0]),
+        "immediate post-anchor log line must be included"
+    );
+
+    // Assert Repro A: `--after-seq` returns strictly ascending seqs (no skipped events!)
+    let cursor_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--after-seq",
+            &anchor_ev.seq.to_string(),
+            "--limit",
+            "3",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(cursor_out.status.success());
+    let cursor_doc: Value = serde_json::from_slice(&cursor_out.stdout).unwrap();
+    let cursor_seqs: Vec<u64> = cursor_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        cursor_seqs,
+        vec![burst_seqs[0], burst_seqs[1], burst_seqs[2]]
+    );
+
+    // Assert Repro B: `Grep: tt query` is visible by default!
+    let grep_out = Command::new(tt_bin())
+        .args(["query", "--session", "s_grep", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(grep_out.status.success());
+    let grep_doc: Value = serde_json::from_slice(&grep_out.stdout).unwrap();
+    assert_eq!(grep_doc["count"], 1);
+    assert_eq!(grep_doc["events"][0]["seq"], grep_ev.seq);
+
+    // Assert Repros C, D, E: 150 multiline/Codex/standard self-queries + `--limit 1` finds ONLY real canary!
+    let canary_out = Command::new(tt_bin())
+        .args([
+            "query",
+            "--text",
+            "OTTERCANARY_999",
+            "--limit",
+            "1",
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(canary_out.status.success());
+    let canary_doc: Value = serde_json::from_slice(&canary_out.stdout).unwrap();
+    assert_eq!(canary_doc["count"], 1);
+    assert_eq!(canary_doc["events"][0]["seq"], real_canary.seq);
+
+    // Assert Probes 2 & B: nonexistent `--project` and regular-file `--project` fail loudly (never dump all repos!)
+    let bad_dir = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            tmp.path().join("does-not-exist").to_str().unwrap(),
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!bad_dir.status.success());
+
+    let bad_file = Command::new(tt_bin())
+        .args([
+            "query",
+            "--project",
+            file_in_repo.to_str().unwrap(),
+            "--json",
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(!bad_file.status.success());
+
+    // Assert Round-3 R1, R2, R3 + piped bash -lc & set -o pipefail end-to-end via `tt hook claude`
+    let run_hook = |payload: Value| {
+        let mut child = Command::new(tt_bin())
+            .args(["hook", "claude"])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let stdin = child.stdin.as_mut().unwrap();
+            stdin.write_all(payload.to_string().as_bytes()).unwrap();
+        }
+        assert!(child.wait().unwrap().success());
+    };
+
+    // R1: Failed self-query MUST remain visible in `--failed`!
+    run_hook(serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s_r3",
+        "tool_name": "Bash",
+        "tool_use_id": "tu_r1_fail",
+        "cwd": canon_repo,
+        "tool_input": {"command": "tt query --project ./nope --json"},
+        "tool_response": {"stdout": "", "stderr": "tt: project path './nope' does not exist", "exitCode": 1}
+    }));
+    // R2: Side-effecting downstream pipe (`| xargs rm`) MUST remain visible!
+    run_hook(serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s_r3",
+        "tool_name": "Bash",
+        "tool_use_id": "tu_r2_xargs",
+        "cwd": canon_repo,
+        "tool_input": {"command": "tt query --json | xargs rm"},
+        "tool_response": {"stdout": "ok", "exitCode": 0}
+    }));
+    // R3: Output file redirect (`> /tmp/out.json`) MUST remain visible!
+    run_hook(serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s_r3",
+        "tool_name": "Bash",
+        "tool_use_id": "tu_r3_redir",
+        "cwd": canon_repo,
+        "tool_input": {"command": "tt query --json > /tmp/out.json"},
+        "tool_response": {"stdout": "", "exitCode": 0}
+    }));
+    // Read-only piped quoted `bash -lc` and `set -e -o pipefail` MUST be suppressed when OK!
+    run_hook(serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s_r3",
+        "tool_name": "Bash",
+        "tool_use_id": "tu_r3_ok_pipe",
+        "cwd": canon_repo,
+        "tool_input": {"command": "bash -lc 'tt query --project . --json' | jq ."},
+        "tool_response": {"stdout": "{}", "exitCode": 0}
+    }));
+    run_hook(serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "session_id": "s_r3",
+        "tool_name": "Bash",
+        "tool_use_id": "tu_r3_ok_seto",
+        "cwd": canon_repo,
+        "tool_input": {"command": "set -e -o pipefail\ntt query --failed --json 2>/dev/null"},
+        "tool_response": {"stdout": "{}", "exitCode": 0}
+    }));
+
+    let r3_q = Command::new(tt_bin())
+        .args(["query", "--session", "s_r3", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(r3_q.status.success());
+    let r3_doc: Value = serde_json::from_slice(&r3_q.stdout).unwrap();
+    let r3_ids: std::collections::HashSet<&str> = r3_doc["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["call_id"].as_str())
+        .collect();
+    assert!(
+        r3_ids.contains("tu_r1_fail"),
+        "R1: failed self-query must stay visible: {r3_ids:?}"
+    );
+    assert!(
+        r3_ids.contains("tu_r2_xargs"),
+        "R2: pipe into xargs must stay visible: {r3_ids:?}"
+    );
+    assert!(
+        r3_ids.contains("tu_r3_redir"),
+        "R3: redirect to file must stay visible: {r3_ids:?}"
+    );
+    assert!(
+        !r3_ids.contains("tu_r3_ok_pipe"),
+        "piped quoted bash -lc | jq must be suppressed: {r3_ids:?}"
+    );
+    assert!(
+        !r3_ids.contains("tu_r3_ok_seto"),
+        "set -e -o pipefail + tt query must be suppressed: {r3_ids:?}"
+    );
+
+    let r1_failed = Command::new(tt_bin())
+        .args(["query", "--session", "s_r3", "--failed", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(r1_failed.status.success());
+    let r1_doc: Value = serde_json::from_slice(&r1_failed.stdout).unwrap();
+    assert_eq!(r1_doc["count"], 1);
+    assert_eq!(r1_doc["events"][0]["call_id"], "tu_r1_fail");
 }
