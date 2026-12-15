@@ -235,7 +235,7 @@ async function checkTellTail(browser, origin) {
   await page.locator("#cli-tab-query").click();
   assert.ok((await page.locator("#cli-cmd-title").textContent()).includes("tt query"));
   await page.locator("#cli-tab-doctor").click();
-  assert.ok((await page.locator("#cli-stage-body").textContent()).includes("Tell-Tail v0.9.0"));
+  assert.ok((await page.locator("#cli-stage-body").textContent()).includes("Tell-Tail v0.10.0"));
 
   // Mobile check
   await page.setViewportSize({ width: 360, height: 812 });

@@ -41,8 +41,8 @@ test("legacy anchors (#install, #use-in-codex) and interactive sections + launch
   }
   assert.ok(html.includes("You tail your logs. <em>Now tail every agent.</em>"));
   assert.ok(html.includes('<p class="tagline"><code>tail -f</code> for agents.</p>'));
-  for (const metric of ["6.49 MiB", "6.28 MiB RSS", "4.95 ms", "24.6k rec/s"]) {
-    assert.ok(html.includes(metric), `Missing verified 0.9.0 metric ${metric}`);
+  for (const metric of ["6.62 MiB", "6.41 MiB RSS", "5.42 ms", "24.6k rec/s"]) {
+    assert.ok(html.includes(metric), `Missing verified 0.10.0 metric ${metric}`);
   }
   for (const page of ["install/", "agents/", "privacy/", "cli/", "benchmarks/", "web/", "migrating-from-0.7/"]) {
     assert.ok(html.includes(`href="${guideRoot}${page}"`), `Missing link to ${guideRoot}${page}`);

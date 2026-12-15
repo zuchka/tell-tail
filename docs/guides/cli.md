@@ -73,7 +73,7 @@ Supported `--since` and `--window` units: `s`, `m`, `h`, `d` (e.g., `15s`, `15m`
 
 ### Using Tell-Tail with Coding Agents
 
-Copy or symlink `skills/tell-tail/` from this repository into your agent's skills directory (for example `~/.agents/skills/tell-tail` or `~/.claude/skills/tell-tail`) so coding agents know *when* to query Tell-Tail (opaque local server 500s, hidden MCP `stderr` tracebacks, post-compaction or cross-agent handoffs, subagent verification, and 24h failure audits) and *when not to* (never re-reading output already in the current turn).
+Copy or symlink [`skills/tell-tail/`](https://github.com/zuchka/tell-tail/tree/v0.10.0/skills/tell-tail) from this repository into your agent's skills directory (for example `~/.agents/skills/tell-tail` or `~/.claude/skills/tell-tail`) so coding agents know *when* to query Tell-Tail (opaque local server 500s, hidden MCP `stderr` tracebacks, post-compaction or cross-agent handoffs, subagent verification, and 24h failure audits) and *when not to* (never re-reading output already in the current turn).
 
 ## `tt wrap` — Live command & dev-server tap
 
