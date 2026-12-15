@@ -8,7 +8,7 @@ use crate::{
     store::{QueryFilter, Store},
     tui::{
         render::{AppState, InspectorTab, draw},
-        theme::Palette,
+        theme::{Palette, ThemeChoice},
     },
 };
 use crossterm::{
@@ -64,14 +64,17 @@ pub async fn run_tui(
     initial_all_projects: bool,
     discovery_notes: Vec<String>,
     web_url: Option<String>,
+    theme_choice: ThemeChoice,
     shutdown: watch::Sender<bool>,
 ) -> io::Result<()> {
     let _guard = TerminalGuard::enter()?;
+    let palette = Palette::detect_for(theme_choice);
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
 
-    let mut app = AppState::new(title, Palette::detect());
+    let mut app = AppState::new(title, palette);
     app.failed_only = initial_failed_only;
     app.all_projects = initial_all_projects || project_id.is_none();
+    app.has_project_scope = project_id.is_some();
     app.discovery_notes = discovery_notes;
     app.web_url = web_url;
 
@@ -272,10 +275,20 @@ pub async fn run_tui(
                                     app.inspector_scroll = 0;
                                     app.status_flash = Some(if app.all_projects {
                                         "Showing ALL projects".into()
+                                    } else if initial_all_projects {
+                                        format!(
+                                            "Scoped to '{}' (project .log crawl was skipped by -a)",
+                                            app.title
+                                        )
                                     } else {
                                         format!("Scoped to '{}'", app.title)
                                     });
                                     need_refresh = true;
+                                } else {
+                                    app.status_flash = Some(
+                                        "Already showing all projects (run inside a repo to scope)"
+                                            .into(),
+                                    );
                                 }
                             }
                             KeyCode::Char('/') => {
@@ -296,6 +309,18 @@ pub async fn run_tui(
                                     } else {
                                         "Clipboard copy failed".into()
                                     });
+                                }
+                            }
+                            KeyCode::Char('t') => {
+                                if app.palette.color {
+                                    app.palette = app.palette.cycle_next();
+                                    app.status_flash = Some(format!(
+                                        "Theme: {}",
+                                        app.palette.theme.name()
+                                    ));
+                                } else {
+                                    app.status_flash =
+                                        Some("Theme cycling disabled (NO_COLOR is set)".into());
                                 }
                             }
                             _ => {}
