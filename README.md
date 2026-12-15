@@ -47,10 +47,14 @@ tt demo --theme catppuccin
 tt tail --failed
 my-app 2>&1 | tt tail - --failed --json | jq .
 
-# Query the 7-day scrubbed SQLite WAL + FTS5 archive
+# Query the 7-day scrubbed SQLite WAL + FTS5 archive (human or coding agent)
 tt query --since 15m --failed --text "ECONNREFUSED"
-tt query --exit-nonzero --json
-tt inspect 42
+tt query --project . --kind log,mcp --failed --since 5m --json
+tt query --project . --around 42 --window 15s --json
+tt inspect 42 --max-bytes 8192 --json
+
+# Optional: copy/symlink `skills/tell-tail/` into your agent's skills directory
+# so coding agents know when (and when not) to query `tt` across context boundaries
 
 # Transparently tap stdio OR local Streamable-HTTP (`http://`) MCP servers
 tt mcp-proxy --name github -- npx -y @modelcontextprotocol/server-github

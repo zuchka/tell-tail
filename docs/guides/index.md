@@ -47,5 +47,5 @@ The demo seeds realistic synthetic events from Codex, Claude Code, Claude Deskto
 - [Install `tt`](install.md) (shell installer, Homebrew, Cargo, or source build)
 - [Supported agents & honest limits](agents.md)
 - [Tap MCP servers with `tt mcp-wrap` and `tt mcp-proxy`](mcp.md)
-- [Query, pipe, and wrap CLI workflows](cli.md)
+- [Query, pipe, and wrap CLI workflows (plus the bundled Agent Skill)](cli.md)
 - [Secret scrubbing & local security](privacy.md)
