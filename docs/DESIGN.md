@@ -135,34 +135,50 @@ expired, name the missing evidence. Never silently select a newer example.
 Keep Tell-Tail's upright-hook cat-tail [mark](../web/logo.svg) and
 [favicon](../web/favicon.svg). The generic icon in the mockup is a placeholder.
 The terminal uses the lowercase wordmark. Mirror Ding's tokens locally in
-[dashboard CSS](../web/dashboard.css) and the [terminal theme](../src/tui/theme.rs).
+[dashboard CSS](../web/style.css) and the [terminal theme](../src/tui/theme.rs).
 The values below specify the target roles, including changes to throughput.
 
 | Role | Light | Dark |
 | --- | --- | --- |
 | Canvas | `#F7F6F2` | `#171C19` |
 | Surface | `#FFFFFF` | `#202722` |
-| Subtle surface | `#EEEEE7` | `#29312B` |
-| Text | `#222B25` | `#F0F1E9` |
-| Muted text | `#62695F` | `#ACB6AB` |
-| Border | `#D9DDD2` | `#3B473C` |
-| Brand, links, keyboard focus | `#246239` | `#7EE787` |
-| Confirmed recovery | `#246239` | `#A2E4A3` |
-| Active control surface | `#E3F3DF` | `#2A3C2C` |
-| Activity strips, connection, information and unknown | `#68538B` | `#C2ADDF` |
-| Information surface and selection | `#ECE5F3` | `#332C40` |
-| Warning | `#80530F` | `#EBBC74` |
-| Warning surface | `#FBF1DD` | `#362D1E` |
-| Error and fatal | `#A33C33` | `#F0A398` |
-| Error surface | `#F9EAE7` | `#3D2826` |
+| Rail (terminal bars & browser sources) | `#ECEEE8` | `#121713` |
+| Subtle surface | `#E8ECE4` | `#29312B` |
+| Text | `#1C251F` | `#F0F1E9` |
+| Muted text | `#5A665D` | `#ACB6AB` |
+| Border | `#CED5C9` | `#3B473C` |
+| Brand, links, keyboard focus | `#186A38` | `#7EE787` |
+| Confirmed recovery | `#186A38` | `#A2E4A3` |
+| Active control surface | `#DEF4E4` | `#2A3C2C` |
+| Activity strips, connection, information and unknown | `#634496` | `#C2ADDF` |
+| Information surface and selection | `#EFEAF8` | `#332C40` |
+| Application logs | `#166086` | `#89C4E1` |
+| Application logs surface | `#DFF0F9` | `#1D2E38` |
+| Warning | `#9A5B06` | `#EBBC74` |
+| Warning surface | `#FEF3D6` | `#362D1E` |
+| Error and fatal (Signal Red in light) | `#C72634` | `#F0A398` |
+| Error surface | `#FDECEE` | `#3D2826` |
 
-Use graphite in the terminal and on the browser source rail (`#121713`).
-Pair the rail with an ivory canvas and white focus surface in the light browser.
-Preserve theme preferences and a readable dark browser. Use original green
-(`#7EE787`) with dark ink (`#17251C`) for primary actions. Use a neutral row
-fill with a focus edge or cursor. Green never implies general health. Distinguish
-error and fatal by text. Preserve explicit symbols, labels and keyboard focus
-with colors disabled, including `NO_COLOR` in the terminal.
+In dark mode, use graphite (`#121713`) for the terminal chrome bars and browser
+source rail while keeping the terminal body background transparent. In light
+mode, pair an Alabaster canvas (`#F7F6F2`, filled explicitly in the light TUI)
+and white focus surface (`#FFFFFF`) with a warm sage-stone rail (`#ECEEE8`) and
+Signal Red error tokens (`#C72634` on `#FDECEE`, `>= 4.5:1` WCAG AA across all
+surfaces). Preserve theme preferences in the browser (`prefers-color-scheme`,
+explicit `--theme light`/`--theme dark` defaults, and session-reload toggle
+persistence, with `@media (prefers-color-scheme: light)` preventing first-paint
+dark flash) and auto-detect light vs. dark terminal backgrounds in `tt watch` /
+`tt demo` via OSC 11 + DA1 (`COLORFGBG` fallback, defaulting to dark),
+overridable via `--theme` (`auto`, `dark`, `light`, `catppuccin`, `gruvbox`,
+`tokyo-night`, `ansi`), `TT_THEME`, or live `t` cycling. Named dark presets
+(`catppuccin`, `gruvbox`, `tokyo-night`) paint their own base canvases
+(`#1E1E2E`, `#282828`, `#1A1B26`) and signature accents while `dark` and `ansi`
+keep the terminal background transparent. Use original Bell Green (`#7EE787`)
+with dark ink (`#17251C` dark / `#132919` light) for primary actions and LIVE
+pills. Use a neutral row fill with a focus edge or cursor. Green never implies
+general health. Distinguish error and fatal by text. Preserve explicit symbols,
+labels and keyboard focus with colors disabled, including non-empty `NO_COLOR`
+in the terminal.
 
 ### Typography, controls and spacing
 

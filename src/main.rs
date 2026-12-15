@@ -39,7 +39,7 @@ use tell_tail::{
         wrap::run_wrapped,
     },
     ipc, platform,
-    scope::ProjectScope,
+    scope::{ProjectScope, is_broad_non_project_dir, is_home_dir},
     setup::{
         claude_settings_path, disable_claude_hooks, enable_claude_hooks, handle_claude_hook_stdin,
         resolve_tt_binary, run_doctor, run_uninstall,
@@ -323,10 +323,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 resolve_target_scope(&canon).primary_id()
             } else if let Ok(cwd) = std::env::current_dir() {
                 let canon = cwd.canonicalize().unwrap_or(cwd);
-                let home = platform::home_dir()
-                    .ok()
-                    .and_then(|h| h.canonicalize().ok());
-                if canon.parent().is_none() || home.as_deref() == Some(canon.as_path()) {
+                if is_broad_non_project_dir(&canon) {
                     None
                 } else {
                     resolve_target_scope(&canon).primary_id()
@@ -438,7 +435,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             } else if events.is_empty() {
                 println!("No matching events.");
             } else {
-                let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                let color = io::stdout().is_terminal() && !tui::theme::no_color_enabled();
                 for ev in events.iter().rev() {
                     print_event_line(ev, color);
                 }
@@ -481,8 +478,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
             let store = Store::open_default(ephemeral)?;
             let (stop_tx, stop_rx) = watch::channel(false);
             let mut rx = store.subscribe();
-            let color =
-                !json && io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+            let color = !json && io::stdout().is_terminal() && !tui::theme::no_color_enabled();
 
             if paths.len() == 1 && paths[0] == Path::new("-") {
                 // Direct synchronous stdin pipe stream: zero broadcast lag on >1024-line
@@ -644,22 +640,54 @@ async fn run(cli: Cli) -> io::Result<i32> {
             open,
             no_logs,
             no_agents,
+            theme,
         } => {
+            let theme_choice =
+                tui::theme::ThemeChoice::resolve_cli_and_env(theme).map_err(io::Error::other)?;
+            if !target.exists()
+                && let Some(sub) = target.to_str()
+                && tell_tail::cli::is_known_subcommand(sub)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "'{sub}' is a subcommand, not a watch target — place options after it (e.g. `tt {sub} ...`)"
+                    ),
+                ));
+            }
+            for extra in &extra_files {
+                if extra.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!(
+                            "--add expects a file path, got directory '{}'",
+                            extra.display()
+                        ),
+                    ));
+                }
+            }
             let store = Store::open_default(ephemeral)?;
             let (stop_tx, stop_rx) = watch::channel(false);
             let mut handles = Vec::new();
 
             let is_dir = target.is_dir();
             let canonical_target = target.canonicalize().unwrap_or_else(|_| target.clone());
-            let target_scope = is_dir.then(|| resolve_target_scope(&canonical_target));
+            let is_broad_dir = is_dir && is_broad_non_project_dir(&canonical_target);
+            let effective_all_projects = all_projects || is_broad_dir;
+            let target_scope =
+                (is_dir && !is_broad_dir).then(|| resolve_target_scope(&canonical_target));
             let project_id_str = target_scope.as_ref().and_then(ProjectScope::primary_id);
             let project_path_prefix = target_scope
                 .as_ref()
                 .and_then(|s| s.cwd_match_prefix(&canonical_target));
-            let title = canonical_target
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| target.display().to_string());
+            let title = if is_dir && is_home_dir(&canonical_target) {
+                "~".to_string()
+            } else {
+                canonical_target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| canonical_target.display().to_string())
+            };
 
             let mut discovery_notes: Vec<String> = Vec::new();
             let mut primary_rx: Option<watch::Receiver<bool>> = None;
@@ -669,21 +697,30 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     handles.push(h);
                     primary_rx = Some(rx);
                 }
-                if !no_logs
-                    && let Ok((log_count, h)) = spawn_project_log_watcher_with_role(
+                if !no_logs {
+                    if is_broad_dir {
+                        discovery_notes.push(format!(
+                            "Project logs: skipped for {} (non-project root; run inside a repo or pass --add <file>)",
+                            canonical_target.display()
+                        ));
+                    } else if all_projects {
+                        discovery_notes.push(
+                            "Project logs: skipped in --all mode (pass --add <file> to include specific logs)".to_string(),
+                        );
+                    } else if let Ok((log_count, h)) = spawn_project_log_watcher_with_role(
                         canonical_target.clone(),
                         project_id_str.clone(),
                         from_start,
                         store.clone(),
                         primary_rx.clone(),
                         stop_rx.clone(),
-                    )
-                {
-                    handles.push(h);
-                    discovery_notes.push(format!(
-                        "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
-                        canonical_target.display()
-                    ));
+                    ) {
+                        handles.push(h);
+                        discovery_notes.push(format!(
+                            "Project logs: {log_count} .log file(s) under {} (capped at <=16 newest, depth <= 4, live auto-discovery on)",
+                            canonical_target.display()
+                        ));
+                    }
                 }
                 if !no_agents {
                     let agent_parts = describe_agent_roots();
@@ -719,17 +756,22 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 }
             }
 
+            let extra_project_id = (!effective_all_projects)
+                .then(|| project_id_str.clone())
+                .flatten();
             for extra in extra_files {
                 let h = spawn_log_watcher(
-                    WatchLogConfig::for_file(extra, project_id_str.clone(), from_start),
+                    WatchLogConfig::for_file(extra, extra_project_id.clone(), from_start),
                     store.clone(),
                     stop_rx.clone(),
                 )?;
                 handles.push(h);
             }
 
-            let web_project_id = (!all_projects).then(|| project_id_str.clone()).flatten();
-            let web_project_prefix = (!all_projects)
+            let web_project_id = (!effective_all_projects)
+                .then(|| project_id_str.clone())
+                .flatten();
+            let web_project_prefix = (!effective_all_projects)
                 .then(|| project_path_prefix.clone())
                 .flatten();
             let web_url = match start_optional_web(
@@ -738,6 +780,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 store.clone(),
                 web_project_id,
                 web_project_prefix,
+                theme_choice.web_default_theme(),
                 stop_rx.clone(),
             )
             .await?
@@ -761,9 +804,10 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     project_path_prefix,
                     store,
                     failed,
-                    all_projects,
+                    effective_all_projects,
                     discovery_notes,
                     web_url,
+                    theme_choice,
                     stop_tx.clone(),
                 )
                 .await
@@ -787,21 +831,30 @@ async fn run(cli: Cli) -> io::Result<i32> {
             run_result?;
             Ok(0)
         }
-        Command::Demo { web, open } => {
+        Command::Demo { web, open, theme } => {
+            let theme_choice =
+                tui::theme::ThemeChoice::resolve_cli_and_env(theme).map_err(io::Error::other)?;
             let store = Store::ephemeral()?;
             seed_demo_events(&store)?;
             let (stop_tx, stop_rx) = watch::channel(false);
             let mut handles = Vec::new();
-            let web_url =
-                match start_optional_web(web || open, open, store.clone(), None, None, stop_rx)
-                    .await?
-                {
-                    Some((url, h)) => {
-                        handles.push(h);
-                        Some(url)
-                    }
-                    None => None,
-                };
+            let web_url = match start_optional_web(
+                web || open,
+                open,
+                store.clone(),
+                None,
+                None,
+                theme_choice.web_default_theme(),
+                stop_rx,
+            )
+            .await?
+            {
+                Some((url, h)) => {
+                    handles.push(h);
+                    Some(url)
+                }
+                None => None,
+            };
 
             if tui::available() && !(web || open) {
                 tui::run_tui(
@@ -813,6 +866,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                     true,
                     vec!["Synthetic demo: Codex · Claude Code/Desktop · Antigravity · Cursor · MCP · api.log".into()],
                     web_url,
+                    theme_choice,
                     stop_tx.clone(),
                 )
                 .await?;
@@ -1082,6 +1136,7 @@ async fn start_optional_web(
     store: Arc<Store>,
     project_id: Option<String>,
     project_path_prefix: Option<String>,
+    default_theme: Option<&'static str>,
     shutdown: watch::Receiver<bool>,
 ) -> io::Result<Option<(String, tokio::task::JoinHandle<()>)>> {
     if !enabled {
@@ -1093,6 +1148,7 @@ async fn start_optional_web(
             store,
             project_id,
             project_path_prefix,
+            default_theme,
             open_browser,
             shutdown,
         )

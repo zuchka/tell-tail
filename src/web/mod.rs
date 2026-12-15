@@ -85,6 +85,7 @@ struct AppState {
     store: Arc<Store>,
     default_project_id: Option<String>,
     default_project_path_prefix: Option<String>,
+    default_theme: Option<&'static str>,
     host: String,
     launch_token: Arc<Mutex<Option<LaunchToken>>>,
     session_cookie: String,
@@ -135,6 +136,7 @@ pub async fn spawn_web_server(
     store: Arc<Store>,
     default_project_id: Option<String>,
     default_project_path_prefix: Option<String>,
+    default_theme: Option<&'static str>,
     create_launcher: bool,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<WebServerLaunch> {
@@ -172,6 +174,7 @@ pub async fn spawn_web_server(
         store,
         default_project_id,
         default_project_path_prefix,
+        default_theme,
         host,
         launch_token,
         session_cookie,
@@ -429,6 +432,7 @@ async fn handle_favicon_svg() -> impl IntoResponse {
 async fn handle_health(State(app): State<AppState>) -> Response {
     let store = app.store.clone();
     let scoped = app.default_project_id.is_some();
+    let default_theme = app.default_theme;
     match tokio::task::spawn_blocking(move || store.health()).await {
         Ok(Ok(h)) => Json(serde_json::json!({
             "ephemeral": h.ephemeral,
@@ -438,6 +442,7 @@ async fn handle_health(State(app): State<AppState>) -> Response {
             "total_blobs": h.total_blobs,
             "latest_seq": h.latest_seq,
             "scoped": scoped,
+            "default_theme": default_theme,
         }))
         .into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -657,6 +662,7 @@ mod tests {
             store: store.clone(),
             default_project_id: None,
             default_project_path_prefix: None,
+            default_theme: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(Some(LaunchToken {
                 secret: "launch_secret_token".into(),
@@ -735,6 +741,7 @@ mod tests {
             store,
             default_project_id: None,
             default_project_path_prefix: None,
+            default_theme: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(Some(LaunchToken {
                 secret: "expired_secret".into(),
@@ -774,6 +781,7 @@ mod tests {
             store: sse_store.clone(),
             default_project_id: Some("proj_x".into()),
             default_project_path_prefix: None,
+            default_theme: None,
             host: "127.0.0.1:45678".into(),
             launch_token: Arc::new(Mutex::new(None)),
             session_cookie: "session_secret_cookie".into(),
@@ -862,7 +870,7 @@ mod tests {
 
         let store = Store::ephemeral().unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
-        let launch = spawn_web_server(store, None, None, false, stop_rx)
+        let launch = spawn_web_server(store, None, None, None, false, stop_rx)
             .await
             .unwrap();
         let auth_url = launch.auth_url;
@@ -898,5 +906,29 @@ mod tests {
 
         let _ = stop_tx.send(true);
         let _ = handle.await;
+    }
+
+    #[test]
+    fn web_css_preserves_dark_tokens_and_applies_signal_red_warm_stone_light_theme() {
+        let (dark_block, light_block) = STYLE_CSS
+            .split_once("[data-theme=\"light\"]")
+            .expect("web/style.css must define [data-theme=\"light\"]");
+        // Dark mode `:root` must stay byte-for-byte faithful to original Ding dark tokens
+        assert!(dark_block.contains("--canvas: #171c19;"));
+        assert!(dark_block.contains("--surface: #202722;"));
+        assert!(dark_block.contains("--rail: #121713;"));
+        assert!(dark_block.contains("--brand: #7ee787;"));
+        assert!(dark_block.contains("--err: #f0a398;"));
+        assert!(dark_block.contains("--err-bg: #3d2826;"));
+
+        // Light mode uses Alabaster canvas, Warm Sage-Stone rail, Bell Green LIVE pill, and Signal Red
+        assert!(light_block.contains("--canvas: #f7f6f2;"));
+        assert!(light_block.contains("--rail: #eceee8;"));
+        assert!(light_block.contains("--brand: #186a38;"));
+        assert!(light_block.contains("--pill-live-bg: #7ee787;"));
+        assert!(light_block.contains("--err: #c72634;"));
+        assert!(light_block.contains("--err-bg: #fdecee;"));
+        assert!(light_block.contains("@media (prefers-color-scheme: light)"));
+        assert!(!light_block.contains("#a33c33"));
     }
 }

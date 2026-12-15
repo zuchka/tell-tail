@@ -49,6 +49,7 @@ pub struct AppState {
     pub frozen: bool,
     pub failed_only: bool,
     pub all_projects: bool,
+    pub has_project_scope: bool,
     pub other_project_events: u64,
     pub discovery_notes: Vec<String>,
     pub source_filter: Option<String>,
@@ -73,6 +74,7 @@ impl AppState {
             frozen: false,
             failed_only: false,
             all_projects: false,
+            has_project_scope: true,
             other_project_events: 0,
             discovery_notes: Vec::new(),
             source_filter: None,
@@ -186,8 +188,11 @@ impl AppState {
 
 pub fn draw(frame: &mut Frame<'_>, app: &AppState) {
     let area = frame.area();
+    if let Some(canvas) = app.palette.canvas_style() {
+        frame.render_widget(Block::default().style(canvas), area);
+    }
     if area.width < 32 || area.height < 8 {
-        let msg = Paragraph::new("Resize terminal (>= 32x8) · q to quit");
+        let msg = Paragraph::new("Resize terminal (>= 32x8) · q to quit").style(app.palette.text());
         frame.render_widget(msg, area);
         return;
     }
@@ -727,7 +732,11 @@ fn draw_stream(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         }
         empty_lines.push(Line::from(""));
         empty_lines.push(Line::from(Span::styled(
-            "Tip: run Codex, Claude Code/Desktop, Antigravity, or Cursor here, `tt wrap -- <cmd>`, or press 'a' for all projects.",
+            if app.all_projects {
+                "Tip: start a session in Codex, Claude, Antigravity, Cursor, OpenCode, Hermes, or Pi, or run `tt wrap -- <cmd>`."
+            } else {
+                "Tip: run Codex, Claude Code/Desktop, Antigravity, or Cursor here, `tt wrap -- <cmd>`, or press 'a' for all projects."
+            },
             p.muted(),
         )));
         let empty = Paragraph::new(empty_lines)
@@ -1035,9 +1044,9 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         return;
     }
 
-    let pairs: &[(&str, &str)] = if area.width < 80 {
+    let mut pairs: Vec<(&str, &str)> = if area.width < 80 {
         if app.narrow_inspect {
-            &[
+            vec![
                 ("Esc", "Back"),
                 ("J/K", "Scroll"),
                 ("Tab", "View"),
@@ -1045,7 +1054,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
                 ("q", "Quit"),
             ]
         } else {
-            &[
+            vec![
                 ("↑↓", "Move"),
                 ("↵", "Inspect"),
                 ("/", "Search"),
@@ -1054,21 +1063,27 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             ]
         }
     } else {
-        &[
+        let mut p_list = vec![
             ("↑↓", "Select"),
             ("Space", "Freeze"),
             ("/", "Search"),
             ("f", "Failed"),
             ("s", "Source"),
-            ("a", "All"),
-            ("Tab", "View"),
-            ("y", "Copy"),
-            ("q", "Quit"),
-        ]
+        ];
+        if app.has_project_scope {
+            p_list.push(("a", "All"));
+        }
+        p_list.push(("Tab", "View"));
+        if area.width >= 108 && p.color {
+            p_list.push(("t", "Theme"));
+        }
+        p_list.push(("y", "Copy"));
+        p_list.push(("q", "Quit"));
+        p_list
     };
 
     let mut spans = vec![Span::styled(" ", rail)];
-    for (key, label) in pairs {
+    for (key, label) in pairs.drain(..) {
         spans.push(Span::styled(format!(" {key} "), p.keycap()));
         spans.push(Span::styled(format!(" {label}  "), p.muted()));
     }
@@ -1331,7 +1346,7 @@ mod tests {
 
     #[test]
     fn semantic_source_chip_groups_all_agents_mcps_and_logs_consistently() {
-        let p = Palette { color: true };
+        let p = Palette::for_theme(crate::tui::theme::Theme::Dark);
         assert_eq!(
             p.source_chip(SourceKind::Agent, false),
             p.source_chip(SourceKind::Agent, false)
@@ -1352,7 +1367,7 @@ mod tests {
 
     #[test]
     fn redacted_tokens_highlight_as_distinct_spans() {
-        let p = Palette { color: true };
+        let p = Palette::for_theme(crate::tui::theme::Theme::Dark);
         let spans = highlight_redacted_spans(
             "Authorization: Bearer [REDACTED:openai] and [REDACTED:secret]",
             p.text(),
@@ -1363,5 +1378,63 @@ mod tests {
         assert_eq!(spans[1].style, p.redacted_chip());
         assert_eq!(spans[3].content, "[REDACTED:secret]");
         assert_eq!(spans[3].style, p.redacted_chip());
+    }
+
+    #[test]
+    fn light_theme_fills_alabaster_canvas_while_dark_themes_stay_transparent() {
+        use crate::tui::theme::Theme;
+        use ratatui::style::Color;
+
+        let detail = sample_detail();
+        for theme in Theme::ALL {
+            let mut app = AppState::new("acme-api".into(), Palette::for_theme(theme));
+            app.events.push(detail.event.clone());
+            app.selected_detail = Some(detail.clone());
+
+            let backend = TestBackend::new(124, 28);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal.draw(|f| draw(f, &app)).unwrap();
+            let buf = terminal.backend().buffer();
+
+            // Interior empty cell inside the Stream pane (bottom-left empty area)
+            let body_cell = &buf[(4, 24)];
+            // Header rail cell on row 0
+            let rail_cell = &buf[(60, 0)];
+
+            if theme == Theme::Light {
+                assert_eq!(
+                    body_cell.bg,
+                    Color::Rgb(247, 246, 242),
+                    "Light theme must paint explicit Alabaster #F7F6F2 canvas"
+                );
+                assert_eq!(
+                    rail_cell.bg,
+                    Color::Rgb(236, 238, 232),
+                    "Light theme must paint Warm Sage-Stone #ECEEE8 rail"
+                );
+            } else if theme == Theme::Catppuccin {
+                assert_eq!(body_cell.bg, Color::Rgb(30, 30, 46));
+                assert_eq!(rail_cell.bg, Color::Rgb(17, 17, 27));
+            } else if theme == Theme::Gruvbox {
+                assert_eq!(body_cell.bg, Color::Rgb(40, 40, 40));
+                assert_eq!(rail_cell.bg, Color::Rgb(29, 32, 33));
+            } else if theme == Theme::TokyoNight {
+                assert_eq!(body_cell.bg, Color::Rgb(26, 27, 38));
+                assert_eq!(rail_cell.bg, Color::Rgb(19, 20, 28));
+            } else {
+                assert_eq!(
+                    body_cell.bg,
+                    Color::Reset,
+                    "{theme:?} must keep terminal body background transparent"
+                );
+            }
+        }
+
+        // Wide color pane advertises `t Theme`, and broad-dir mode (`has_project_scope = false`) hides `a All`.
+        let mut wide = AppState::new("~".into(), Palette::for_theme(Theme::Dark));
+        wide.has_project_scope = false;
+        let screen = render_text(124, 28, &wide);
+        assert!(screen.contains("Theme"));
+        assert!(!screen.contains(" All  "));
     }
 }
