@@ -824,10 +824,32 @@ fn grouped_to_event(rec: GroupedRecord, source_name: &str, project_id: Option<St
     }
 }
 
+const MAX_DISCOVER_WALK_DIRS: usize = 512;
+
+fn is_apple_bundle(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".musiclibrary")
+        || lower.ends_with(".photoslibrary")
+        || lower.ends_with(".tvlibrary")
+        || lower.ends_with(".photolibrary")
+        || lower.ends_with(".aplibrary")
+        || lower.ends_with(".fcpbundle")
+        || lower.ends_with(".app")
+        || lower.ends_with(".framework")
+        || lower.ends_with(".xcodeproj")
+        || lower.ends_with(".xcworkspace")
+}
+
 /// Discover safe regular `.log` files under a project directory,
-/// skipping hidden dirs, build caches, symlinks, and `.jsonl` data fixtures
+/// skipping broad/system roots (`$HOME`, `/`, macOS user/TCC folders, `~/Library/**`),
+/// hidden dirs, build caches, Apple bundles, nested child git repos (when `root` itself
+/// is not a git repo), symlinks, and `.jsonl` data fixtures
 /// (pass `.jsonl`/`.ndjson` explicitly via `--add` if desired).
 fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u64, u64), u64)> {
+    if crate::scope::is_broad_non_project_dir(root) {
+        return Vec::new();
+    }
+    let root_is_git = root.join(".git").exists();
     let mut candidates: Vec<(SystemTime, PathBuf, (u64, u64), u64)> = Vec::new();
     let skip_dirs = [
         ".git",
@@ -839,9 +861,17 @@ fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u
         "__pycache__",
         "venv",
         ".venv",
+        "Pods",
+        "DerivedData",
+        "coverage",
     ];
     let mut stack = vec![(root.to_path_buf(), 0usize)];
+    let mut dirs_visited = 0usize;
     while let Some((dir, depth)) = stack.pop() {
+        if dirs_visited >= MAX_DISCOVER_WALK_DIRS {
+            break;
+        }
+        dirs_visited += 1;
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -859,7 +889,11 @@ fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u
                 continue;
             }
             if ft.is_dir() {
-                if depth < MAX_DISCOVER_DEPTH && !skip_dirs.contains(&name_s.as_ref()) {
+                if depth < MAX_DISCOVER_DEPTH
+                    && !skip_dirs.contains(&name_s.as_ref())
+                    && !is_apple_bundle(&name_s)
+                    && (root_is_git || !path.join(".git").exists())
+                {
                     stack.push((path, depth + 1));
                 }
             } else if ft.is_file() {
@@ -1080,6 +1114,47 @@ mod tests {
             summaries.iter().all(|s| !s.contains("old_")),
             "historical pre-startup lines must never replay: {summaries:?}"
         );
+    }
+
+    #[test]
+    fn project_log_discovery_skips_broad_roots_and_apple_media_bundles() {
+        #[cfg(unix)]
+        {
+            assert!(discover_project_logs_detailed(Path::new("/"), MAX_DISCOVER_FILES).is_empty());
+            assert!(
+                discover_project_logs_detailed(Path::new("/tmp"), MAX_DISCOVER_FILES).is_empty()
+            );
+        }
+        if let Ok(home) = platform::home_dir() {
+            assert!(discover_project_logs_detailed(&home, MAX_DISCOVER_FILES).is_empty());
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("logs")).unwrap();
+        std::fs::write(root.join("logs/api.log"), "INFO ready\n").unwrap();
+        for bundle in [
+            "Music Library.musiclibrary",
+            "Photos Library.photoslibrary",
+            "TV Library.tvlibrary",
+            "TellTail.app",
+            "Demo.xcodeproj",
+            "Pods",
+            "DerivedData",
+            "coverage",
+        ] {
+            let bdir = root.join(bundle);
+            std::fs::create_dir_all(&bdir).unwrap();
+            std::fs::write(bdir.join("internal.log"), "ERROR should not crawl\n").unwrap();
+        }
+        // Child git repo inside a non-git workspace root must not be crawled across `.git` boundaries.
+        let child_repo = root.join("child-repo");
+        std::fs::create_dir_all(child_repo.join(".git")).unwrap();
+        std::fs::write(child_repo.join("child.log"), "ERROR child repo log\n").unwrap();
+
+        let found = discover_project_logs_detailed(&root, MAX_DISCOVER_FILES);
+        let paths: Vec<PathBuf> = found.into_iter().map(|(p, _, _)| p).collect();
+        assert_eq!(paths, vec![root.join("logs/api.log")]);
     }
 
     fn filetime_unix(secs: i64) -> SystemTime {

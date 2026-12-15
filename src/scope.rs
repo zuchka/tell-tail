@@ -5,6 +5,112 @@
 use crate::platform;
 use std::path::{Path, PathBuf};
 
+/// Returns `true` when `path` resolves to the current user's home directory.
+pub fn is_home_dir(path: &Path) -> bool {
+    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    platform::home_dir()
+        .ok()
+        .map(|h| h.canonicalize().unwrap_or(h))
+        .is_some_and(|home_canon| canon == home_canon)
+}
+
+/// Returns `true` when `path` is a broad/system directory (filesystem root,
+/// `$HOME`, OS user folders directly under `$HOME` such as `~/Desktop`,
+/// `~/Documents`, `~/Downloads`, `~/Music`, `~/Pictures`, `~/Movies`,
+/// macOS `~/Library/**`, `/Users`, `/home`, `/tmp`, `/Volumes`, etc.)
+/// that should never be recursively crawled for `.log` files or treated as a
+/// single project workspace by default.
+pub fn is_broad_non_project_dir(path: &Path) -> bool {
+    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    // Filesystem roots (`/` on Unix, `C:\` / `\\server\share` on Windows).
+    if canon.parent().is_none() {
+        return true;
+    }
+    if let Ok(home) = platform::home_dir() {
+        let home_canon = home.canonicalize().unwrap_or(home);
+        if canon == home_canon {
+            return true;
+        }
+        // Standard OS user folders directly under `$HOME` (exact match so a real
+        // project like `~/Documents/my-repo` still scopes normally while `~/Documents`
+        // itself never triggers macOS TCC prompts or broad crawls).
+        for user_dir in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Movies",
+            "Applications",
+            "Public",
+        ] {
+            if canon == home_canon.join(user_dir) {
+                return true;
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if canon.starts_with(home_canon.join("Library")) {
+                return true;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        let is_unix_broad = |p: &Path| {
+            matches!(
+                p.to_string_lossy().as_ref(),
+                "/Users"
+                    | "/home"
+                    | "/System/Volumes/Data"
+                    | "/System/Volumes/Data/home"
+                    | "/Volumes"
+                    | "/mnt"
+                    | "/media"
+                    | "/tmp"
+                    | "/private/tmp"
+                    | "/var"
+                    | "/private/var"
+                    | "/etc"
+                    | "/private/etc"
+                    | "/usr"
+                    | "/System"
+                    | "/Library"
+                    | "/Applications"
+                    | "/opt"
+                    | "/srv"
+                    | "/proc"
+                    | "/sys"
+                    | "/dev"
+            )
+        };
+        if is_unix_broad(path) || is_unix_broad(&canon) {
+            return true;
+        }
+    }
+    #[cfg(windows)]
+    {
+        let norm = canon
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .trim_end_matches(['\\', '/'])
+            .to_ascii_lowercase();
+        if let Some((_, rest)) = norm.split_once(':')
+            && matches!(
+                rest,
+                "" | r"\users"
+                    | r"\windows"
+                    | r"\program files"
+                    | r"\program files (x86)"
+                    | r"\programdata"
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct ProjectId(pub String);
 
@@ -357,5 +463,59 @@ mod tests {
         assert_eq!(scope3.primary_id(), Some(repo_id.0.clone()));
         assert_eq!(scope3.worktree_name.as_deref(), Some("lane-a"));
         assert!(scope3.cwd_match_prefix(&hermes_wt).is_some());
+    }
+
+    #[test]
+    fn identifies_broad_non_project_directories_without_flagging_repos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("my-service");
+        fs::create_dir_all(&repo).unwrap();
+        assert!(!is_broad_non_project_dir(&repo));
+        assert!(!is_broad_non_project_dir(tmp.path()));
+        assert!(!is_home_dir(&repo));
+
+        if let Ok(home) = platform::home_dir() {
+            assert!(is_home_dir(&home));
+            assert!(is_broad_non_project_dir(&home));
+            for user_dir in [
+                "Desktop",
+                "Documents",
+                "Downloads",
+                "Music",
+                "Pictures",
+                "Movies",
+                "Applications",
+                "Public",
+            ] {
+                assert!(
+                    is_broad_non_project_dir(&home.join(user_dir)),
+                    "expected ~/{user_dir} to be classified as a broad dir"
+                );
+            }
+            // A concrete project nested inside ~/Documents must NOT be rejected.
+            assert!(!is_broad_non_project_dir(
+                &home.join("Documents/tt-nonexistent-unit-test-repo")
+            ));
+            #[cfg(target_os = "macos")]
+            {
+                assert!(is_broad_non_project_dir(&home.join("Library")));
+                assert!(is_broad_non_project_dir(&home.join("Library/CloudStorage")));
+                assert!(is_broad_non_project_dir(
+                    &home.join("Library/CloudStorage/OneDrive-Personal")
+                ));
+                assert!(is_broad_non_project_dir(
+                    &home.join("Library/Application Support")
+                ));
+            }
+        }
+
+        #[cfg(unix)]
+        {
+            assert!(is_broad_non_project_dir(Path::new("/")));
+            assert!(is_broad_non_project_dir(Path::new("/tmp")));
+            assert!(is_broad_non_project_dir(Path::new("/Users")));
+            assert!(is_broad_non_project_dir(Path::new("/home")));
+            assert!(is_broad_non_project_dir(Path::new("/Volumes")));
+        }
     }
 }
