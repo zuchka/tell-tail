@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 Adaptive TUI/Web themes, universal all-projects mode (`tt -a`), broad-directory safety, agent-ergonomic cross-layer querying, bounded inspection, honest freshness metadata, and a bundled Agent Skill (`skills/tell-tail/SKILL.md`).
 
