@@ -2,19 +2,35 @@
 
 Tell-Tail ships one binary (`tt`) with composable Unix subcommands backed by a single SQLite WAL + FTS5 archive.
 
-## `tt watch` (default shorthand: `tt` or `tt .`)
+## `tt watch` (default shorthand: `tt`, `tt .`, or `tt -a`)
 
 ```sh
-tt                                  # Watch current directory (agents + .log files)
-tt . --all-projects                 # Include all projects
+tt                                  # Watch current project (or all projects from $HOME without crawling logs)
+tt -a                               # Universal all-projects TUI from anywhere (aliases: --all, --all-projects; skips cwd log scan)
 tt ./api.log --from-start           # Follow a specific log file from byte 0
-tt . --add ./worker.log             # Watch project + extra file
+tt . --add ./worker.log             # Watch project + extra file (also works with `tt -a --add`)
 tt . --failed                       # Start filtered to failures & denials
 tt . --web --open                   # Also launch authenticated ephemeral browser UI
 tt . --ephemeral                    # RAM-only (:memory:), zero SQLite disk writes
 tt . --no-logs                      # Agents & MCP only
 tt . --no-agents                    # Project .log files only
+tt --theme light                    # Override TUI theme (or set TT_THEME; press `t` live in TUI)
 ```
+
+### Themes & light/dark auto-detection
+
+By default (`--theme auto`), `tt watch` and `tt demo` probe the terminal background once at startup using OSC 11 + a DA1 sentinel (typically `1–3 ms` locally, with a `150 ms` hard cap and `COLORFGBG` fallback, defaulting safely to `dark` on non-responsive terminals).
+
+- **Precedence:** non-empty `NO_COLOR` > `--theme <THEME>` > `TT_THEME=<THEME>` > `auto`.
+- **Available themes:**
+  - `auto` *(default)* — picks `dark` or `light` from your terminal background.
+  - `dark` — Ding graphite/ivory/Bell Green palette (transparent terminal body).
+  - `light` — Ding Alabaster (`#F7F6F2`) canvas, warm sage-stone rail (`#ECEEE8`), Bell Green LIVE pill, and WCAG AA Signal Red errors (`#C72634`).
+  - `catppuccin` — Catppuccin Mocha (`#1E1E2E` base, Mauve `#CBA6F7` accent).
+  - `gruvbox` — Gruvbox Dark (`#282828` base, Orange `#FE8019` accent).
+  - `tokyo-night` — Tokyo Night (`#1A1B26` base, Electric Blue `#7AA2F7` accent).
+  - `ansi` — Standard 16-color terminal ANSI palette (follows any terminal color scheme or non-truecolor `tmux`/SSH setup).
+- Press `t` inside the TUI to cycle themes live without restarting. Explicit `--theme light` / `--theme dark` also sets the initial theme when launching with `--web`.
 
 ## `tt tail` — Live filtered stdout & pipes
 

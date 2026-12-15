@@ -13,7 +13,7 @@ Install `tt`, open a terminal in any project directory, and run:
 tt
 ```
 
-Bare `tt` (or `tt .`) launches the responsive Watch TUI scoped to your current repository. Tell-Tail passively watches **Codex (CLI & Desktop)**, **Claude Code & Claude Desktop (Code)**, **Antigravity (Desktop, IDE & `agy` CLI)**, **Cursor IDE**, **OpenCode (CLI, TUI & Desktop)**, **Hermes (CLI, TUI, Desktop & Gateway)**, **Pi (`pi-coding-agent`)**, wrapped **MCP servers**, and local **`.log`** files—with zero global config mutations and zero open TCP ports.
+Bare `tt` (or `tt .`) launches the responsive Watch TUI scoped to your current repository—or automatically in **All Projects** mode (with zero home-directory log crawling) when run from `$HOME` or `/`. Run `tt -a` (`--all` / `--all-projects`) from anywhere for the universal all-projects view without scanning cwd for logs. Tell-Tail passively watches **Codex (CLI & Desktop)**, **Claude Code & Claude Desktop (Code)**, **Antigravity (Desktop, IDE & `agy` CLI)**, **Cursor IDE**, **OpenCode (CLI, TUI & Desktop)**, **Hermes (CLI, TUI, Desktop & Gateway)**, **Pi (`pi-coding-agent`)**, wrapped **MCP servers**, and local **`.log`** files—with zero global config mutations and zero open TCP ports.
 
 ## Try synthetic data first
 
@@ -38,6 +38,7 @@ The demo seeds realistic synthetic events from Codex, Claude Code, Claude Deskto
 | `s` | Cycle source filter |
 | `a` | Toggle **This Project** ↔ **All Projects** live |
 | `Space` | Freeze / resume live stream (ingestion continues in background) |
+| `t` | Cycle TUI theme live (`dark`, `light`, `catppuccin`, `gruvbox`, `tokyo-night`, `ansi`) |
 | `y` | Copy scrubbed Markdown report for the selected event |
 | `q` | Quit cleanly |
 

@@ -24,7 +24,7 @@ Every `--web` launch is fail-closed from first byte:
 
 ## Features in the browser UI
 
-- **Graphite source rail:** Filter by any agent, MCP server, process, or `.log` file, with failure counts highlighted in coral.
+- **Adaptive source rail:** Filter by any agent, MCP server, process, or `.log` file—graphite (`#121713`) with coral error counts in dark mode, or warm sage-stone (`#ECEEE8`) with semantic category dots and Signal Red (`#C72634`) error counts in light mode.
 - **Live FTS5 search:** Query across summaries, commands, diffs, MCP payloads, and stack traces.
 - **All projects / Failed only / Freeze toggles:** Freeze holds the stream steady while background ingestion continues; **Go live** resyncs seamlessly (SSE supports `Last-Event-ID` replay + 20s keepalive heartbeat).
-- **Light / Dark theme toggle** & **Copy scrubbed report** (`Markdown`).
+- **Light / Dark theme toggle** (honors explicit `--theme light` / `--theme dark`, otherwise auto-follows `prefers-color-scheme: light` with zero dark flash and persists manual toggles in `localStorage`) & **Copy scrubbed report** (`Markdown`).
