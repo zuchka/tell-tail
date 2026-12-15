@@ -164,8 +164,9 @@ source rail while keeping the terminal body background transparent. In light
 mode, pair an Alabaster canvas (`#F7F6F2`, filled explicitly in the light TUI)
 and white focus surface (`#FFFFFF`) with a warm sage-stone rail (`#ECEEE8`) and
 Signal Red error tokens (`#C72634` on `#FDECEE`, `>= 4.5:1` WCAG AA across all
-surfaces). Preserve theme preferences in the browser (`prefers-color-scheme` +
-saved toggle, with `@media (prefers-color-scheme: light)` preventing first-paint
+surfaces). Preserve theme preferences in the browser (`prefers-color-scheme`,
+explicit `--theme light`/`--theme dark` defaults, and session-reload toggle
+persistence, with `@media (prefers-color-scheme: light)` preventing first-paint
 dark flash) and auto-detect light vs. dark terminal backgrounds in `tt watch` /
 `tt demo` via OSC 11 + DA1 (`COLORFGBG` fallback, defaulting to dark),
 overridable via `--theme` (`auto`, `dark`, `light`, `catppuccin`, `gruvbox`,

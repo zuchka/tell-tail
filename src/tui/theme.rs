@@ -703,7 +703,7 @@ impl Palette {
                     SourceKind::Log => Style::default()
                         .fg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),
-                    SourceKind::Process => Style::default(),
+                    SourceKind::Process => Style::default().add_modifier(Modifier::BOLD),
                 }
             }
         }

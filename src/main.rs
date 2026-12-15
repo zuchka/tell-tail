@@ -651,7 +651,7 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(
-                        "'{sub}' is a subcommand, not a watch target — place options after it (e.g. `tt {sub} --theme ...`)"
+                        "'{sub}' is a subcommand, not a watch target — place options after it (e.g. `tt {sub} ...`)"
                     ),
                 ));
             }
@@ -756,28 +756,12 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 }
             }
 
-            let scope_root = target_scope
-                .as_ref()
-                .and_then(|s| s.cwd_match_prefix(&canonical_target))
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| canonical_target.clone());
+            let extra_project_id = (!effective_all_projects)
+                .then(|| project_id_str.clone())
+                .flatten();
             for extra in extra_files {
-                let extra_project_id = if effective_all_projects {
-                    None
-                } else {
-                    let probe = extra.canonicalize().ok().or_else(|| {
-                        extra
-                            .parent()
-                            .filter(|p| !p.as_os_str().is_empty())
-                            .and_then(|p| p.canonicalize().ok())
-                    });
-                    probe
-                        .is_some_and(|p| p.starts_with(&scope_root))
-                        .then(|| project_id_str.clone())
-                        .flatten()
-                };
                 let h = spawn_log_watcher(
-                    WatchLogConfig::for_file(extra, extra_project_id, from_start),
+                    WatchLogConfig::for_file(extra, extra_project_id.clone(), from_start),
                     store.clone(),
                     stop_rx.clone(),
                 )?;

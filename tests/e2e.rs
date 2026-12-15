@@ -3592,4 +3592,107 @@ fn teardown_regressions_tcc_dirs_add_scoping_dir_reject_subcommand_hint_and_web_
     let _ = demo_web.wait();
     let health: Value = serde_json::from_str(r2.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(health["default_theme"], "light");
+
+    // 6. Scoped `tt . --add /outside.log` MUST show the explicitly added file in scoped `/api/query`.
+    let scoped_out_log = tmp.path().join("scoped_outside.log");
+    fs::write(&scoped_out_log, "ERROR scoped_outside_visible_canary\n").unwrap();
+    let data_so = tmp.path().join("data_scoped_out");
+    let sock_so = tmp.path().join("sock_scoped_out.sock");
+    let mut child_so = Command::new(tt_bin())
+        .args([
+            ".",
+            "--no-logs",
+            "--add",
+            scoped_out_log.to_str().unwrap(),
+            "--web",
+            "--from-start",
+            "--no-agents",
+        ])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data_so)
+        .env("TT_SOCKET", &sock_so)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (host_so, cookie_so) = auth_watch_web(&mut child_so);
+    let mut doc_so = fetch_watch_web_query(&host_so, &cookie_so);
+    for _ in 0..40 {
+        if doc_so["events"].as_array().is_some_and(|evs| {
+            evs.iter().any(|e| {
+                e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("scoped_outside_visible_canary"))
+            })
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        doc_so = fetch_watch_web_query(&host_so, &cookie_so);
+    }
+    let _ = child_so.kill();
+    let _ = child_so.wait();
+    assert!(
+        doc_so["events"].as_array().unwrap().iter().any(|e| {
+            e["summary"]
+                .as_str()
+                .is_some_and(|s| s.contains("scoped_outside_visible_canary"))
+        }),
+        "scoped `tt . --add /outside.log` must surface the added file in scoped view: {doc_so}"
+    );
+
+    // 7. Scoped `tt . --no-logs --add future.log` (bare relative filename created after startup)
+    //    MUST surface in scoped `/api/query`.
+    let data_fut = tmp.path().join("data_future");
+    let sock_fut = tmp.path().join("sock_future.sock");
+    let mut child_fut = Command::new(tt_bin())
+        .args([
+            ".",
+            "--no-logs",
+            "--add",
+            "future_bare.log",
+            "--web",
+            "--from-start",
+            "--no-agents",
+        ])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data_fut)
+        .env("TT_SOCKET", &sock_fut)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (host_fut, cookie_fut) = auth_watch_web(&mut child_fut);
+    std::thread::sleep(Duration::from_millis(120));
+    fs::write(
+        repo_a.join("future_bare.log"),
+        "ERROR bare_future_visible_canary\n",
+    )
+    .unwrap();
+    let mut doc_fut = fetch_watch_web_query(&host_fut, &cookie_fut);
+    for _ in 0..40 {
+        if doc_fut["events"].as_array().is_some_and(|evs| {
+            evs.iter().any(|e| {
+                e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("bare_future_visible_canary"))
+            })
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        doc_fut = fetch_watch_web_query(&host_fut, &cookie_fut);
+    }
+    let _ = child_fut.kill();
+    let _ = child_fut.wait();
+    assert!(
+        doc_fut["events"].as_array().unwrap().iter().any(|e| {
+            e["summary"]
+                .as_str()
+                .is_some_and(|s| s.contains("bare_future_visible_canary"))
+        }),
+        "scoped `tt . --no-logs --add future_bare.log` must surface once created: {doc_fut}"
+    );
 }

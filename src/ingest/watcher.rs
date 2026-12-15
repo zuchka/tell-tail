@@ -16,7 +16,7 @@ use crate::{
 };
 use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -865,9 +865,9 @@ fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u
         "DerivedData",
         "coverage",
     ];
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    let mut queue = VecDeque::from([(root.to_path_buf(), 0usize)]);
     let mut dirs_visited = 0usize;
-    while let Some((dir, depth)) = stack.pop() {
+    while let Some((dir, depth)) = queue.pop_front() {
         if dirs_visited >= MAX_DISCOVER_WALK_DIRS {
             break;
         }
@@ -894,7 +894,7 @@ fn discover_project_logs_detailed(root: &Path, limit: usize) -> Vec<(PathBuf, (u
                     && !is_apple_bundle(&name_s)
                     && (root_is_git || !path.join(".git").exists())
                 {
-                    stack.push((path, depth + 1));
+                    queue.push_back((path, depth + 1));
                 }
             } else if ft.is_file() {
                 let ext = path
@@ -1155,6 +1155,38 @@ mod tests {
         let found = discover_project_logs_detailed(&root, MAX_DISCOVER_FILES);
         let paths: Vec<PathBuf> = found.into_iter().map(|(p, _, _)| p).collect();
         assert_eq!(paths, vec![root.join("logs/api.log")]);
+    }
+
+    #[test]
+    fn bfs_discovery_finds_all_shallow_app_logs_despite_deep_noise_exceeding_dir_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+
+        // 20 depth-1 noise folders × 60 depth-2 subdirs = 1,200 dirs (> MAX_DISCOVER_WALK_DIRS = 512)
+        for k in 0..20 {
+            let base = root.join(format!("noise_{k:02}"));
+            for i in 0..60 {
+                std::fs::create_dir_all(base.join(format!("sub_{i:02}"))).unwrap();
+            }
+        }
+        let mut expected = Vec::new();
+        for k in 0..10 {
+            let app_dir = root.join(format!("app_{k:02}"));
+            std::fs::create_dir_all(&app_dir).unwrap();
+            let log_path = app_dir.join("api.log");
+            std::fs::write(&log_path, format!("ERROR app_{k:02}\n")).unwrap();
+            expected.push(log_path);
+        }
+
+        let found = discover_project_logs_detailed(&root, MAX_DISCOVER_FILES);
+        let found_set: HashSet<PathBuf> = found.into_iter().map(|(p, _, _)| p).collect();
+        for path in expected {
+            assert!(
+                found_set.contains(&path),
+                "BFS must discover depth-1 log {path:?} before deep noise exhausts MAX_DISCOVER_WALK_DIRS"
+            );
+        }
     }
 
     fn filetime_unix(secs: i64) -> SystemTime {

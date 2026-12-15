@@ -48,10 +48,11 @@ function initTheme() {
   } catch {}
   if (saved === "light" || saved === "dark") {
     document.documentElement.dataset.theme = saved;
-    return;
+    return true;
   }
   const prefersLight = Boolean(window.matchMedia?.("(prefers-color-scheme: light)")?.matches);
   document.documentElement.dataset.theme = prefersLight ? "light" : "dark";
+  return false;
 }
 
 function hms(tsMs) {
@@ -499,10 +500,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function init() {
-  initTheme();
+  const hasSavedTheme = initTheme();
   try {
     const h = await fetchJson("/api/health");
-    if (h.default_theme === "light" || h.default_theme === "dark") {
+    if (!hasSavedTheme && (h.default_theme === "light" || h.default_theme === "dark")) {
       document.documentElement.dataset.theme = h.default_theme;
     }
     if (h.scoped === false) {
