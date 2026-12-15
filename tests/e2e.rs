@@ -3138,3 +3138,458 @@ fn pi_live_jsonl_running_to_terminal_edit_patch_codemode_fork_and_mcp_wrap() {
         "https://example.com/mcp"
     );
 }
+
+#[cfg(feature = "web")]
+fn auth_watch_web(child: &mut std::process::Child) -> (String, String) {
+    use std::{
+        io::{BufRead, BufReader, Read},
+        net::TcpStream,
+    };
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line).unwrap();
+    let url = first_line
+        .trim()
+        .strip_prefix("Tell-Tail Web UI: ")
+        .unwrap_or_else(|| panic!("unexpected watch --web output: {first_line:?}"));
+    let stripped = url.strip_prefix("http://").unwrap();
+    let (host, rest) = stripped.split_once('/').unwrap();
+    let auth_path = format!("/{rest}");
+
+    let mut s1 = TcpStream::connect(host).unwrap();
+    write!(
+        s1,
+        "GET {auth_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp1 = String::new();
+    s1.read_to_string(&mut resp1).unwrap();
+    assert!(
+        resp1.starts_with("HTTP/1.1 200"),
+        "expected 200 from /auth, got: {resp1}"
+    );
+    let cookie_val = resp1
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
+        .expect("missing set-cookie header")
+        .split(':')
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+
+    (host.to_string(), cookie_val)
+}
+
+#[cfg(feature = "web")]
+fn fetch_watch_web_query(host: &str, cookie_val: &str) -> Value {
+    use std::{io::Read, net::TcpStream};
+
+    let mut s2 = TcpStream::connect(host).unwrap();
+    write!(
+        s2,
+        "GET /api/query HTTP/1.1\r\nHost: {host}\r\nCookie: {cookie_val}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp2 = String::new();
+    s2.read_to_string(&mut resp2).unwrap();
+    assert!(
+        resp2.starts_with("HTTP/1.1 200"),
+        "expected 200 from /api/query, got: {resp2}"
+    );
+    let body = resp2
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b)
+        .expect("missing HTTP body");
+    serde_json::from_str(body).unwrap()
+}
+
+#[cfg(feature = "web")]
+#[test]
+fn watch_from_home_skips_log_crawl_and_defaults_to_all_projects() {
+    use std::fs;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fake_home = tmp.path().join("home");
+    let repo = fake_home.join("code/alpha");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(repo.join(".git")).unwrap();
+
+    // Place decoy logs in `$HOME`, Apple Music bundle, and OneDrive CloudStorage paths.
+    fs::write(fake_home.join("loose.log"), "ERROR home_loose_log\n").unwrap();
+    fs::create_dir_all(fake_home.join("Music/Music/Music Library.musiclibrary")).unwrap();
+    fs::write(
+        fake_home.join("Music/Music/Music Library.musiclibrary/media.log"),
+        "ERROR apple_music_log\n",
+    )
+    .unwrap();
+    fs::create_dir_all(fake_home.join("Library/CloudStorage/OneDrive-Personal")).unwrap();
+    fs::write(
+        fake_home.join("Library/CloudStorage/OneDrive-Personal/sync.log"),
+        "ERROR onedrive_sync_log\n",
+    )
+    .unwrap();
+
+    // Seed one real event scoped to `code/alpha` via `tt wrap`.
+    let wrap_out = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", "echo alpha_project_marker"])
+        .current_dir(&repo)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(wrap_out.status.success());
+
+    // Launch `tt . --web --from-start --no-agents` directly from `$HOME`.
+    let mut child = Command::new(tt_bin())
+        .args([".", "--web", "--from-start", "--no-agents"])
+        .current_dir(&fake_home)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let (host, cookie) = auth_watch_web(&mut child);
+    let doc = fetch_watch_web_query(&host, &cookie);
+    let _ = child.kill();
+    let _ = child.wait();
+
+    let events = doc["events"].as_array().unwrap();
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| e["summary"].as_str())
+        .collect();
+    assert!(
+        !events.iter().any(|e| e["event_kind"] == "log_record"),
+        "running `tt .` from $HOME must NOT crawl or ingest any .log files: {summaries:?}"
+    );
+    assert!(
+        events.iter().any(|e| {
+            e["source_kind"] == "process"
+                && e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("alpha_project_marker"))
+        }),
+        "running `tt .` from $HOME must default to All Projects and show events from other repos: {doc}"
+    );
+}
+
+#[cfg(feature = "web")]
+#[test]
+fn watch_short_all_flag_skips_cwd_log_crawl_and_honors_explicit_add() {
+    use std::{fs, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fake_home = tmp.path().join("home");
+    let repo_a = fake_home.join("code/repo-a");
+    let repo_b = fake_home.join("code/repo-b");
+    let data = tmp.path().join("data");
+    let sock = tmp.path().join("tt.sock");
+    fs::create_dir_all(repo_a.join(".git")).unwrap();
+    fs::create_dir_all(repo_b.join(".git")).unwrap();
+
+    // `app.log` sits in cwd (`repo-a`) and MUST NOT be auto-crawled in `-a` / `--all` mode,
+    // while `explicit.log` passed via `--add` MUST still be watched.
+    fs::write(repo_a.join("app.log"), "ERROR repo_a_auto_log\n").unwrap();
+    let explicit_log = repo_a.join("explicit.log");
+    fs::write(&explicit_log, "ERROR explicit_added_log\n").unwrap();
+
+    // Seed an event in a different repo (`repo-b`) to confirm `-a` shows all projects.
+    let wrap_out = Command::new(tt_bin())
+        .args(["wrap", "--", "/bin/sh", "-c", "echo repo_b_marker"])
+        .current_dir(&repo_b)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(wrap_out.status.success());
+
+    // 1. `tt -a --add explicit.log --web --from-start --no-agents` from `repo-a`
+    let mut child = Command::new(tt_bin())
+        .args([
+            "-a",
+            "--add",
+            explicit_log.to_str().unwrap(),
+            "--web",
+            "--from-start",
+            "--no-agents",
+        ])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let (host, cookie) = auth_watch_web(&mut child);
+    let mut doc = fetch_watch_web_query(&host, &cookie);
+    for _ in 0..40 {
+        if doc["events"].as_array().is_some_and(|evs| {
+            evs.iter().any(|e| {
+                e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("explicit_added_log"))
+            })
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        doc = fetch_watch_web_query(&host, &cookie);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+
+    let events = doc["events"].as_array().unwrap();
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| e["summary"].as_str())
+        .collect();
+    assert!(
+        summaries.iter().any(|s| s.contains("explicit_added_log")),
+        "`tt -a --add <file>` must still ingest explicitly added log files: {summaries:?}"
+    );
+    assert!(
+        !summaries.iter().any(|s| s.contains("repo_a_auto_log")),
+        "`tt -a` must NOT auto-crawl cwd `.log` files: {summaries:?}"
+    );
+    assert!(
+        events.iter().any(|e| {
+            e["source_kind"] == "process"
+                && e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("repo_b_marker"))
+        }),
+        "`tt -a` must include events from other repos: {doc}"
+    );
+
+    // 2. `tt --all --web --from-start --no-agents` (visible alias) also skips cwd logs.
+    let data2 = tmp.path().join("data2");
+    let sock2 = tmp.path().join("tt2.sock");
+    let mut child2 = Command::new(tt_bin())
+        .args(["--all", "--web", "--from-start", "--no-agents"])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data2)
+        .env("TT_SOCKET", &sock2)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let (host2, cookie2) = auth_watch_web(&mut child2);
+    let doc2 = fetch_watch_web_query(&host2, &cookie2);
+    let _ = child2.kill();
+    let _ = child2.wait();
+
+    let events2 = doc2["events"].as_array().unwrap();
+    assert!(
+        !events2.iter().any(|e| e["event_kind"] == "log_record"),
+        "`tt --all` must NOT auto-crawl cwd `.log` files: {doc2}"
+    );
+}
+
+#[cfg(feature = "web")]
+#[test]
+fn teardown_regressions_tcc_dirs_add_scoping_dir_reject_subcommand_hint_and_web_theme() {
+    use std::{fs, io::Read, net::TcpStream, time::Duration};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fake_home = tmp.path().join("home");
+    let docs_dir = fake_home.join("Documents");
+    let onedrive_dir = fake_home.join("Library/CloudStorage/OneDrive-Personal");
+    let repo_a = fake_home.join("code/repo-a");
+    fs::create_dir_all(&docs_dir).unwrap();
+    fs::create_dir_all(&onedrive_dir).unwrap();
+    fs::create_dir_all(repo_a.join(".git")).unwrap();
+    fs::write(docs_dir.join("notes.log"), "ERROR docs_tcc_canary\n").unwrap();
+    fs::write(
+        onedrive_dir.join("sync.log"),
+        "ERROR onedrive_nested_canary\n",
+    )
+    .unwrap();
+
+    // 1. Running `tt .` inside ~/Documents or ~/Library/CloudStorage/OneDrive-Personal skips log crawling.
+    for (tag, dir) in [("docs", &docs_dir), ("onedrive", &onedrive_dir)] {
+        let data = tmp.path().join(format!("data_{tag}"));
+        let sock = tmp.path().join(format!("sock_{tag}.sock"));
+        let mut child = Command::new(tt_bin())
+            .args([".", "--web", "--from-start", "--no-agents"])
+            .current_dir(dir)
+            .env("HOME", &fake_home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (host, cookie) = auth_watch_web(&mut child);
+        let doc = fetch_watch_web_query(&host, &cookie);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            !doc["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["event_kind"] == "log_record"),
+            "running `tt .` in {tag} must never crawl or ingest logs: {doc}"
+        );
+    }
+
+    // 2. `tt -a --add /outside.log` from inside `repo-a` must NOT misattribute outside.log to repo-a!
+    let outside_log = tmp.path().join("outside.log");
+    fs::write(&outside_log, "ERROR outside_nginx_502\n").unwrap();
+    let data_add = tmp.path().join("data_add");
+    let sock_add = tmp.path().join("sock_add.sock");
+    let mut child = Command::new(tt_bin())
+        .args([
+            "-a",
+            "--add",
+            outside_log.to_str().unwrap(),
+            "--web",
+            "--from-start",
+            "--no-agents",
+        ])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data_add)
+        .env("TT_SOCKET", &sock_add)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (host, cookie) = auth_watch_web(&mut child);
+    let mut doc = fetch_watch_web_query(&host, &cookie);
+    for _ in 0..40 {
+        if doc["events"].as_array().is_some_and(|evs| {
+            evs.iter().any(|e| {
+                e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("outside_nginx_502"))
+            })
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        doc = fetch_watch_web_query(&host, &cookie);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        doc["events"].as_array().unwrap().iter().any(|e| {
+            e["summary"]
+                .as_str()
+                .is_some_and(|s| s.contains("outside_nginx_502"))
+        }),
+        "outside.log must appear in all-projects view: {doc}"
+    );
+    let scoped_q = Command::new(tt_bin())
+        .args(["query", "--project", repo_a.to_str().unwrap(), "--json"])
+        .env("HOME", &fake_home)
+        .env("TT_DATA_DIR", &data_add)
+        .env("TT_SOCKET", &sock_add)
+        .output()
+        .unwrap();
+    assert!(scoped_q.status.success());
+    let scoped_txt = String::from_utf8_lossy(&scoped_q.stdout);
+    assert!(
+        !scoped_txt.contains("outside_nginx_502"),
+        "`tt -a --add <outside>` must not pollute repo-a project queries: {scoped_txt}"
+    );
+
+    // 3. `--add <directory>` must fail fast with a clear error instead of spawning a dead watcher.
+    let bad_add = Command::new(tt_bin())
+        .args(["-a", "--add", repo_a.to_str().unwrap(), "--web"])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .output()
+        .unwrap();
+    assert!(!bad_add.status.success());
+    let bad_add_err = String::from_utf8_lossy(&bad_add.stderr);
+    assert!(
+        bad_add_err.contains("--add expects a file path, got directory"),
+        "expected directory rejection for --add, got: {bad_add_err}"
+    );
+
+    // 4. `tt --theme light demo` must give an actionable subcommand ordering hint.
+    let bad_order = Command::new(tt_bin())
+        .args(["--theme", "light", "demo"])
+        .current_dir(&repo_a)
+        .env("HOME", &fake_home)
+        .output()
+        .unwrap();
+    assert!(!bad_order.status.success());
+    let bad_order_err = String::from_utf8_lossy(&bad_order.stderr);
+    assert!(
+        bad_order_err.contains("'demo' is a subcommand, not a watch target"),
+        "expected subcommand ordering hint, got: {bad_order_err}"
+    );
+
+    // 5. `tt demo --theme light --web` exposes `"default_theme": "light"` via `/api/health`.
+    let mut demo_web = Command::new(tt_bin())
+        .args(["demo", "--theme", "light", "--web"])
+        .env("HOME", &fake_home)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = demo_web.stdout.take().unwrap();
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut first_line = String::new();
+    std::io::BufRead::read_line(&mut reader, &mut first_line).unwrap();
+    let url = first_line
+        .trim()
+        .strip_prefix("Tell-Tail Demo Web UI: ")
+        .unwrap_or_else(|| panic!("unexpected demo --web output: {first_line:?}"));
+    let (host_d, rest_d) = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split_once('/')
+        .unwrap();
+    let mut s1 = TcpStream::connect(host_d).unwrap();
+    write!(
+        s1,
+        "GET /{rest_d} HTTP/1.1\r\nHost: {host_d}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut r1 = String::new();
+    s1.read_to_string(&mut r1).unwrap();
+    let cookie_d = r1
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
+        .unwrap()
+        .split(':')
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
+    let mut s2 = TcpStream::connect(host_d).unwrap();
+    write!(
+        s2,
+        "GET /api/health HTTP/1.1\r\nHost: {host_d}\r\nCookie: {cookie_d}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut r2 = String::new();
+    s2.read_to_string(&mut r2).unwrap();
+    let _ = demo_web.kill();
+    let _ = demo_web.wait();
+    let health: Value = serde_json::from_str(r2.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(health["default_theme"], "light");
+}

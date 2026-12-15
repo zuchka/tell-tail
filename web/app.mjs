@@ -31,6 +31,29 @@ const els = {
   copyBtn: document.getElementById("copy-btn"),
 };
 
+function srcKindClass(kind) {
+  switch (kind) {
+    case "agent": return "src-agent";
+    case "mcp": return "src-mcp";
+    case "log": return "src-log";
+    case "process": return "src-process";
+    default: return "";
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem("tt-theme");
+  } catch {}
+  if (saved === "light" || saved === "dark") {
+    document.documentElement.dataset.theme = saved;
+    return;
+  }
+  const prefersLight = Boolean(window.matchMedia?.("(prefers-color-scheme: light)")?.matches);
+  document.documentElement.dataset.theme = prefersLight ? "light" : "dark";
+}
+
 function hms(tsMs) {
   const d = new Date(tsMs);
   return d.toTimeString().slice(0, 8);
@@ -165,10 +188,16 @@ function renderSources() {
   for (const s of state.sources) {
     const active = state.sourceFilter === s.source_name;
     const item = el("li", `source-item${active ? " active" : ""}`);
+    const label = el("span", "source-label");
+    const kindCls = srcKindClass(s.source_kind);
+    if (kindCls) {
+      label.append(el("span", `src-dot ${kindCls}`));
+    }
+    label.append(el("span", "", s.source_name));
     const count = s.failed_events > 0
       ? el("span", "count-err", `${s.failed_events}! / ${s.total_events}`)
       : el("span", "muted", String(s.total_events));
-    item.append(el("span", "", s.source_name), count);
+    item.append(label, count);
     makeInteractiveRow(item, active, () => {
       state.sourceFilter = state.sourceFilter === s.source_name ? null : s.source_name;
       loadAll();
@@ -197,10 +226,11 @@ function renderEvents(focusSelected = false) {
     li.dataset.seq = String(ev.seq);
     const dur = ev.duration_ms != null ? `${ev.duration_ms}ms` : "";
     const exit = ev.exit_code != null && ev.exit_code !== 0 ? `exit=${ev.exit_code}` : dur;
+    const srcCls = srcKindClass(ev.source_kind);
     li.append(
       el("span", `v-${ev.verdict}`, badgeFor(ev.verdict)),
       el("span", "muted", hms(ev.ts_ms)),
-      el("span", "src-tag", ev.source_name),
+      el("span", srcCls ? `src-tag ${srcCls}` : "src-tag", ev.source_name),
       el("span", "summary", ev.summary),
       el("span", ev.exit_code ? "v-failed" : "muted", exit),
     );
@@ -417,7 +447,11 @@ els.freezeBtn.addEventListener("click", () => {
 
 els.themeBtn.addEventListener("click", () => {
   const cur = document.documentElement.dataset.theme;
-  document.documentElement.dataset.theme = cur === "light" ? "dark" : "light";
+  const next = cur === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem("tt-theme", next);
+  } catch {}
 });
 
 els.copyBtn.addEventListener("click", async () => {
@@ -465,8 +499,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 async function init() {
+  initTheme();
   try {
     const h = await fetchJson("/api/health");
+    if (h.default_theme === "light" || h.default_theme === "dark") {
+      document.documentElement.dataset.theme = h.default_theme;
+    }
     if (h.scoped === false) {
       state.serverScoped = false;
       state.allProjects = true;

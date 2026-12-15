@@ -1,5 +1,6 @@
 //! Composable CLI surface for `tt` (Tell-Tail v2).
 
+use crate::tui::theme::ThemeChoice;
 use clap::Parser;
 use std::{ffi::OsString, path::PathBuf};
 
@@ -23,7 +24,7 @@ const SUBCOMMANDS: &[&str] = &[
 #[command(
     name = "tt",
     version,
-    about = "Real-time tail -f and flight recorder for Codex, Claude Code/Desktop, Antigravity, Cursor, OpenCode, Hermes, Pi, MCP servers, and local logs.\nShorthand: `tt` or `tt .` defaults to `tt watch .`."
+    about = "Real-time tail -f and flight recorder for Codex, Claude Code/Desktop, Antigravity, Cursor, OpenCode, Hermes, Pi, MCP servers, and local logs.\nShorthand: `tt` or `tt .` defaults to `tt watch .` (all projects from $HOME); `tt -a` watches all projects without scanning cwd for logs."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -33,10 +34,14 @@ pub struct Cli {
 impl Cli {
     /// Parse argv while allowing ergonomic shorthand:
     /// - `tt` -> `tt watch .`
-    /// - `tt .` / `tt ./api.log` / `tt --all-projects` -> `tt watch ...`
+    /// - `tt .` / `tt ./api.log` / `tt -a` / `tt --all` / `tt --all-projects` -> `tt watch ...`
     pub fn parse_with_shorthand() -> Self {
         Self::parse_from(normalize_shorthand_args(std::env::args_os()))
     }
+}
+
+pub fn is_known_subcommand(name: &str) -> bool {
+    SUBCOMMANDS.contains(&name)
 }
 
 pub fn normalize_shorthand_args<I, T>(args: I) -> Vec<OsString>
@@ -76,8 +81,8 @@ pub enum Command {
         /// Additional log files to follow alongside the target.
         #[arg(long = "add", value_name = "FILE")]
         extra_files: Vec<PathBuf>,
-        /// Include all projects instead of scoping to the target directory.
-        #[arg(long)]
+        /// Watch all projects (skips recursive `.log` auto-discovery; use `--add` for specific log files).
+        #[arg(short = 'a', long = "all-projects", visible_alias = "all")]
         all_projects: bool,
         /// Read existing lines from the start of log files instead of waiting at EOF.
         #[arg(long)]
@@ -100,6 +105,9 @@ pub enum Command {
         /// Skip passive agent session watchers (Codex, Claude, Antigravity, Cursor, OpenCode, Hermes, Pi).
         #[arg(long)]
         no_agents: bool,
+        /// TUI color theme (`auto` detects light vs. dark terminal; overrides `TT_THEME`).
+        #[arg(long, value_enum, value_name = "THEME")]
+        theme: Option<ThemeChoice>,
     },
 
     /// Stream live events to stdout (colored on TTY, pipeable `--json` NDJSON).
@@ -251,6 +259,9 @@ pub enum Command {
         /// Open the browser automatically (implies `--web`).
         #[arg(long)]
         open: bool,
+        /// TUI color theme (`auto` detects light vs. dark terminal; overrides `TT_THEME`).
+        #[arg(long, value_enum, value_name = "THEME")]
+        theme: Option<ThemeChoice>,
     },
 }
 
@@ -321,8 +332,87 @@ mod tests {
             }
         ));
 
+        let c4a = Cli::parse_from(normalize_shorthand_args(["tt", "-a"]));
+        assert!(matches!(
+            c4a.command,
+            Command::Watch {
+                ref target,
+                all_projects: true,
+                ..
+            } if target == Path::new(".")
+        ));
+
+        let c4b = Cli::parse_from(normalize_shorthand_args(["tt", "--all", "--failed"]));
+        assert!(matches!(
+            c4b.command,
+            Command::Watch {
+                ref target,
+                all_projects: true,
+                failed: true,
+                ..
+            } if target == Path::new(".")
+        ));
+
+        let c4c = Cli::parse_from(normalize_shorthand_args(["tt", ".", "-a"]));
+        assert!(matches!(
+            c4c.command,
+            Command::Watch {
+                ref target,
+                all_projects: true,
+                ..
+            } if target == Path::new(".")
+        ));
+
+        let c4d = Cli::parse_from(normalize_shorthand_args(["tt", "watch", "-a"]));
+        assert!(matches!(
+            c4d.command,
+            Command::Watch {
+                all_projects: true,
+                ..
+            }
+        ));
+
         let c5 = Cli::parse_from(normalize_shorthand_args(["tt", "query", "--failed"]));
         assert!(matches!(c5.command, Command::Query { failed: true, .. }));
+
+        let c6 = Cli::parse_from(normalize_shorthand_args(["tt", "--theme", "light"]));
+        assert!(matches!(
+            c6.command,
+            Command::Watch {
+                ref target,
+                theme: Some(ThemeChoice::Light),
+                ..
+            } if target == Path::new(".")
+        ));
+
+        let c7 = Cli::parse_from(normalize_shorthand_args([
+            "tt",
+            "--theme",
+            "catppuccin",
+            "./api.log",
+        ]));
+        assert!(matches!(
+            c7.command,
+            Command::Watch {
+                ref target,
+                theme: Some(ThemeChoice::Catppuccin),
+                ..
+            } if target == Path::new("./api.log")
+        ));
+
+        let c8 = Cli::parse_from(normalize_shorthand_args([
+            "tt",
+            "demo",
+            "--theme",
+            "tokyo-night",
+        ]));
+        assert!(matches!(
+            c8.command,
+            Command::Demo {
+                theme: Some(ThemeChoice::TokyoNight),
+                ..
+            }
+        ));
 
         // Typos and unknown bare subcommands MUST NOT silently open a TUI watching a fake file!
         assert!(Cli::try_parse_from(normalize_shorthand_args(["tt", "qury"])).is_err());
