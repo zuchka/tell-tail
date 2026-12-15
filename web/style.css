@@ -36,7 +36,7 @@
 [data-theme="light"] {
   --canvas: #f7f6f2;
   --surface: #ffffff;
-  --subtle: #e3e7de;
+  --subtle: #e8ece4;
   --rail: #eceee8;
   --rail-fg: #1c251f;
   --rail-hover: #e2e6dd;
@@ -71,7 +71,7 @@
   :root:not([data-theme="dark"]) {
     --canvas: #f7f6f2;
     --surface: #ffffff;
-    --subtle: #e3e7de;
+    --subtle: #e8ece4;
     --rail: #eceee8;
     --rail-fg: #1c251f;
     --rail-hover: #e2e6dd;

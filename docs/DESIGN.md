@@ -143,7 +143,7 @@ The values below specify the target roles, including changes to throughput.
 | Canvas | `#F7F6F2` | `#171C19` |
 | Surface | `#FFFFFF` | `#202722` |
 | Rail (terminal bars & browser sources) | `#ECEEE8` | `#121713` |
-| Subtle surface | `#E3E7DE` | `#29312B` |
+| Subtle surface | `#E8ECE4` | `#29312B` |
 | Text | `#1C251F` | `#F0F1E9` |
 | Muted text | `#5A665D` | `#ACB6AB` |
 | Border | `#CED5C9` | `#3B473C` |
