@@ -573,8 +573,8 @@ const cliRecipes = {
     out: "Tell-Tail Web UI (one-time launch URL): http://127.0.0.1:54312/auth?t=••• (0600 launcher cleaned on use)\n\n tt tell-tail  ● LIVE  (9 events)\n Sources: ⚡codex(1!) · 🔌github(1!) · ⚡claude-code(1) · ⚡antigravity(1) · ⚡cursor(1!) · 📄api.log(1!)\n › ✗ 10:42:16 codex  exec_command: cargo test checkout_timeout (exit 101)  1420ms",
   },
   query: {
-    cmd: 'tt query --since 15m --failed --text "504"',
-    out: "✗ #3    10:42:16 codex          exec_command: cargo test checkout_timeout (exit 101) (1420ms)\n✗ #4    10:42:17 api.log        ERROR POST /checkout HTTP 504 upstream timeout\n\n# Inspect full scrubbed command + stack trace:\n$ tt inspect 3",
+    cmd: 'tt query --project . --kind log,mcp --failed --since 15m --json',
+    out: "✗ #3    10:42:16 codex          exec_command: cargo test checkout_timeout (exit 101) (1420ms)\n✗ #4    10:42:17 api.log        ERROR POST /checkout HTTP 504 upstream timeout\n\n# Correlate logs & MCP calls ±15s around #3, then inspect bounded for context:\n$ tt query --project . --around 3 --window 15s --json\n$ tt inspect 3 --max-bytes 8192 --json",
   },
   tail: {
     cmd: "my-app 2>&1 | tt tail - --failed --json | jq -r '.summary'",

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS events (
     summary        TEXT NOT NULL,
     input_blob_id  TEXT,
     output_blob_id TEXT,
-    metadata_json  TEXT
+    metadata_json  TEXT,
+    self_inspection INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS blobs (
@@ -55,6 +56,10 @@ CREATE INDEX IF NOT EXISTS idx_events_ts
 
 CREATE INDEX IF NOT EXISTS idx_events_project_ts
     ON events(project_id, ts_ms DESC, seq DESC);
+
+CREATE INDEX IF NOT EXISTS idx_events_session_ts
+    ON events(session_id, ts_ms DESC, seq DESC)
+    WHERE session_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_events_call_lookup
     ON events(source_name, session_id, call_id);

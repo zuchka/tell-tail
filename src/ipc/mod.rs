@@ -289,30 +289,8 @@ mod unix_ipc {
             };
             match req {
                 Request::Ping => {
-                    let st = store.clone();
-                    match tokio::task::spawn_blocking(move || st.health()).await {
-                        Ok(Ok(health)) => {
-                            write_json(&mut write_half, &Response::Pong { health }).await?
-                        }
-                        Ok(Err(e)) => {
-                            write_json(
-                                &mut write_half,
-                                &Response::Error {
-                                    message: e.to_string(),
-                                },
-                            )
-                            .await?
-                        }
-                        Err(e) => {
-                            write_json(
-                                &mut write_half,
-                                &Response::Error {
-                                    message: e.to_string(),
-                                },
-                            )
-                            .await?
-                        }
-                    }
+                    let health = store.ping_health();
+                    write_json(&mut write_half, &Response::Pong { health }).await?;
                 }
                 Request::Ingest { event } => {
                     let st = store.clone();
@@ -409,6 +387,16 @@ mod unix_ipc {
         })
     }
 
+    /// Tight-timeout liveness probe (`100ms` total) for read-only CLI freshness metadata.
+    pub async fn ping_daemon(socket_path: &PathBuf) -> bool {
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            send_request(socket_path, &Request::Ping),
+        )
+        .await
+        .is_ok_and(|res| res.is_ok())
+    }
+
     /// Synchronous fast-path push for CLI hooks (`tt hook claude`): <2ms on active daemon.
     pub fn send_ingest_sync(socket_path: &PathBuf, event: NewEvent) -> io::Result<u64> {
         use std::io::{BufRead, BufReader, Write};
@@ -473,6 +461,10 @@ mod unix_ipc {
         ))
     }
 
+    pub async fn ping_daemon(_socket_path: &PathBuf) -> bool {
+        false
+    }
+
     pub fn send_ingest_sync(_socket_path: &PathBuf, _event: NewEvent) -> io::Result<u64> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -483,7 +475,7 @@ mod unix_ipc {
 
 #[cfg(test)]
 pub use unix_ipc::spawn_ipc_server;
-pub use unix_ipc::{send_ingest_sync, send_request, spawn_ipc_resilient};
+pub use unix_ipc::{ping_daemon, send_ingest_sync, send_request, spawn_ipc_resilient};
 
 /// Deliver an event to the active `0600` UDS daemon if running; otherwise fall
 /// back cleanly to writing directly to the local SQLite WAL store.

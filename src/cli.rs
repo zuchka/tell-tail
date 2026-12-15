@@ -137,14 +137,29 @@ pub enum Command {
     /// Query persisted history instantly using indexed SQLite WAL + FTS5.
     Query {
         /// Lookback window such as `15m`, `2h`, or `7d`.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "around")]
         since: Option<String>,
+        /// Correlate events in a time window around an anchor sequence number (e.g. `42` or `#42`).
+        #[arg(long, value_name = "SEQ", conflicts_with = "since")]
+        around: Option<String>,
+        /// Half-window duration around `--around` (default: `30s`, e.g. `15s`, `2m`).
+        #[arg(long, value_name = "DURATION", requires = "around")]
+        window: Option<String>,
         /// Scope to a project directory.
         #[arg(long)]
         project: Option<PathBuf>,
+        /// Filter by source kind (`agent`, `mcp`, `log`, `process`; comma-separated or repeatable).
+        #[arg(long = "kind", value_name = "KIND", value_delimiter = ',')]
+        kinds: Vec<String>,
         /// Filter by source name (e.g. `codex`, `claude-code`, `claude-desktop`, `antigravity`, `cursor`, `opencode`, `hermes`, `pi`, `api.log`).
         #[arg(long)]
         source: Option<String>,
+        /// Exclude specific source names (comma-separated or repeatable).
+        #[arg(long = "exclude-source", value_name = "SOURCE", value_delimiter = ',')]
+        exclude_sources: Vec<String>,
+        /// Filter by exact session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Filter by exact tool name (e.g. `exec_command`, `Bash`, `apply_patch`).
         #[arg(long)]
         tool: Option<String>,
@@ -157,10 +172,16 @@ pub enum Command {
         /// Show only calls with a nonzero shell/process exit code.
         #[arg(long)]
         exit_nonzero: bool,
+        /// Return events strictly after this sequence number in ascending seq order (incremental cursor).
+        #[arg(long, value_name = "SEQ", conflicts_with = "around")]
+        after_seq: Option<u64>,
+        /// Include read-only agent self-inspection calls (`tt query`, `tt inspect`, `tt doctor`).
+        #[arg(long)]
+        include_self: bool,
         /// Maximum number of events to return.
         #[arg(long, default_value_t = 50)]
         limit: usize,
-        /// Emit machine-readable JSON.
+        /// Emit machine-readable JSON (compact when piped, pretty on TTY).
         #[arg(long)]
         json: bool,
     },
@@ -169,7 +190,10 @@ pub enum Command {
     Inspect {
         /// Event sequence number (e.g. `42`) or tool `call_id`.
         target: String,
-        /// Emit machine-readable JSON.
+        /// Cap each input/output blob to at most N bytes (keeps head + tail for stack traces).
+        #[arg(long, value_name = "BYTES")]
+        max_bytes: Option<usize>,
+        /// Emit machine-readable JSON (compact when piped, pretty on TTY).
         #[arg(long)]
         json: bool,
     },
@@ -421,6 +445,96 @@ mod tests {
         // Multi-byte UTF-8 duration unit must return Err cleanly, never panic!
         assert!(parse_duration_ms("5秒").is_err());
         assert!(parse_duration_ms("秒").is_err());
+
+        // Cross-layer query flags & conflicts
+        let q_agent = Cli::parse_from(normalize_shorthand_args([
+            "tt",
+            "query",
+            "--around",
+            "#42",
+            "--window",
+            "15s",
+            "--kind",
+            "log,mcp",
+            "--exclude-source",
+            "claude-code,codex",
+            "--session",
+            "sess_1",
+            "--include-self",
+            "--json",
+        ]));
+        assert!(matches!(
+            q_agent.command,
+            Command::Query {
+                around: Some(ref a),
+                window: Some(ref w),
+                ref kinds,
+                ref exclude_sources,
+                session: Some(ref s),
+                after_seq: None,
+                include_self: true,
+                json: true,
+                ..
+            } if a == "#42"
+                && w == "15s"
+                && kinds == &vec!["log".to_string(), "mcp".to_string()]
+                && exclude_sources == &vec!["claude-code".to_string(), "codex".to_string()]
+                && s == "sess_1"
+        ));
+        let q_cursor = Cli::parse_from(normalize_shorthand_args([
+            "tt",
+            "query",
+            "--after-seq",
+            "10",
+            "--json",
+        ]));
+        assert!(matches!(
+            q_cursor.command,
+            Command::Query {
+                after_seq: Some(10),
+                json: true,
+                ..
+            }
+        ));
+        // `--since`/`--after-seq` conflict with `--around`; `--window` requires `--around`.
+        assert!(
+            Cli::try_parse_from(normalize_shorthand_args([
+                "tt", "query", "--since", "5m", "--around", "42"
+            ]))
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from(normalize_shorthand_args([
+                "tt",
+                "query",
+                "--after-seq",
+                "10",
+                "--around",
+                "42"
+            ]))
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from(normalize_shorthand_args(["tt", "query", "--window", "15s"]))
+                .is_err()
+        );
+
+        let insp = Cli::parse_from(normalize_shorthand_args([
+            "tt",
+            "inspect",
+            "#42",
+            "--max-bytes",
+            "8192",
+            "--json",
+        ]));
+        assert!(matches!(
+            insp.command,
+            Command::Inspect {
+                ref target,
+                max_bytes: Some(8192),
+                json: true,
+            } if target == "#42"
+        ));
     }
 
     use std::path::Path;

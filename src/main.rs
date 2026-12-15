@@ -8,7 +8,7 @@ use tell_tail::{
     cli::{Cli, Command, parse_duration_ms},
     event::{
         BlobKind, Event, EventDetail, EventKind, HostStatus, NewEvent, RawBlob, Severity,
-        SourceKind, Verdict, now_ms,
+        SourceKind, Verdict, now_ms, truncate_blob_head_tail,
     },
     ingest::{
         mcp_proxy::{
@@ -44,7 +44,7 @@ use tell_tail::{
         claude_settings_path, disable_claude_hooks, enable_claude_hooks, handle_claude_hook_stdin,
         resolve_tt_binary, run_doctor, run_uninstall,
     },
-    store::{DEFAULT_MAX_DB_BYTES, DEFAULT_RETENTION_DAYS, QueryFilter, Store},
+    store::{DEFAULT_MAX_DB_BYTES, DEFAULT_RETENTION_DAYS, QueryFilter, Store, StoreFreshness},
     tui::{self, render::format_hms},
 };
 use tokio::sync::watch;
@@ -381,68 +381,53 @@ async fn run(cli: Cli) -> io::Result<i32> {
         }
         Command::Query {
             since,
+            around,
+            window,
             project,
+            kinds,
             source,
+            exclude_sources,
+            session,
             tool,
             text,
             failed,
             exit_nonzero,
+            after_seq,
+            include_self,
             limit,
             json,
         } => {
-            let since_ms = match since {
-                Some(spec) => {
-                    let dur = parse_duration_ms(&spec)
-                        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-                    Some(now_ms().saturating_sub(dur))
-                }
-                None => None,
-            };
-            let (project_id, project_path_prefix) = match project.as_deref() {
-                Some(p) => {
-                    let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-                    let scope = resolve_target_scope(&canon);
-                    let prefix = scope.cwd_match_prefix(&canon);
-                    (scope.primary_id(), prefix)
-                }
-                None => (None, None),
-            };
-            let events = match Store::open_default_read_only()? {
-                Some(store) => store.query(&QueryFilter {
-                    project_id,
-                    project_path_prefix,
-                    source_name: source,
-                    tool_name: tool,
-                    failed_only: failed,
-                    exit_nonzero,
-                    since_ms,
-                    text,
-                    limit,
-                    ..Default::default()
-                })?,
-                None => Vec::new(),
-            };
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "schema_version": 1,
-                        "count": events.len(),
-                        "events": events,
-                    }))
-                    .unwrap()
-                );
-            } else if events.is_empty() {
-                println!("No matching events.");
-            } else {
-                let color = io::stdout().is_terminal() && !tui::theme::no_color_enabled();
-                for ev in events.iter().rev() {
-                    print_event_line(ev, color);
-                }
-            }
-            Ok(0)
+            run_query(QueryArgs {
+                since,
+                around,
+                window,
+                project,
+                kinds,
+                source,
+                exclude_sources,
+                session,
+                tool,
+                text,
+                failed,
+                exit_nonzero,
+                after_seq,
+                include_self,
+                limit,
+                json,
+            })
+            .await
         }
-        Command::Inspect { target, json } => {
+        Command::Inspect {
+            target,
+            max_bytes,
+            json,
+        } => {
+            if max_bytes == Some(0) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--max-bytes must be positive",
+                ));
+            }
             let detail = match Store::open_default_read_only()? {
                 Some(store) => {
                     if let Ok(seq) = target.trim_start_matches('#').parse::<u64>() {
@@ -453,14 +438,27 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 }
                 None => None,
             };
-            let Some(detail) = detail else {
+            let Some(mut detail) = detail else {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     format!("no event found matching '{target}'"),
                 ));
             };
+            if let Some(cap) = max_bytes {
+                if let Some(inp) = detail.input.as_mut() {
+                    truncate_blob_head_tail(inp, cap);
+                }
+                if let Some(out) = detail.output.as_mut() {
+                    truncate_blob_head_tail(out, cap);
+                }
+            }
             if json {
-                println!("{}", serde_json::to_string_pretty(&detail).unwrap());
+                let encoded = if io::stdout().is_terminal() {
+                    serde_json::to_string_pretty(&detail).unwrap()
+                } else {
+                    serde_json::to_string(&detail).unwrap()
+                };
+                println!("{encoded}");
             } else {
                 print_event_detail(&detail);
             }
@@ -1347,6 +1345,235 @@ fn print_event_line(ev: &Event, color: bool) {
             ev.seq, ev.source_name, ev.summary
         );
     }
+}
+
+struct QueryArgs {
+    since: Option<String>,
+    around: Option<String>,
+    window: Option<String>,
+    project: Option<std::path::PathBuf>,
+    kinds: Vec<String>,
+    source: Option<String>,
+    exclude_sources: Vec<String>,
+    session: Option<String>,
+    tool: Option<String>,
+    text: Option<String>,
+    failed: bool,
+    exit_nonzero: bool,
+    after_seq: Option<u64>,
+    include_self: bool,
+    limit: usize,
+    json: bool,
+}
+
+async fn run_query(args: QueryArgs) -> io::Result<i32> {
+    let QueryArgs {
+        since,
+        around,
+        window,
+        project,
+        kinds,
+        source,
+        exclude_sources,
+        session,
+        tool,
+        text,
+        failed,
+        exit_nonzero,
+        after_seq,
+        include_self,
+        limit,
+        json,
+    } = args;
+
+    let mut source_kinds = Vec::new();
+    for raw_kind in kinds {
+        let norm = raw_kind.trim().to_ascii_lowercase();
+        let Some(parsed) = SourceKind::parse(&norm) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "invalid source kind '{raw_kind}' (expected one of: agent, mcp, log, process)"
+                ),
+            ));
+        };
+        if !source_kinds.contains(&parsed) {
+            source_kinds.push(parsed);
+        }
+    }
+    let exclude_sources: Vec<String> = exclude_sources
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let around_seq =
+        match around {
+            Some(spec) => {
+                let parsed = spec.trim().trim_start_matches('#').parse::<u64>().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid --around sequence number '{spec}' (expected e.g. 42 or #42)"),
+                )
+            })?;
+                Some(parsed)
+            }
+            None => None,
+        };
+    let window_ms = match window {
+        Some(spec) => {
+            parse_duration_ms(&spec).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
+        }
+        None => 30_000,
+    };
+
+    let since_ms = match since {
+        Some(spec) => {
+            let dur = parse_duration_ms(&spec)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            Some(now_ms().saturating_sub(dur))
+        }
+        None => None,
+    };
+
+    let (project_id, project_path_prefix) = match project.as_deref() {
+        Some(p) => {
+            let canon = p.canonicalize().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("project path '{}' does not exist", p.display()),
+                )
+            })?;
+            if !canon.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("project path '{}' is not a directory", p.display()),
+                ));
+            }
+            let scope = resolve_target_scope(&canon);
+            let prefix = scope.cwd_match_prefix(&canon);
+            let pid = scope.primary_id();
+            if pid.is_none() && prefix.is_none() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("cannot resolve project scope for '{}'", p.display()),
+                ));
+            }
+            (pid, prefix)
+        }
+        None => (None, None),
+    };
+    let include_unscoped_mcp = project_id.is_some()
+        && (source_kinds.is_empty() || source_kinds.contains(&SourceKind::Mcp));
+
+    let daemon_running = if json {
+        match platform::socket_path() {
+            Ok(sock) if sock.exists() => ipc::ping_daemon(&sock).await,
+            _ => false,
+        }
+    } else {
+        false
+    };
+
+    let filter = QueryFilter {
+        project_id,
+        project_path_prefix,
+        include_unscoped_mcp,
+        source_kinds,
+        source_name: source,
+        exclude_sources,
+        session_id: session,
+        tool_name: tool,
+        failed_only: failed,
+        exit_nonzero,
+        since_ms,
+        until_ms: None,
+        after_seq,
+        text,
+        exclude_self_inspection: !include_self,
+        limit,
+    };
+
+    let (db_exists, freshness, events) = match Store::open_default_read_only()? {
+        Some(store) => {
+            let events = if let Some(seq) = around_seq {
+                let Some(anchor_ts) = store.event_ts_ms(seq)? else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("no event found matching '#{seq}'"),
+                    ));
+                };
+                store.query_around(seq, anchor_ts, window_ms, &filter)?
+            } else {
+                store.query(&filter)?
+            };
+            let freshness = if json {
+                store.freshness()?
+            } else {
+                StoreFreshness::default()
+            };
+            (true, freshness, events)
+        }
+        None => {
+            if let Some(seq) = around_seq {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("no event found matching '#{seq}'"),
+                ));
+            }
+            (false, StoreFreshness::default(), Vec::new())
+        }
+    };
+
+    if json {
+        let now = now_ms();
+        let mut store_meta = serde_json::Map::new();
+        store_meta.insert("db_exists".into(), serde_json::Value::Bool(db_exists));
+        store_meta.insert(
+            "daemon_running".into(),
+            serde_json::Value::Bool(daemon_running),
+        );
+        store_meta.insert(
+            "latest_seq".into(),
+            serde_json::Value::from(freshness.latest_seq),
+        );
+        if let Some(rec_ms) = freshness.latest_received_ms {
+            store_meta.insert("latest_received_ms".into(), serde_json::Value::from(rec_ms));
+            store_meta.insert(
+                "latest_age_ms".into(),
+                serde_json::Value::from(now.saturating_sub(rec_ms).max(0)),
+            );
+        }
+        let mut envelope = serde_json::Map::new();
+        envelope.insert("schema_version".into(), serde_json::Value::from(1));
+        envelope.insert("count".into(), serde_json::Value::from(events.len()));
+        if let Some(seq) = around_seq {
+            envelope.insert("anchor_seq".into(), serde_json::Value::from(seq));
+        }
+        envelope.insert("store".into(), serde_json::Value::Object(store_meta));
+        envelope.insert("events".into(), serde_json::to_value(&events).unwrap());
+        let payload = serde_json::Value::Object(envelope);
+        let encoded = if io::stdout().is_terminal() {
+            serde_json::to_string_pretty(&payload).unwrap()
+        } else {
+            serde_json::to_string(&payload).unwrap()
+        };
+        println!("{encoded}");
+    } else if events.is_empty() {
+        println!("No matching events.");
+    } else {
+        let color = io::stdout().is_terminal() && !tui::theme::no_color_enabled();
+        if after_seq.is_some() {
+            for ev in &events {
+                print_event_line(ev, color);
+            }
+        } else {
+            for ev in events.iter().rev() {
+                print_event_line(ev, color);
+            }
+        }
+    }
+    Ok(0)
 }
 
 fn print_event_detail(detail: &EventDetail) {

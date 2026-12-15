@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Adaptive TUI/Web themes, universal all-projects mode (`tt -a`), broad-directory safety, agent-ergonomic cross-layer querying, bounded inspection, honest freshness metadata, and a bundled Agent Skill (`skills/tell-tail/SKILL.md`).
+
+- **Universal `tt -a`, broad-dir safety & adaptive TUI/Web themes (#51):**
+  - Added `tt -a` (`--all` / `--all-projects`) shorthand for watching all coding agents from anywhere without crawling cwd for `.log` files, plus automatic broad/TCC directory guards (`$HOME`, `/`, `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Library/**`, Apple bundles, child `.git` repos) and BFS log discovery.
+  - Added OSC 11 terminal background auto-detection (`--theme auto`), Ding Alabaster light mode, 7 curated `--theme` / `TT_THEME` presets (`auto`, `dark`, `light`, `catppuccin`, `gruvbox`, `tokyo-night`, `ansi`) with WCAG AA 4.5:1 selected-row contrast and live `t` cycling, plus refreshed Web UI light mode that persists across reloads and hardened scoped `--add`.
+- **Cross-layer `tt query` surface (`src/cli.rs`, `src/store/mod.rs`, `src/main.rs`):**
+  - Added `--around <SEQ>` + `--window <DURATION>` (default `30s`) backed by symmetric anchor-centered selection (`Store::query_around`) so post-failure log bursts never evict the anchor event or pre-failure causal edits.
+  - Added `--kind <agent|mcp|log|process>`, `--exclude-source`, `--session` (indexed via `idx_events_session_ts`), `--after-seq <SEQ>` (strict ascending `seq` cursor order), and `--include-self`.
+  - Aligned `tt query --project <DIR>` with `tt watch` / `--web` to include unscoped Desktop MCP events (`project_id IS NULL`) when MCP is in scope, and validated explicit `--project` paths strictly as existing directories instead of silently widening to all projects.
+- **Ingest-time self-noise classification (`events.self_inspection`):** Classifies pure read-only `tt query`/`tt inspect`/`tt doctor` agent shell commands once at ingest strictly on `BlobKind::Command` (handling multiline scripts, comments, `cd`/env/`set -o pipefail` prefixes, read-only downstream pipes like `| jq`, harmless `/dev/null` and `2>&1` redirects, quoted `sh/bash/zsh -c`, and Codex space-joined `bash -lc`), filtering successful self-calls in SQL (`self_inspection = 0 OR verdict IN ('failed', 'denied')`) with exact `LIMIT`, zero overscan starvation, read-only schema sniffing for unmigrated DBs, and zero hiding of failed/denied self-queries, side-effecting pipes/redirects (`| xargs`, `> file`), or non-shell tools like `Grep: tt query`.
+- **Token-safe `tt inspect --max-bytes` & compact JSON (`src/event.rs`, `src/main.rs`):** Added UTF-8- and line-aware 35/65 head+tail blob truncation on `tt inspect --max-bytes <N>`, omitted unset (`null`) optional fields on `Event` and `EventDetail` JSON across `query`/`inspect`/`tail`/`--web`, and auto-compacted `tt query --json` / `tt inspect --json` when stdout is not a TTY.
+- **Freshness metadata & lock-free IPC `Ping` (`src/ipc/mod.rs`, `src/store/mod.rs`):** Added a strictly read-only `store` block (`db_exists`, `daemon_running`, `latest_seq`, `latest_received_ms` via `MAX(received_ms)` on `idx_events_received`, `latest_age_ms`) to `tt query --json`, gated UDS pings to `--json` only (`100ms` timeout), and served `Request::Ping` from lock-free `Store::ping_health()` (eliminating `COUNT(*)` reader-lock contention while staying wire-compatible).
+- **Bundled Agent Skill (`skills/tell-tail/SKILL.md`):** Concise skill guiding coding agents on when (and when not) to query `tt` across context boundaries.
+
 ## 0.9.0
 
 Zero-mutation passive monitoring for **OpenCode**, **Hermes**, and **Pi**—bringing
