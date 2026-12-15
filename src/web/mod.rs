@@ -557,7 +557,7 @@ async fn handle_sse(
         let store = app.store.clone();
         let pf = project_filter.clone();
         let pfx = prefix_filter.clone();
-        let mut missed = tokio::task::spawn_blocking(move || {
+        let missed = tokio::task::spawn_blocking(move || {
             store
                 .query(&QueryFilter {
                     include_unscoped_mcp: pf.is_some(),
@@ -571,7 +571,6 @@ async fn handle_sse(
         })
         .await
         .unwrap_or_default();
-        missed.reverse();
         missed.into()
     } else {
         std::collections::VecDeque::new()

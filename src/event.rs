@@ -281,30 +281,45 @@ pub struct Event {
     pub seq: u64,
     pub ts_ms: i64,
     pub received_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     pub source_kind: SourceKind,
     pub source_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call_id: Option<String>,
     pub event_kind: EventKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_status: Option<HostStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_error: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<Severity>,
     pub verdict: Verdict,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_blob_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_blob_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EventDetail {
     pub event: Event,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Blob>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Blob>,
 }
 
@@ -454,6 +469,69 @@ pub fn sanitize_multiline(raw: &str, max_bytes: usize) -> (String, bool) {
     (out, truncated)
 }
 
+/// Truncate a blob in place to at most `max_bytes` UTF-8 bytes while preserving
+/// both the head (~35%, command/header) and tail (~65%, stacktrace/exit reason).
+pub fn truncate_blob_head_tail(blob: &mut Blob, max_bytes: usize) {
+    if max_bytes == 0 || blob.content.len() <= max_bytes {
+        return;
+    }
+    let s = blob.content.as_str();
+    let total = s.len();
+    let was_already_truncated = blob.truncated;
+    blob.bytes_original = blob.bytes_original.max(total);
+    blob.truncated = true;
+
+    let hint = if was_already_truncated {
+        "re-run without --max-bytes for full stored blob"
+    } else {
+        "re-run without --max-bytes for full blob"
+    };
+    let worst_marker = format!("\n... [truncated {total} bytes; {hint}] ...\n");
+    if max_bytes < worst_marker.len() + 64 {
+        let mut end = max_bytes.min(total);
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        blob.content.truncate(end);
+        return;
+    }
+
+    let budget = max_bytes - worst_marker.len();
+    let head_budget = (budget * 35) / 100;
+    let tail_budget = budget - head_budget;
+
+    let mut head_end = head_budget.min(total);
+    while head_end > 0 && !s.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    if let Some(nl) = s[..head_end].rfind('\n')
+        && head_end - nl <= 128
+        && nl > 0
+    {
+        head_end = nl;
+    }
+
+    let mut tail_start = total.saturating_sub(tail_budget).max(head_end);
+    while tail_start < total && !s.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    if let Some(rel_nl) = s[tail_start..].find('\n')
+        && rel_nl <= 128
+        && tail_start + rel_nl + 1 < total
+    {
+        tail_start += rel_nl + 1;
+    }
+
+    let omitted = tail_start.saturating_sub(head_end);
+    let marker = format!("\n... [truncated {omitted} bytes; {hint}] ...\n");
+    let mut out = String::with_capacity(head_end + marker.len() + (total - tail_start));
+    out.push_str(&s[..head_end]);
+    out.push_str(&marker);
+    out.push_str(&s[tail_start..]);
+    debug_assert!(out.len() <= max_bytes);
+    blob.content = out;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,5 +568,99 @@ mod tests {
     fn summary_strips_ansi_csi_osc_and_bidi_cleanly() {
         let raw = "\x1b[31mERROR\x1b[0m \x1b]0;evil title\x07connection \u{202e}reset\nnext";
         assert_eq!(sanitize_summary(raw), "ERROR connection reset next");
+    }
+
+    #[test]
+    fn event_and_detail_json_omit_none_fields_and_round_trip() {
+        let ev = Event {
+            seq: 7,
+            ts_ms: 1_700_000_000_000,
+            received_ms: 1_700_000_000_123,
+            project_id: None,
+            source_kind: SourceKind::Log,
+            source_name: "api.log".into(),
+            session_id: None,
+            call_id: None,
+            parent_call_id: None,
+            event_kind: EventKind::LogRecord,
+            tool_name: None,
+            host_status: None,
+            tool_error: None,
+            exit_code: None,
+            duration_ms: None,
+            severity: Some(Severity::Error),
+            verdict: Verdict::Failed,
+            summary: "ERROR timeout".into(),
+            input_blob_id: None,
+            output_blob_id: None,
+            metadata: None,
+        };
+        let raw_json = serde_json::to_string(&ev).unwrap();
+        assert!(!raw_json.contains("project_id"));
+        assert!(!raw_json.contains("exit_code"));
+        assert!(!raw_json.contains("null"));
+        let decoded: Event = serde_json::from_str(&raw_json).unwrap();
+        assert_eq!(decoded, ev);
+
+        let detail = EventDetail {
+            event: ev,
+            input: None,
+            output: None,
+        };
+        let detail_json = serde_json::to_string(&detail).unwrap();
+        assert!(!detail_json.contains("\"input\""));
+        assert!(!detail_json.contains("\"output\""));
+        let decoded_detail: EventDetail = serde_json::from_str(&detail_json).unwrap();
+        assert_eq!(decoded_detail, detail);
+    }
+
+    #[test]
+    fn truncate_blob_head_tail_preserves_utf8_boundaries_head_and_tail() {
+        let head = "HEADER: cargo test 日本語\n";
+        let middle = "middle noise 🚀 café line\n".repeat(400);
+        let tail = "PANIC: assertion failed at src/main.rs:99\n";
+        let full = format!("{head}{middle}{tail}");
+        let orig_len = full.len();
+
+        let mut blob = Blob {
+            id: "b1".into(),
+            kind: BlobKind::Output,
+            content: full.clone(),
+            truncated: false,
+            bytes_original: orig_len,
+        };
+        truncate_blob_head_tail(&mut blob, 512);
+        assert!(blob.truncated);
+        assert_eq!(blob.bytes_original, orig_len);
+        assert!(blob.content.len() <= 512);
+        assert!(blob.content.starts_with("HEADER: cargo test 日本語"));
+        assert!(blob.content.contains("... [truncated "));
+        assert!(blob.content.ends_with(tail));
+
+        // Tiny budget never panics on multi-byte UTF-8 and honors byte cap strictly.
+        let mut tiny = Blob {
+            id: "b2".into(),
+            kind: BlobKind::Output,
+            content: "🚀日本語テスト".repeat(10),
+            truncated: false,
+            bytes_original: 190,
+        };
+        truncate_blob_head_tail(&mut tiny, 17);
+        assert!(tiny.truncated);
+        assert!(tiny.content.len() <= 17);
+
+        // Already ingest-truncated blob uses honest "full stored blob" wording.
+        let mut already = Blob {
+            id: "b3".into(),
+            kind: BlobKind::Output,
+            content: "A".repeat(4096),
+            truncated: true,
+            bytes_original: 150_000,
+        };
+        truncate_blob_head_tail(&mut already, 512);
+        assert!(already.truncated);
+        assert_eq!(already.bytes_original, 150_000);
+        assert!(already.content.len() <= 512);
+        assert!(already.content.contains("for full stored blob"));
     }
 }
