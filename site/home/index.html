@@ -373,7 +373,7 @@ cargo test checkout_timeout -- --nocapture</div>
     </div>
   </section>
 
-  <!-- Section 5: Verified 0.9.0 Benchmarks & Honest Limits -->
+  <!-- Section 5: Verified 0.10.0 Benchmarks & Honest Limits -->
   <section class="section" id="architecture" aria-labelledby="arch-heading">
     <div class="wrap">
       <div class="sec-head">
@@ -384,24 +384,24 @@ cargo test checkout_timeout -- --nocapture</div>
       </div>
       <div class="arch-grid">
         <div class="card">
-          <div class="stat-num tnum">6.49 MiB</div>
+          <div class="stat-num tnum">6.62 MiB</div>
           <h3>Single stripped binary</h3>
-          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, 8 agent adapters, and the embedded Web UI (<code>6,805,648</code> bytes). Zero runtime dependencies.</p>
+          <p><code>tt</code> bundles Rust, Ratatui, SQLite FTS5, 8 agent adapters, and the embedded Web UI (<code>6,939,536</code> bytes). Zero runtime dependencies.</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">6.28 MiB RSS</div>
+          <div class="stat-num tnum">6.41 MiB RSS</div>
           <h3>Bounded footprint</h3>
-          <p><code>9</code> FDs idle (<code>119</code> FDs / <code>8.33 MiB</code> with 380 populated files under macOS’s <code>ulimit -n 256</code>).</p>
+          <p><code>9</code> FDs idle (<code>119</code> FDs / <code>8.38 MiB</code> with 380 populated files under macOS’s <code>ulimit -n 256</code>).</p>
         </div>
         <div class="card">
-          <div class="stat-num tnum">4.95 ms</div>
+          <div class="stat-num tnum">5.42 ms</div>
           <h3>Cold FTS5 CLI query</h3>
           <p>Median end-to-end <code>tt query --failed --text upstream --limit 50 --json</code> over 10,000 scrubbed events (<code>5.6 MiB</code> WAL).</p>
         </div>
         <div class="card">
           <div class="stat-num tnum">24.6k rec/s</div>
           <h3>Durable scrubbed ingest</h3>
-          <p><code>24,581</code> mixed JSON/logfmt/text records/s (<code>2.42 MiB/s</code>) through all 6 scrubbing passes into on-disk SQLite WAL + FTS5.</p>
+          <p><code>24,577</code> mixed JSON/logfmt/text records/s (<code>2.42 MiB/s</code>) through all 6 scrubbing passes into on-disk SQLite WAL + FTS5.</p>
         </div>
       </div>
 
