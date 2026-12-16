@@ -6,6 +6,7 @@ use crate::{
     event::{BlobKind, EventKind, NewEvent, RawBlob, Severity, SourceKind, now_ms},
     ingest::{
         framing::Framer,
+        fs_watch::NonRecursiveWatcher,
         parse::{
             Classifier,
             multiline::{GroupedRecord, MultilineGrouper},
@@ -14,7 +15,6 @@ use crate::{
     ipc, platform,
     store::Store,
 };
-use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::File,
@@ -311,6 +311,17 @@ pub fn spawn_log_watcher(
     store: Arc<Store>,
     shutdown: watch::Receiver<bool>,
 ) -> io::Result<tokio::task::JoinHandle<()>> {
+    // Reject non-regular files (e.g. FIFOs/named pipes, sockets, device nodes) up front
+    // instead of swallowing the error inside `FileFollower::init` and stalling silently.
+    if let Ok(meta) = std::fs::metadata(&cfg.path)
+        && !meta.is_file()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "file input must be a regular file; pipe streams through stdin",
+        ));
+    }
+
     let parent_dir = cfg
         .path
         .parent()
@@ -320,44 +331,42 @@ pub fn spawn_log_watcher(
 
     let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
     let notify_sig = signal.clone();
-    let mut watcher: RecommendedWatcher =
-        notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res
-                && matches!(
-                    ev.kind,
-                    NotifyEventKind::Modify(_)
-                        | NotifyEventKind::Create(_)
-                        | NotifyEventKind::Remove(_)
-                        | NotifyEventKind::Any
-                )
-            {
-                let (lock, cvar) = &*notify_sig;
-                if let Ok(mut st) = lock.lock() {
-                    st.woke = true;
-                    cvar.notify_one();
-                }
-            }
-        })
-        .map_err(|e| io::Error::other(format!("file watcher init failed: {e}")))?;
+    let mut watcher = NonRecursiveWatcher::new(move || {
+        let (lock, cvar) = &*notify_sig;
+        if let Ok(mut st) = lock.lock() {
+            st.woke = true;
+            cvar.notify_one();
+        }
+    })
+    .map_err(|e| io::Error::other(format!("file watcher init failed: {e}")))?;
 
-    if parent_dir.exists() {
-        watcher
-            .watch(&parent_dir, RecursiveMode::NonRecursive)
-            .map_err(|e| {
-                io::Error::other(format!("watch failed for {}: {e}", parent_dir.display()))
-            })?;
+    let mut watched_parent_identity = std::fs::metadata(&parent_dir)
+        .ok()
+        .map(|m| platform::file_identity(&m));
+    if watched_parent_identity.is_some() {
+        watcher.watch(&parent_dir).map_err(|e| {
+            io::Error::other(format!("watch failed for {}: {e}", parent_dir.display()))
+        })?;
     }
-    if cfg.path.exists() {
-        let _ = watcher.watch(&cfg.path, RecursiveMode::NonRecursive);
-    }
+    let mut watched_identity = std::fs::metadata(&cfg.path).ok().and_then(|m| {
+        let id = platform::file_identity(&m);
+        watcher.watch(&cfg.path).ok().map(|()| id)
+    });
 
     spawn_shutdown_bridge(shutdown, signal.clone());
 
     Ok(tokio::task::spawn_blocking(move || {
         let mut watcher = watcher;
         let mut follower = FileFollower::new(cfg);
-        let initial = follower.init();
-        let mut watched_identity = follower.identity;
+        let mut initial = follower.init();
+        if follower.identity != watched_identity {
+            let _ = watcher.unwatch(&follower.cfg.path);
+            watched_identity = std::fs::metadata(&follower.cfg.path).ok().and_then(|m| {
+                let id = platform::file_identity(&m);
+                watcher.watch(&follower.cfg.path).ok().map(|()| id)
+            });
+            initial.extend(follower.drain());
+        }
         if !initial.is_empty() {
             let _ = store.ingest_batch(initial);
         }
@@ -365,10 +374,20 @@ pub fn spawn_log_watcher(
         let (lock, cvar) = &*signal;
         loop {
             let has_pending_multiline = follower.grouper.has_pending();
+            let parent_missing = watched_parent_identity.is_none();
             let (should_stop, woke) = {
                 let guard = lock.lock().unwrap();
                 let mut st = if has_pending_multiline {
                     cvar.wait_timeout_while(guard, Duration::from_millis(70), |s| {
+                        !s.woke && !s.stopped
+                    })
+                    .unwrap()
+                    .0
+                } else if parent_missing {
+                    // Only poll transiently while the watched parent directory is absent
+                    // (e.g. during non-atomic `mv logs logs.old && mkdir logs`); returns to
+                    // zero-CPU kernel sleep as soon as `parent_dir` reappears.
+                    cvar.wait_timeout_while(guard, Duration::from_millis(100), |s| {
                         !s.woke && !s.stopped
                     })
                     .unwrap()
@@ -389,19 +408,48 @@ pub fn spawn_log_watcher(
                 }
                 break;
             }
-            if woke {
-                let batch = follower.drain();
+            if woke || parent_missing {
+                let cur_parent_id = std::fs::metadata(&parent_dir)
+                    .ok()
+                    .map(|m| platform::file_identity(&m));
+                if cur_parent_id != watched_parent_identity {
+                    let _ = watcher.unwatch(&parent_dir);
+                    watched_parent_identity =
+                        if cur_parent_id.is_some() && watcher.watch(&parent_dir).is_ok() {
+                            cur_parent_id
+                        } else {
+                            None
+                        };
+                }
+                // Attach the file watch BEFORE draining so bytes written between
+                // `open(O_CREAT)` and `write()` can never fall through a watch gap.
+                let cur_file_id = std::fs::metadata(&follower.cfg.path)
+                    .ok()
+                    .map(|m| platform::file_identity(&m));
+                if cur_file_id != watched_identity {
+                    let _ = watcher.unwatch(&follower.cfg.path);
+                    watched_identity =
+                        if cur_file_id.is_some() && watcher.watch(&follower.cfg.path).is_ok() {
+                            cur_file_id
+                        } else {
+                            None
+                        };
+                }
+                let mut batch = follower.drain();
                 if follower.identity != watched_identity {
                     let _ = watcher.unwatch(&follower.cfg.path);
-                    if follower.cfg.path.exists() {
-                        let _ = watcher.watch(&follower.cfg.path, RecursiveMode::NonRecursive);
-                    }
-                    watched_identity = follower.identity;
+                    watched_identity = std::fs::metadata(&follower.cfg.path).ok().and_then(|m| {
+                        let id = platform::file_identity(&m);
+                        watcher.watch(&follower.cfg.path).ok().map(|()| id)
+                    });
+                    // Re-drain once after rebinding so writes landing during rotation are captured.
+                    batch.extend(follower.drain());
                 }
                 if !batch.is_empty() {
                     let _ = store.ingest_batch(batch);
                 }
-            } else if let Some(flushed) = follower.flush_idle() {
+            }
+            if !woke && let Some(flushed) = follower.flush_idle() {
                 let _ = store.ingest(flushed);
             }
         }
@@ -426,7 +474,7 @@ fn deliver_log_batch(
 }
 
 /// Unified, FD-bounded project `.log` watcher:
-/// Uses ONE `notify::RecommendedWatcher` on ONE blocking thread, capping watched
+/// Uses ONE `NonRecursiveWatcher` on ONE blocking thread, capping watched
 /// directories (`<= 12`) and watched `.log` files (`<= 16`, newest mtime first),
 /// holding ZERO open `File` handles when idle, confining opens with `O_NOFOLLOW`,
 /// and preserving byte offsets across `>16` eviction churn so files never replay byte 0.
@@ -444,33 +492,22 @@ pub fn spawn_project_log_watcher_with_role(
 
     let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
     let notify_sig = signal.clone();
-    let mut watcher: RecommendedWatcher =
-        notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res
-                && matches!(
-                    ev.kind,
-                    NotifyEventKind::Modify(_)
-                        | NotifyEventKind::Create(_)
-                        | NotifyEventKind::Remove(_)
-                        | NotifyEventKind::Any
-                )
-            {
-                let (lock, cvar) = &*notify_sig;
-                if let Ok(mut st) = lock.lock() {
-                    st.woke = true;
-                    cvar.notify_one();
-                }
-            }
-        })
-        .map_err(|e| io::Error::other(format!("project log watcher init failed: {e}")))?;
+    let mut watcher = NonRecursiveWatcher::new(move || {
+        let (lock, cvar) = &*notify_sig;
+        if let Ok(mut st) = lock.lock() {
+            st.woke = true;
+            cvar.notify_one();
+        }
+    })
+    .map_err(|e| io::Error::other(format!("project log watcher init failed: {e}")))?;
 
     spawn_shutdown_bridge(shutdown, signal.clone());
 
     let handle = tokio::task::spawn_blocking(move || {
         let mut followers: HashMap<PathBuf, FileFollower> = HashMap::new();
         let mut known_offsets: HashMap<PathBuf, ((u64, u64), u64)> = HashMap::new();
-        let mut watched_dirs: HashSet<PathBuf> = HashSet::new();
-        let mut watched_files: HashSet<PathBuf> = HashSet::new();
+        let mut watched_dirs: HashMap<PathBuf, (u64, u64)> = HashMap::new();
+        let mut watched_files: HashMap<PathBuf, (u64, u64)> = HashMap::new();
 
         // Seed pre-startup EOF offsets for ALL discovered `.log` files (0 extra FDs!)
         // so files beyond the top-16 watch cap never replay pre-startup history if promoted.
@@ -644,8 +681,16 @@ pub fn spawn_project_log_watcher_with_role(
                 for path in rotated_paths {
                     let _ = watcher.unwatch(&path);
                     watched_files.remove(&path);
-                    if path.exists() && watcher.watch(&path, RecursiveMode::NonRecursive).is_ok() {
-                        watched_files.insert(path);
+                    if let Ok(meta) = std::fs::metadata(&path)
+                        && watcher.watch(&path).is_ok()
+                    {
+                        watched_files.insert(path.clone(), platform::file_identity(&meta));
+                        if let Some(follower) = followers.get_mut(&path) {
+                            batch.extend(follower.drain());
+                            if let Some(id) = follower.identity {
+                                known_offsets.insert(path, (id, follower.line_cursor));
+                            }
+                        }
                     }
                 }
                 deliver_log_batch(batch, &store, is_primary.as_ref());
@@ -668,9 +713,9 @@ pub fn spawn_project_log_watcher_with_role(
 fn sync_project_watches(
     root: &Path,
     followers: &HashMap<PathBuf, FileFollower>,
-    watcher: &mut RecommendedWatcher,
-    watched_dirs: &mut HashSet<PathBuf>,
-    watched_files: &mut HashSet<PathBuf>,
+    watcher: &mut NonRecursiveWatcher,
+    watched_dirs: &mut HashMap<PathBuf, (u64, u64)>,
+    watched_files: &mut HashMap<PathBuf, (u64, u64)>,
 ) {
     let mut desired_dirs: HashSet<PathBuf> = HashSet::new();
     desired_dirs.insert(root.to_path_buf());
@@ -702,21 +747,34 @@ fn sync_project_watches(
 }
 
 fn sync_watch_set(
-    watcher: &mut RecommendedWatcher,
-    current: &mut HashSet<PathBuf>,
+    watcher: &mut NonRecursiveWatcher,
+    current: &mut HashMap<PathBuf, (u64, u64)>,
     desired: &HashSet<PathBuf>,
 ) {
-    let to_remove: Vec<PathBuf> = current.difference(desired).cloned().collect();
+    let to_remove: Vec<PathBuf> = current
+        .keys()
+        .filter(|p| !desired.contains(*p))
+        .cloned()
+        .collect();
     for p in to_remove {
         let _ = watcher.unwatch(&p);
         current.remove(&p);
     }
     for p in desired {
-        if !current.contains(p)
-            && p.exists()
-            && watcher.watch(p, RecursiveMode::NonRecursive).is_ok()
-        {
-            current.insert(p.clone());
+        let Ok(meta) = std::fs::metadata(p) else {
+            if current.remove(p).is_some() {
+                let _ = watcher.unwatch(p);
+            }
+            continue;
+        };
+        let id = platform::file_identity(&meta);
+        if current.get(p) != Some(&id) {
+            if current.remove(p).is_some() {
+                let _ = watcher.unwatch(p);
+            }
+            if watcher.watch(p).is_ok() {
+                current.insert(p.clone(), id);
+            }
         }
     }
 }

@@ -11,14 +11,13 @@
 //!   is present).
 //! - Guards against SIGBUS when an orphaned 0-byte `-shm` exists beside an
 //!   active `-wal` (returns `WouldBlock` for bounded backoff instead of mmap'ing).
-//! - Lazily allocates `RecommendedWatcher` only once a target directory or DB
+//! - Lazily allocates `NonRecursiveWatcher` only once a target directory or DB
 //!   exists (`0` wasted `kqueue`/`inotify` FDs when the harness is not installed),
-//!   watching parent dir + `.db` + `.db-wal` with `RecursiveMode::NonRecursive`
+//!   watching parent dir + `.db` + `.db-wal` non-recursively
 //!   and re-attaching automatically when WAL inode rotates after a checkpoint.
 //! - Uses `Condvar` + `StopOnDrop` for instant non-blocking shutdown.
 
-use crate::platform;
-use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use crate::{ingest::fs_watch::NonRecursiveWatcher, platform};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::{HashMap, HashSet},
@@ -265,27 +264,20 @@ impl Drop for StopOnDrop {
 fn create_watcher(
     signal: &Arc<(Mutex<WakeState>, Condvar)>,
     label: &'static str,
-) -> io::Result<RecommendedWatcher> {
+) -> io::Result<NonRecursiveWatcher> {
     let notify_sig = signal.clone();
-    notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res
-            && matches!(
-                ev.kind,
-                NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-            )
-        {
-            let (lock, cvar) = &*notify_sig;
-            if let Ok(mut st) = lock.lock() {
-                st.woke = true;
-                cvar.notify_one();
-            }
+    NonRecursiveWatcher::new(move || {
+        let (lock, cvar) = &*notify_sig;
+        if let Ok(mut st) = lock.lock() {
+            st.woke = true;
+            cvar.notify_one();
         }
     })
     .map_err(|e| io::Error::other(format!("{label} watcher init failed: {e}")))
 }
 
 fn sync_watches_lazy(
-    watcher: &mut Option<RecommendedWatcher>,
+    watcher: &mut Option<NonRecursiveWatcher>,
     signal: &Arc<(Mutex<WakeState>, Condvar)>,
     label: &'static str,
     parent_dirs: &[PathBuf],
@@ -340,7 +332,7 @@ fn sync_watches_lazy(
             if watched_targets.remove(&p).is_some() {
                 let _ = w.unwatch(&p);
             }
-            if w.watch(&p, RecursiveMode::NonRecursive).is_ok() {
+            if w.watch(&p).is_ok() {
                 watched_targets.insert(p, id);
             }
         }
@@ -377,7 +369,7 @@ where
         }
     });
 
-    let mut watcher: Option<RecommendedWatcher> = None;
+    let mut watcher: Option<NonRecursiveWatcher> = None;
     let mut watched_targets: HashMap<PathBuf, (u64, u64)> = HashMap::new();
     let (init_parents, init_dbs) = resolve_targets();
     sync_watches_lazy(
@@ -500,7 +492,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("not-installed");
         let signal = Arc::new((Mutex::new(WakeState::default()), Condvar::new()));
-        let mut watcher: Option<RecommendedWatcher> = None;
+        let mut watcher: Option<NonRecursiveWatcher> = None;
         let mut targets = HashMap::new();
 
         sync_watches_lazy(

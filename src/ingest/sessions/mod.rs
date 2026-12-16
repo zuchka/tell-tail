@@ -26,11 +26,10 @@ pub(crate) mod sqlite_watch;
 
 use crate::{
     event::NewEvent,
-    ingest::framing::Framer,
+    ingest::{framing::Framer, fs_watch::NonRecursiveWatcher},
     platform,
     store::{SessionCheckpoint, Store},
 };
-use notify::{EventKind as NotifyEventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     collections::{HashMap, HashSet},
     io::{self, Read, Seek, SeekFrom},
@@ -239,9 +238,9 @@ pub fn spawn_multiplexed_session_watcher(
         .collect();
 
     Ok(tokio::task::spawn_blocking(move || {
-        let mut watcher: Option<RecommendedWatcher> = None;
-        let mut watched_files: HashSet<PathBuf> = HashSet::new();
-        let mut watched_dirs: HashSet<PathBuf> = HashSet::new();
+        let mut watcher: Option<NonRecursiveWatcher> = None;
+        let mut watched_files: HashMap<PathBuf, (u64, u64)> = HashMap::new();
+        let mut watched_dirs: HashMap<PathBuf, (u64, u64)> = HashMap::new();
 
         scan_and_drain_sources(
             &mut runtimes,
@@ -286,20 +285,13 @@ pub fn spawn_multiplexed_session_watcher(
     }))
 }
 
-fn create_lazy_watcher(signal: &Arc<(Mutex<WakeState>, Condvar)>) -> Option<RecommendedWatcher> {
+fn create_lazy_watcher(signal: &Arc<(Mutex<WakeState>, Condvar)>) -> Option<NonRecursiveWatcher> {
     let notify_sig = signal.clone();
-    notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res
-            && matches!(
-                ev.kind,
-                NotifyEventKind::Create(_) | NotifyEventKind::Modify(_) | NotifyEventKind::Any
-            )
-        {
-            let (lock, cvar) = &*notify_sig;
-            if let Ok(mut st) = lock.lock() {
-                st.woke = true;
-                cvar.notify_one();
-            }
+    NonRecursiveWatcher::new(move || {
+        let (lock, cvar) = &*notify_sig;
+        if let Ok(mut st) = lock.lock() {
+            st.woke = true;
+            cvar.notify_one();
         }
     })
     .ok()
@@ -366,9 +358,9 @@ fn scan_and_drain_sources(
     runtimes: &mut [SourceRuntime],
     global_limits: SessionWatchLimits,
     signal: &Arc<(Mutex<WakeState>, Condvar)>,
-    watcher: &mut Option<RecommendedWatcher>,
-    watched_files: &mut HashSet<PathBuf>,
-    watched_dirs: &mut HashSet<PathBuf>,
+    watcher: &mut Option<NonRecursiveWatcher>,
+    watched_files: &mut HashMap<PathBuf, (u64, u64)>,
+    watched_dirs: &mut HashMap<PathBuf, (u64, u64)>,
     store: &Store,
 ) {
     let now = SystemTime::now();
@@ -379,6 +371,9 @@ fn scan_and_drain_sources(
         Vec::with_capacity(runtimes.len());
 
     for src in runtimes.iter() {
+        if signal.0.lock().is_ok_and(|s| s.stopped) {
+            return;
+        }
         let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
         let mut recent_dirs: Vec<(SystemTime, PathBuf)> = Vec::new();
         let mut existing_roots: Vec<PathBuf> = Vec::new();
@@ -474,27 +469,43 @@ fn scan_and_drain_sources(
             src.parser.evict(&p);
         }
         for path in active_files {
+            if signal.0.lock().is_ok_and(|s| s.stopped) {
+                return;
+            }
             drain_one_file(&path, &mut *src.parser, &mut src.tracked, store);
         }
     }
 }
 
 fn sync_watches(
-    watcher: &mut RecommendedWatcher,
-    current: &mut HashSet<PathBuf>,
+    watcher: &mut NonRecursiveWatcher,
+    current: &mut HashMap<PathBuf, (u64, u64)>,
     desired: &HashSet<PathBuf>,
 ) {
-    let to_remove: Vec<PathBuf> = current.difference(desired).cloned().collect();
+    let to_remove: Vec<PathBuf> = current
+        .keys()
+        .filter(|p| !desired.contains(*p))
+        .cloned()
+        .collect();
     for p in to_remove {
         let _ = watcher.unwatch(&p);
         current.remove(&p);
     }
     for p in desired {
-        if !current.contains(p)
-            && p.exists()
-            && watcher.watch(p, RecursiveMode::NonRecursive).is_ok()
-        {
-            current.insert(p.clone());
+        let Ok(meta) = std::fs::metadata(p) else {
+            if current.remove(p).is_some() {
+                let _ = watcher.unwatch(p);
+            }
+            continue;
+        };
+        let id = platform::file_identity(&meta);
+        if current.get(p) != Some(&id) {
+            if current.remove(p).is_some() {
+                let _ = watcher.unwatch(p);
+            }
+            if watcher.watch(p).is_ok() {
+                current.insert(p.clone(), id);
+            }
         }
     }
 }
@@ -1108,9 +1119,9 @@ mod tests {
             limits: SessionWatchLimits::default(),
             tracked: HashMap::new(),
         }];
-        let mut watcher: Option<RecommendedWatcher> = None;
-        let mut wf = HashSet::new();
-        let mut wd = HashSet::new();
+        let mut watcher: Option<NonRecursiveWatcher> = None;
+        let mut wf = HashMap::new();
+        let mut wd = HashMap::new();
 
         scan_and_drain_sources(
             &mut runtimes,
@@ -1140,7 +1151,7 @@ mod tests {
             &store,
         );
         assert!(watcher.is_some());
-        assert!(wd.contains(&missing));
+        assert!(wd.contains_key(&missing));
     }
 
     #[test]
