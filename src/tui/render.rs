@@ -143,12 +143,12 @@ impl AppState {
     pub fn format_copy_report(&self) -> Option<String> {
         let detail = self.selected_detail.as_ref()?;
         let ev = &detail.event;
-        let mut out = format!(
-            "### [{}] {} — {}\n\n",
-            ev.verdict.as_str().to_uppercase(),
-            ev.source_name,
-            ev.tool_name.as_deref().unwrap_or(ev.event_kind.as_str())
-        );
+        let heading = match ev.tool_name.as_deref() {
+            Some(tool) if tool == ev.source_name => ev.source_name.clone(),
+            Some(tool) => format!("{} — {tool}", ev.source_name),
+            None => format!("{} — {}", ev.source_name, ev.event_kind.as_str()),
+        };
+        let mut out = format!("### [{}] {heading}\n\n", ev.verdict.as_str().to_uppercase(),);
         out.push_str(&format!("- **Summary:** {}\n", ev.summary));
         out.push_str(&format!("- **Seq:** #{}\n", ev.seq));
         if let Some(code) = ev.exit_code {
@@ -241,9 +241,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &AppState) {
     let body_area = chunks[idx];
     let footer_area = chunks[idx + 1];
 
-    // Responsive split: ANY terminal >= 80 columns wide gets side-by-side split,
-    // including wide-but-short IDE bottom panes like 160x20!
-    if body_area.width >= 80 {
+    // Responsive split: terminals >= 96 columns wide get side-by-side split
+    // (including wide-but-short IDE bottom panes like 160x20), while 80-col
+    // split panes stay full-width Stream with Enter/Esc full-pane Inspect so
+    // Stream summaries are never crushed to ~11 characters.
+    if body_area.width >= 96 {
         let panes = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
@@ -308,11 +310,28 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         p.live_pill()
     };
 
-    let left_w: usize = left_spans.iter().map(|s| s.content.chars().count()).sum();
     let right_w = pill_text.chars().count();
     let total_w = area.width as usize;
+    let left_budget = total_w.saturating_sub(right_w + 1);
 
-    let mut spans = left_spans;
+    // Keep the brand + title + active filter pills within `left_budget` so
+    // `● LIVE · N` / `❚❚ FROZEN · N` is never pushed off the right edge on 80-col panes.
+    let mut spans: Vec<Span<'_>> = Vec::with_capacity(left_spans.len() + 2);
+    let mut left_w = 0usize;
+    for span in left_spans {
+        let w = span.content.chars().count();
+        if left_w + w <= left_budget {
+            left_w += w;
+            spans.push(span);
+        } else {
+            let rem = left_budget.saturating_sub(left_w);
+            if rem >= 3 {
+                spans.push(Span::styled(truncate_chars(&span.content, rem), span.style));
+                left_w += rem;
+            }
+            break;
+        }
+    }
     if total_w > left_w + right_w {
         spans.push(Span::styled(" ".repeat(total_w - left_w - right_w), rail));
     } else {
@@ -875,7 +894,9 @@ pub fn build_inspector_lines(
             p.source_chip(ev.source_kind, false),
         ),
     ];
-    if let Some(tool) = &ev.tool_name {
+    if let Some(tool) = &ev.tool_name
+        && tool != &ev.source_name
+    {
         header.push(Span::styled(format!(" · {tool}"), p.text()));
     }
     if let Some(code) = ev.exit_code {
@@ -1044,23 +1065,30 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
         return;
     }
 
-    let mut pairs: Vec<(&str, &str)> = if area.width < 80 {
+    let candidates: Vec<(&str, &str)> = if area.width < 96 {
         if app.narrow_inspect {
             vec![
                 ("Esc", "Back"),
                 ("J/K", "Scroll"),
                 ("Tab", "View"),
                 ("y", "Copy"),
-                ("q", "Quit"),
             ]
         } else {
-            vec![
-                ("↑↓", "Move"),
+            let mut list = vec![
+                ("↑↓", "Select"),
                 ("↵", "Inspect"),
                 ("/", "Search"),
+                ("f", "Failed"),
+                ("s", "Source"),
                 ("Space", "Freeze"),
-                ("q", "Quit"),
-            ]
+            ];
+            if app.has_project_scope {
+                list.push(("a", "All"));
+            }
+            if p.color {
+                list.push(("t", "Theme"));
+            }
+            list
         }
     } else {
         let mut p_list = vec![
@@ -1078,12 +1106,29 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &AppState) {
             p_list.push(("t", "Theme"));
         }
         p_list.push(("y", "Copy"));
-        p_list.push(("q", "Quit"));
         p_list
     };
 
+    // Always reserve space for `q Quit` so it is never clipped off the right edge.
+    let quit_pair = ("q", "Quit");
+    let pair_width = |(k, l): (&str, &str)| k.chars().count() + 2 + l.chars().count() + 3;
+    let max_w = area.width as usize;
+    let quit_w = pair_width(quit_pair);
+    let mut used = 1usize; // leading space
+    let mut shown: Vec<(&str, &str)> = Vec::new();
+    for pair in candidates {
+        let w = pair_width(pair);
+        if used + w + quit_w <= max_w {
+            shown.push(pair);
+            used += w;
+        }
+    }
+    if used + quit_w <= max_w || shown.is_empty() {
+        shown.push(quit_pair);
+    }
+
     let mut spans = vec![Span::styled(" ", rail)];
-    for (key, label) in pairs.drain(..) {
+    for (key, label) in shown {
         spans.push(Span::styled(format!(" {key} "), p.keycap()));
         spans.push(Span::styled(format!(" {label}  "), p.muted()));
     }
@@ -1436,5 +1481,44 @@ mod tests {
         let screen = render_text(124, 28, &wide);
         assert!(screen.contains("Theme"));
         assert!(!screen.contains(" All  "));
+    }
+
+    #[test]
+    fn eighty_col_pane_keeps_readable_stream_shows_quit_and_omits_duplicate_tool_name() {
+        let mut detail = sample_detail();
+        detail.event.source_kind = SourceKind::Process;
+        detail.event.source_name = "sh".into();
+        detail.event.tool_name = Some("sh".into());
+        detail.event.summary = "$ sh -c cargo test --locked cli::tests (exit 0, 120ms)".into();
+        detail.event.exit_code = Some(0);
+        detail.event.verdict = Verdict::Ok;
+
+        let mut app = AppState::new("tell-tail".into(), Palette::plain());
+        app.events.push(detail.event.clone());
+        app.selected_detail = Some(detail);
+
+        // At 80x24, Stream takes full width so summaries stay readable and `q Quit` is never clipped.
+        let stream_screen = render_text(80, 24, &app);
+        assert!(stream_screen.contains("Stream"));
+        assert!(!stream_screen.contains("Inspect [All]"));
+        assert!(
+            stream_screen.contains("cargo test --locked"),
+            "80-col stream summary should stay readable, got:\n{stream_screen}"
+        );
+        assert!(
+            stream_screen.contains("Quit"),
+            "footer must never clip `q Quit` at 80 cols, got:\n{stream_screen}"
+        );
+
+        // Switching to Inspect omits redundant `sh · sh` in header and `sh — sh` in copy report.
+        app.narrow_inspect = true;
+        let inspect_screen = render_text(80, 24, &app);
+        assert!(inspect_screen.contains("Inspect [All]"));
+        assert!(!inspect_screen.contains("sh  · sh") && !inspect_screen.contains("sh · sh"));
+        assert!(inspect_screen.contains("Quit"));
+
+        let report = app.format_copy_report().unwrap();
+        assert!(report.starts_with("### [OK] sh\n"));
+        assert!(!report.contains("sh — sh"));
     }
 }

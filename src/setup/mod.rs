@@ -23,11 +23,11 @@ use crate::{
         },
         hermes::{
             HermesWatchTarget, count_hermes_sessions, default_hermes_config_paths,
-            discover_hermes_db_paths, inspect_hermes_mcp_config,
+            discover_hermes_db_paths, inspect_hermes_mcp_config_detailed,
         },
         opencode::{
             OpenCodeWatchTarget, count_opencode_sessions, default_opencode_config_paths,
-            discover_opencode_db_paths, inspect_opencode_mcp_config,
+            discover_opencode_db_paths, inspect_opencode_mcp_config_detailed,
         },
         pi::{count_pi_sessions, default_pi_mcp_config_path, default_pi_session_roots},
     },
@@ -529,6 +529,10 @@ pub struct McpConfigStatus {
     pub path: String,
     pub servers_total: usize,
     pub servers_wrapped: usize,
+    #[serde(default)]
+    pub servers_stdio: usize,
+    #[serde(default)]
+    pub servers_http: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -579,8 +583,9 @@ pub async fn run_doctor() -> io::Result<DoctorReport> {
     let db_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
 
     let total_events = if db_exists {
-        crate::store::Store::open_read_only(&db_path)
+        crate::store::Store::open_read_only_if_initialized(&db_path)
             .ok()
+            .flatten()
             .and_then(|s| s.health().ok())
             .map(|h| h.total_events)
             .unwrap_or(0)
@@ -784,7 +789,7 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
         if !path.is_file() {
             continue;
         }
-        if let Some((total, wrapped)) = inspect_json_mcp_config(&path)
+        if let Some((total, wrapped, stdio, http)) = inspect_json_mcp_config(&path)
             && total > 0
         {
             out.push(McpConfigStatus {
@@ -792,13 +797,15 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
                 path: path.display().to_string(),
                 servers_total: total,
                 servers_wrapped: wrapped,
+                servers_stdio: stdio,
+                servers_http: http,
             });
         }
     }
 
     if let Ok(toml_path) = codex_config_path()
         && toml_path.is_file()
-        && let Some((total, wrapped)) = inspect_codex_toml_mcp(&toml_path)
+        && let Some((total, wrapped, stdio, http)) = inspect_codex_toml_mcp(&toml_path)
         && total > 0
     {
         out.push(McpConfigStatus {
@@ -806,6 +813,8 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
             path: toml_path.display().to_string(),
             servers_total: total,
             servers_wrapped: wrapped,
+            servers_stdio: stdio,
+            servers_http: http,
         });
     }
 
@@ -813,7 +822,7 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
         if !cfg_path.is_file() {
             continue;
         }
-        if let Some((total, wrapped)) = inspect_opencode_mcp_config(&cfg_path)
+        if let Some((total, wrapped, stdio, http)) = inspect_opencode_mcp_config_detailed(&cfg_path)
             && total > 0
         {
             out.push(McpConfigStatus {
@@ -821,12 +830,14 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
                 path: cfg_path.display().to_string(),
                 servers_total: total,
                 servers_wrapped: wrapped,
+                servers_stdio: stdio,
+                servers_http: http,
             });
         }
     }
 
     for (label, cfg_path) in default_hermes_config_paths() {
-        if let Some((total, wrapped)) = inspect_hermes_mcp_config(&cfg_path)
+        if let Some((total, wrapped, stdio, http)) = inspect_hermes_mcp_config_detailed(&cfg_path)
             && total > 0
         {
             out.push(McpConfigStatus {
@@ -834,6 +845,8 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
                 path: cfg_path.display().to_string(),
                 servers_total: total,
                 servers_wrapped: wrapped,
+                servers_stdio: stdio,
+                servers_http: http,
             });
         }
     }
@@ -841,7 +854,7 @@ fn discover_mcp_configs_read_only() -> Vec<McpConfigStatus> {
     out
 }
 
-fn inspect_json_mcp_config(path: &Path) -> Option<(usize, usize)> {
+fn inspect_json_mcp_config(path: &Path) -> Option<(usize, usize, usize, usize)> {
     let parent = path.parent()?;
     let buf = platform::read_regular_under_root(parent, path, 1024 * 1024).ok()?;
     let raw = std::str::from_utf8(&buf).ok()?;
@@ -850,29 +863,36 @@ fn inspect_json_mcp_config(path: &Path) -> Option<(usize, usize)> {
     let map = doc.get("mcpServers").and_then(Value::as_object)?;
     let mut total = 0usize;
     let mut wrapped = 0usize;
+    let mut stdio = 0usize;
+    let mut http = 0usize;
     for entry in map.values() {
-        let defines_server = entry.get("command").and_then(Value::as_str).is_some()
-            || entry.get("url").and_then(Value::as_str).is_some()
+        let has_command = entry.get("command").and_then(Value::as_str).is_some();
+        let has_url = entry.get("url").and_then(Value::as_str).is_some()
             || entry.get("serverUrl").and_then(Value::as_str).is_some()
             || entry.get("httpUrl").and_then(Value::as_str).is_some();
-        if !defines_server {
+        if !has_command && !has_url {
             continue;
         }
         total += 1;
-        let is_wrapped = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .and_then(|a| a.first())
-            .and_then(Value::as_str)
-            == Some("mcp-proxy");
-        if is_wrapped {
-            wrapped += 1;
+        if has_command {
+            stdio += 1;
+            let is_wrapped = entry
+                .get("args")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+                == Some("mcp-proxy");
+            if is_wrapped {
+                wrapped += 1;
+            }
+        } else {
+            http += 1;
         }
     }
-    Some((total, wrapped))
+    Some((total, wrapped, stdio, http))
 }
 
-fn inspect_codex_toml_mcp(path: &Path) -> Option<(usize, usize)> {
+fn inspect_codex_toml_mcp(path: &Path) -> Option<(usize, usize, usize, usize)> {
     let raw = std::fs::read_to_string(path).ok()?;
     let doc: toml_edit::DocumentMut = raw.parse().ok()?;
     let tbl = doc
@@ -880,21 +900,36 @@ fn inspect_codex_toml_mcp(path: &Path) -> Option<(usize, usize)> {
         .and_then(toml_edit::Item::as_table_like)?;
     let mut total = 0usize;
     let mut wrapped = 0usize;
+    let mut stdio = 0usize;
+    let mut http = 0usize;
     for (_, item) in tbl.iter() {
         if let Some(sub) = item.as_table_like() {
+            let has_command = sub
+                .get("command")
+                .and_then(toml_edit::Item::as_str)
+                .is_some();
+            let has_url = sub.get("url").and_then(toml_edit::Item::as_str).is_some();
+            if !has_command && !has_url {
+                continue;
+            }
             total += 1;
-            let is_wrapped = sub
-                .get("args")
-                .and_then(toml_edit::Item::as_array)
-                .and_then(|a| a.get(0))
-                .and_then(toml_edit::Value::as_str)
-                == Some("mcp-proxy");
-            if is_wrapped {
-                wrapped += 1;
+            if has_command {
+                stdio += 1;
+                let is_wrapped = sub
+                    .get("args")
+                    .and_then(toml_edit::Item::as_array)
+                    .and_then(|a| a.get(0))
+                    .and_then(toml_edit::Value::as_str)
+                    == Some("mcp-proxy");
+                if is_wrapped {
+                    wrapped += 1;
+                }
+            } else {
+                http += 1;
             }
         }
     }
-    Some((total, wrapped))
+    Some((total, wrapped, stdio, http))
 }
 
 fn count_jsonl_files(root: &Path) -> usize {
@@ -1192,11 +1227,19 @@ mod tests {
             "\u{feff}{\"mcpServers\":{\"real\":{\"command\":\"npx\",\"args\":[\"srv\"]},\"http\":{\"url\":\"https://x.test/mcp\"},\"override_only\":{\"enabled\":false}}}",
         )
         .unwrap();
-        assert_eq!(inspect_json_mcp_config(&mcp), Some((2, 0)));
+        assert_eq!(inspect_json_mcp_config(&mcp), Some((2, 0, 1, 1)));
 
         let empty = tmp.path().join("empty.json");
         std::fs::write(&empty, r#"{"mcpServers":{}}"#).unwrap();
-        assert_eq!(inspect_json_mcp_config(&empty), Some((0, 0)));
+        assert_eq!(inspect_json_mcp_config(&empty), Some((0, 0, 0, 0)));
+
+        let codex = tmp.path().join("config.toml");
+        std::fs::write(
+            &codex,
+            "[mcp_servers.fs]\ncommand = \"npx\"\nargs = [\"-y\", \"@mcp/fs\"]\n\n[mcp_servers.remote]\nurl = \"https://mcp.example.com/mcp\"\n",
+        )
+        .unwrap();
+        assert_eq!(inspect_codex_toml_mcp(&codex), Some((2, 0, 1, 1)));
 
         #[cfg(unix)]
         {

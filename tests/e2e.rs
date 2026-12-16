@@ -4654,3 +4654,316 @@ fn teardown_round2_regressions_around_burst_after_seq_project_validation_and_sel
     assert_eq!(r1_doc["count"], 1);
     assert_eq!(r1_doc["events"][0]["call_id"], "tu_r1_fail");
 }
+
+#[cfg(unix)]
+#[test]
+fn e2e_mcp_proxy_sigterm_flushes_exit_event_and_leaves_no_ghost_running_row() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = data.join("run.sock");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+
+    // Fake stdio MCP server: answers `initialize`, then blocks sleeping until terminated.
+    let mut child = Command::new(tt_bin())
+        .args([
+            "mcp-proxy",
+            "--name",
+            "sigterm-srv",
+            "--",
+            "/bin/sh",
+            "-c",
+            r#"read line; printf '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}\n'; exec sleep 30"#,
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{}}}}"#
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+
+    let mut resp = String::new();
+    stdout.read_line(&mut resp).unwrap();
+    assert!(
+        resp.contains(r#""id":1"#),
+        "expected initialize reply, got: {resp}"
+    );
+
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(120));
+
+    // Terminate proxy via SIGTERM just like desktop MCP hosts do on session shutdown.
+    let pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(143));
+
+    let q = Command::new(tt_bin())
+        .args(["query", "--source", "sigterm-srv", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q.status.success());
+    let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+    let events = doc["events"].as_array().unwrap();
+    assert!(
+        events.iter().all(|e| e["verdict"] != "running"),
+        "SIGTERM must never leave a ghost running MCP lifecycle row: {events:#?}"
+    );
+    assert!(
+        events.iter().any(|e| e["summary"]
+            .as_str()
+            .is_some_and(|s| s.contains("initialized (ready)"))),
+        "expected initialized lifecycle event: {events:#?}"
+    );
+    assert!(
+        events.iter().any(|e| {
+            e["verdict"] == "cancelled"
+                && e.get("exit_code").is_none()
+                && e["summary"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("stopped (signal exit 143)"))
+        }),
+        "expected cancelled SIGTERM exit lifecycle event without nonzero exit_code: {events:#?}"
+    );
+
+    // Normal desktop host SIGTERM teardown must NOT pollute `tt query --exit-nonzero`.
+    let q_nz = Command::new(tt_bin())
+        .args(["query", "--exit-nonzero", "--json"])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(q_nz.status.success());
+    let nz_doc: Value = serde_json::from_slice(&q_nz.stdout).unwrap();
+    assert_eq!(
+        nz_doc["count"], 0,
+        "clean SIGTERM MCP shutdown must not pollute --exit-nonzero: {nz_doc:#?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn e2e_note_link_subdir_create_with_260_memory_files_stays_under_nofile_256() {
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let data = tmp.path().join("data");
+    let sock = data.join("run.sock");
+    let claude_projects = home.join(".claude/projects");
+    let old_mem = claude_projects.join("-Users-demo-old/memory");
+    std::fs::create_dir_all(&old_mem).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    for i in 0..260 {
+        std::fs::write(old_mem.join(format!("mem_{i:03}.md")), "note\n").unwrap();
+    }
+
+    // Run `tt tail` under stock macOS `ulimit -n 256`.
+    let mut child = Command::new("/bin/sh")
+        .args([
+            "-c",
+            &format!("ulimit -n 256; exec '{}' tail --json", tt_bin()),
+        ])
+        .env("HOME", &home)
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Wait for `run.sock` to come up (watchers active on `~/.claude/projects`).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !sock.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(sock.exists(), "tt tail daemon did not bind UDS socket");
+
+    // Create a brand-new sibling Claude project directory (fires NOTE_LINK on `~/.claude/projects`)
+    // and write a real session event inside it. If kqueue escalated recursively, the 260 `.md` files
+    // would exhaust `ulimit -n 256` (`EMFILE`)!
+    let new_proj = claude_projects.join("-Users-demo-new");
+    std::fs::create_dir_all(&new_proj).unwrap();
+    let sess_file = new_proj.join("sess-note-link.jsonl");
+    let line = serde_json::json!({
+        "type": "assistant",
+        "sessionId": "sess-note-link",
+        "cwd": tmp.path().display().to_string(),
+        "timestamp": "2026-12-15T19:00:00Z",
+        "message": {
+            "role": "assistant",
+            "content": [{
+                "type": "tool_use",
+                "id": "tu_note_link_1",
+                "name": "Bash",
+                "input": { "command": "echo survived_note_link_under_256" }
+            }]
+        }
+    });
+    std::fs::write(&sess_file, format!("{line}\n")).unwrap();
+
+    // Poll `tt query` until the new session event is ingested cleanly under `ulimit -n 256`.
+    let mut found = false;
+    let poll_deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    while std::time::Instant::now() < poll_deadline {
+        let q = Command::new(tt_bin())
+            .args(["query", "--source", "claude-code", "--json"])
+            .env("HOME", &home)
+            .env("TT_DATA_DIR", &data)
+            .env("TT_SOCKET", &sock)
+            .output()
+            .unwrap();
+        if q.status.success() {
+            let doc: Value = serde_json::from_slice(&q.stdout).unwrap();
+            if doc["events"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|e| e["call_id"] == "tu_note_link_1"))
+            {
+                found = true;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+
+    let pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+    let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    let _ = child.wait();
+    assert!(
+        found,
+        "tt tail under ulimit -n 256 must ingest new Claude project after NOTE_LINK without EMFILE"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn e2e_fs_watch_survives_parent_dir_recreate_atomic_replace_and_rejects_fifo() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let sock = data.join("run.sock");
+
+    // 1. FIFO input must fail fast instead of hanging in `FileFollower::init`.
+    let fifo = tmp.path().join("pipe.log");
+    let mkfifo_ok = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success();
+    assert!(mkfifo_ok, "mkfifo failed");
+    let fifo_out = Command::new(tt_bin())
+        .args(["tail", fifo.to_str().unwrap(), "--json"])
+        .env("HOME", tmp.path())
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .output()
+        .unwrap();
+    assert!(
+        !fifo_out.status.success(),
+        "tt tail <fifo> must exit nonzero"
+    );
+    let fifo_err = String::from_utf8_lossy(&fifo_out.stderr);
+    assert!(
+        fifo_err.contains("regular file"),
+        "expected regular-file error for FIFO, got: {fifo_err}"
+    );
+
+    // 2. `tt tail <logs/app.log>` must survive parent directory rename + recreate (`mv logs logs.old; mkdir logs`).
+    let logs = tmp.path().join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let app = logs.join("app.log");
+    std::fs::write(&app, "INFO initial\n").unwrap();
+
+    let mut tail_child = Command::new(tt_bin())
+        .args(["tail", app.to_str().unwrap(), "--json"])
+        .env("HOME", tmp.path())
+        .env("TT_DATA_DIR", &data)
+        .env("TT_SOCKET", &sock)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+
+    std::fs::rename(&logs, tmp.path().join("logs.old")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(&app, "ERROR survived_dir_swap\n").unwrap();
+
+    let stdout = tail_child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            let _ = tx.send(line.clone());
+            line.clear();
+        }
+    });
+
+    let mut saw_after_swap = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while std::time::Instant::now() < deadline {
+        if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(200))
+            && line.contains("survived_dir_swap")
+        {
+            saw_after_swap = true;
+            break;
+        }
+    }
+    assert!(
+        saw_after_swap,
+        "tt tail must re-attach and stream after parent directory rename + recreate"
+    );
+
+    // 3. Atomic rename replacement (`rename(tmp, app.log)`) followed by an append to the new
+    //    inode must stream immediately on both macOS (`kqueue`) and Linux (`inotify`).
+    let staged = logs.join("app.log.tmp");
+    std::fs::write(&staged, "ERROR atomic_replace_canary\n").unwrap();
+    std::fs::rename(&staged, &app).unwrap();
+    let mut saw_atomic_replace = false;
+    let deadline2 = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while std::time::Instant::now() < deadline2 {
+        if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(200))
+            && line.contains("atomic_replace_canary")
+        {
+            saw_atomic_replace = true;
+            break;
+        }
+    }
+    let pid = rustix::process::Pid::from_raw(tail_child.id() as i32).unwrap();
+    let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    let _ = tail_child.wait();
+    assert!(
+        saw_atomic_replace,
+        "tt tail must stream immediately after atomic rename replacement"
+    );
+}

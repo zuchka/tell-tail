@@ -22,6 +22,7 @@ use tokio::{io::AsyncReadExt, process::Command};
 
 const ROLLING_TAIL_MAX_BYTES: usize = 32 * 1024;
 const LIVE_CHUNK_INTERVAL: Duration = Duration::from_millis(250);
+const MULTILINE_IDLE_FLUSH: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 struct RollingTail {
@@ -86,25 +87,54 @@ fn spawn_wrap_delivery_thread(
     (tx, handle)
 }
 
-async fn wait_for_termination_signal() -> i32 {
+struct WrapStopSignal {
     #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => 130,
-            _ = async {
-                match sigterm.as_mut() {
-                    Some(s) => { let _ = s.recv().await; }
-                    None => std::future::pending::<()>().await,
-                }
-            } => 143,
+    sigint: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    sigterm: Option<tokio::signal::unix::Signal>,
+}
+
+impl WrapStopSignal {
+    /// Register termination signal handlers synchronously BEFORE spawning the child
+    /// process so an early `SIGINT`/`SIGTERM` is never missed during startup.
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Self {
+                sigint: signal(SignalKind::interrupt()).ok(),
+                sigterm: signal(SignalKind::terminate()).ok(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {}
         }
     }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-        130
+
+    async fn recv(&mut self) -> i32 {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = async {
+                    match self.sigint.as_mut() {
+                        Some(s) => { let _ = s.recv().await; }
+                        None => { let _ = tokio::signal::ctrl_c().await; }
+                    }
+                } => 130,
+                _ = async {
+                    match self.sigterm.as_mut() {
+                        Some(s) => { let _ = s.recv().await; }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => 143,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+            130
+        }
     }
 }
 
@@ -138,6 +168,10 @@ pub async fn run_wrapped(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| program.to_string());
+
+    // Register SIGINT/SIGTERM synchronously BEFORE spawning so early signals are
+    // always captured and forwarded to the child's dedicated process group.
+    let mut stop_signal = WrapStopSignal::new();
 
     // Spawn in a dedicated process group on Unix so `SIGINT`/`SIGTERM` cleans up
     // grandchildren (e.g. `sh -c "sleep 20"`) instead of leaving orphan processes.
@@ -273,7 +307,7 @@ pub async fn run_wrapped(
             let status = res?;
             (false, exit_status_code(status))
         }
-        sig_code = wait_for_termination_signal() => {
+        sig_code = stop_signal.recv() => {
             #[cfg(unix)]
             if let Some(pid) = child_pid.and_then(|raw| rustix::process::Pid::from_raw(raw as i32)) {
                 let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
@@ -365,7 +399,44 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
     let mut grouper = MultilineGrouper::default();
 
     loop {
-        let n = match reader.read(&mut buf).await {
+        let read_res = if grouper.has_pending() {
+            match tokio::time::timeout(MULTILINE_IDLE_FLUSH, reader.read(&mut buf)).await {
+                Ok(r) => r,
+                Err(_) => {
+                    if let Some(rec) = grouper.flush()
+                        && (rec.severity.is_failure() || rec.severity == Severity::Warn)
+                    {
+                        let _ = ev_tx.try_send(NewEvent {
+                            ts_ms: now_ms(),
+                            project_id: project_id.clone(),
+                            source_kind: SourceKind::Process,
+                            source_name: source_name.to_string(),
+                            session_id: None,
+                            call_id: None,
+                            parent_call_id: None,
+                            event_kind: EventKind::ProcessOutput,
+                            tool_name: None,
+                            host_status: None,
+                            tool_error: None,
+                            exit_code: None,
+                            duration_ms: None,
+                            severity: Some(rec.severity),
+                            summary: rec.headline,
+                            input: None,
+                            output: rec.body.map(|b| RawBlob::new(BlobKind::Stacktrace, b)),
+                            metadata: Some(serde_json::json!({
+                                "stream": if is_stderr { "stderr" } else { "stdout" },
+                                "cwd": cwd.as_deref(),
+                            })),
+                        });
+                    }
+                    continue;
+                }
+            }
+        } else {
+            reader.read(&mut buf).await
+        };
+        let n = match read_res {
             Ok(0) => break,
             Ok(n) => n,
             Err(_) => break,
@@ -389,7 +460,11 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
             if !grouper.has_pending()
                 && is_stderr
                 && sev == Severity::Unknown
-                && (text.contains("error:") || text.contains("ERROR") || text.contains("panicked"))
+                && (text.contains("error:")
+                    || text.contains("ERROR")
+                    || text.contains("Error")
+                    || text.contains("Traceback")
+                    || text.contains("panicked"))
             {
                 sev = Severity::Error;
             }
@@ -437,7 +512,11 @@ async fn tap_stream<R: AsyncReadExt + Unpin>(
         if !grouper.has_pending()
             && is_stderr
             && sev == Severity::Unknown
-            && (text.contains("error:") || text.contains("ERROR") || text.contains("panicked"))
+            && (text.contains("error:")
+                || text.contains("ERROR")
+                || text.contains("Error")
+                || text.contains("Traceback")
+                || text.contains("panicked"))
         {
             sev = Severity::Error;
         }
@@ -556,5 +635,53 @@ mod tests {
             "expected live Running output chunk before exit"
         );
         assert!(saw_completed);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn flushes_multiline_stderr_traceback_while_command_stays_running() {
+        let store = Store::ephemeral().unwrap();
+        let mut rx = store.subscribe();
+        let store_for_cmd = store.clone();
+
+        // Print a Python traceback to stderr and then stay idle for 1.2s without printing more.
+        let cmd_handle = tokio::spawn(async move {
+            run_wrapped(
+                "/bin/sh",
+                &[
+                    "-c".into(),
+                    "printf 'Traceback (most recent call last):\\n  File \"srv.py\", line 9\\nRuntimeError: live boom\\n' >&2; sleep 1.2".into(),
+                ],
+                Some("p1".into()),
+                Some(store_for_cmd),
+            )
+            .await
+            .unwrap()
+        });
+
+        let started = Instant::now();
+        let mut flushed_early = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(900);
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(Ok(ev)) = tokio::time::timeout(Duration::from_millis(250), rx.recv()).await
+                && ev.event_kind == EventKind::ProcessOutput
+                && ev.summary.contains("Traceback")
+            {
+                let detail = store.detail(ev.seq).unwrap().unwrap();
+                let body = detail.output.unwrap().content;
+                assert!(body.contains("RuntimeError: live boom"));
+                assert!(
+                    started.elapsed() < Duration::from_millis(900),
+                    "traceback must flush via idle timeout before process exits"
+                );
+                flushed_early = true;
+                break;
+            }
+        }
+        assert!(
+            flushed_early,
+            "expected multiline traceback to flush while wrapped process is still running"
+        );
+        assert_eq!(cmd_handle.await.unwrap(), 0);
     }
 }

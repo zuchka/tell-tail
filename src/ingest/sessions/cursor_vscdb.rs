@@ -64,6 +64,7 @@ pub fn spawn_cursor_vscdb_watcher(
     let target = vscdb_path.clone();
     let mut gate = StampGate::default();
     let mut composers: HashMap<String, ComposerHint> = HashMap::new();
+    let shutdown_check = shutdown.clone();
     spawn_sqlite_wal_watcher(
         "cursor vscdb",
         move || {
@@ -74,11 +75,14 @@ pub fn spawn_cursor_vscdb_watcher(
             (parents, vec![target.clone()])
         },
         move |dbs| {
+            if *shutdown_check.borrow() {
+                return false;
+            }
             let Some(path) = dbs.first() else {
                 return false;
             };
             gate.drain_if_changed(path, false, || {
-                drain_vscdb_once(path, &mut composers, &store)
+                drain_vscdb_once_until(path, &mut composers, &store, || *shutdown_check.borrow())
             })
         },
         shutdown,
@@ -108,13 +112,26 @@ fn drain_vscdb_if_changed(
     retry
 }
 
-/// Strictly read-only, bounded `O(log N)` drain of new/updated rows from Cursor's `state.vscdb`.
-/// Returns `(ingested_count, caught_up)` and drops the SQLite connection immediately (0 idle FDs).
+#[cfg(test)]
 fn drain_vscdb_once(
     vscdb_path: &Path,
     composers: &mut HashMap<String, ComposerHint>,
     store: &Store,
 ) -> io::Result<(usize, bool)> {
+    drain_vscdb_once_until(vscdb_path, composers, store, || false)
+}
+
+/// Strictly read-only, bounded `O(log N)` drain of new/updated rows from Cursor's `state.vscdb`.
+/// Returns `(ingested_count, caught_up)` and drops the SQLite connection immediately (0 idle FDs).
+fn drain_vscdb_once_until(
+    vscdb_path: &Path,
+    composers: &mut HashMap<String, ComposerHint>,
+    store: &Store,
+    is_stopped: impl Fn() -> bool,
+) -> io::Result<(usize, bool)> {
+    if is_stopped() {
+        return Ok((0, false));
+    }
     let meta = std::fs::symlink_metadata(vscdb_path)?;
     let identity = platform::file_identity(&meta);
 
@@ -156,6 +173,9 @@ fn drain_vscdb_once(
     let mut ingested_total = 0usize;
     let mut caught_up = false;
     for _ in 0..MAX_PASSES_PER_TICK {
+        if is_stopped() {
+            return Ok((ingested_total, false));
+        }
         let mut hit_busy = false;
         let rows: Vec<(i64, String, Vec<u8>)> = {
             let mut stmt = match conn.prepare(
@@ -234,6 +254,9 @@ fn drain_vscdb_once(
                 && let Ok(doc) = serde_json::from_slice::<Value>(&val_bytes)
                 && doc.get("toolFormerData").is_some_and(Value::is_object)
             {
+                if is_stopped() {
+                    return Ok((ingested_total, false));
+                }
                 // O(log N) unique-key lookup for composer metadata if created before
                 // our initial `MAX(rowid) - 512` tail window.
                 if !composers.contains_key(composer_id) {

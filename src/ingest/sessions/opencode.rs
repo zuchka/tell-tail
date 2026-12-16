@@ -214,8 +214,15 @@ pub fn default_opencode_config_paths() -> Vec<PathBuf> {
 }
 
 /// Read-only, symlink-safe, size-bounded inspection of OpenCode's `"mcp"` object
-/// in `opencode.json` or `opencode.jsonc`.
+/// in `opencode.json` or `opencode.jsonc`, returning `(total, wrapped)`.
 pub fn inspect_opencode_mcp_config(path: &Path) -> Option<(usize, usize)> {
+    inspect_opencode_mcp_config_detailed(path).map(|(total, wrapped, _, _)| (total, wrapped))
+}
+
+/// Detailed read-only inspection of OpenCode's `"mcp"` object returning
+/// `(total, wrapped, stdio, http)` so `tt doctor` accurately distinguishes local
+/// stdio servers from remote HTTP/URL servers.
+pub fn inspect_opencode_mcp_config_detailed(path: &Path) -> Option<(usize, usize, usize, usize)> {
     if !is_regular_non_symlink(path) {
         return None;
     }
@@ -233,11 +240,26 @@ pub fn inspect_opencode_mcp_config(path: &Path) -> Option<(usize, usize)> {
     let map = doc.get("mcp").and_then(Value::as_object)?;
     let mut total = 0usize;
     let mut wrapped = 0usize;
+    let mut stdio = 0usize;
+    let mut http = 0usize;
     for entry in map.values() {
         if !entry.is_object() {
             continue;
         }
+        let has_command = entry.get("command").is_some_and(|v| !v.is_null());
+        let is_remote = entry
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.eq_ignore_ascii_case("remote"))
+            || entry.get("url").and_then(Value::as_str).is_some()
+            || entry.get("serverUrl").and_then(Value::as_str).is_some()
+            || entry.get("httpUrl").and_then(Value::as_str).is_some();
         total += 1;
+        if !has_command && is_remote {
+            http += 1;
+            continue;
+        }
+        stdio += 1;
         let cmd_wrapped = entry
             .get("command")
             .and_then(Value::as_array)
@@ -256,7 +278,7 @@ pub fn inspect_opencode_mcp_config(path: &Path) -> Option<(usize, usize)> {
             wrapped += 1;
         }
     }
-    Some((total, wrapped))
+    Some((total, wrapped, stdio, http))
 }
 
 /// Strip `//` line comments, `/* ... */` block comments, and trailing commas outside
@@ -3536,6 +3558,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(inspect_opencode_mcp_config(&cfg), Some((2, 1)));
+        assert_eq!(
+            inspect_opencode_mcp_config_detailed(&cfg),
+            Some((2, 1, 1, 1))
+        );
 
         #[cfg(unix)]
         {
