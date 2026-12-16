@@ -207,10 +207,20 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 if !report.mcp_configs_found.is_empty() {
                     println!("  MCP configs:");
                     for cfg in &report.mcp_configs_found {
-                        println!(
-                            "    - {:<14} {} ({}/{} wrapped)",
-                            cfg.label, cfg.path, cfg.servers_wrapped, cfg.servers_total
-                        );
+                        let status = if cfg.servers_http == 0 {
+                            format!("{}/{} wrapped", cfg.servers_wrapped, cfg.servers_total)
+                        } else if cfg.servers_stdio == 0 {
+                            format!(
+                                "{} HTTP/URL — not stdio-wrappable; use `tt mcp-proxy --url` for local http://",
+                                cfg.servers_http
+                            )
+                        } else {
+                            format!(
+                                "{}/{} stdio wrapped, {} HTTP/URL",
+                                cfg.servers_wrapped, cfg.servers_stdio, cfg.servers_http
+                            )
+                        };
+                        println!("    - {:<14} {} ({status})", cfg.label, cfg.path);
                     }
                 }
             }
@@ -294,11 +304,14 @@ async fn run(cli: Cli) -> io::Result<i32> {
                 (false, true) => unwrap_mcp_json_config(&config, &server)?,
             };
             if changed {
-                println!(
-                    "{} MCP server '{server}' in {}",
-                    if unwrap { "Unwrapped" } else { "Wrapped" },
-                    config.display()
-                );
+                if unwrap {
+                    println!("Unwrapped MCP server '{server}' in {}", config.display());
+                } else {
+                    println!(
+                        "Wrapped MCP server '{server}' in {} (binary: {exe})",
+                        config.display()
+                    );
+                }
             } else {
                 println!(
                     "MCP server '{server}' in {} was already {}",
@@ -1102,6 +1115,7 @@ async fn run_http_mcp_proxy(
     #[cfg(feature = "web")]
     {
         let (stop_tx, stop_rx) = watch::channel(false);
+        let mut stop_signal = TailStopSignal::new();
         let (bound_addr, handle) = tell_tail::ingest::mcp_proxy::spawn_http_proxy(
             name,
             upstream_url,
@@ -1113,7 +1127,7 @@ async fn run_http_mcp_proxy(
         .await?;
         println!("MCP HTTP proxy '{name}' listening on http://{bound_addr} -> {upstream_url}");
         println!("Press Ctrl+C to stop.");
-        let _ = tokio::signal::ctrl_c().await;
+        stop_signal.recv().await;
         let _ = stop_tx.send(true);
         let _ = handle.await;
         Ok(0)
@@ -1578,13 +1592,27 @@ async fn run_query(args: QueryArgs) -> io::Result<i32> {
 
 fn print_event_detail(detail: &EventDetail) {
     let ev = &detail.event;
-    println!(
-        "#{} [{}] {} ({})",
-        ev.seq,
-        ev.verdict.as_str().to_uppercase(),
-        ev.source_name,
-        ev.tool_name.as_deref().unwrap_or(ev.event_kind.as_str())
-    );
+    let suffix = match ev.tool_name.as_deref() {
+        Some(tool) if tool == ev.source_name => None,
+        Some(tool) => Some(tool),
+        None => Some(ev.event_kind.as_str()),
+    };
+    if let Some(sub) = suffix {
+        println!(
+            "#{} [{}] {} ({})",
+            ev.seq,
+            ev.verdict.as_str().to_uppercase(),
+            ev.source_name,
+            sub
+        );
+    } else {
+        println!(
+            "#{} [{}] {}",
+            ev.seq,
+            ev.verdict.as_str().to_uppercase(),
+            ev.source_name
+        );
+    }
     println!("  time:    {}", format_hms(ev.ts_ms));
     println!("  summary: {}", ev.summary);
     if let Some(h) = ev.host_status {
