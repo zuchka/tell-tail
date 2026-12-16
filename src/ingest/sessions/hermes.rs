@@ -263,8 +263,14 @@ fn format_hermes_mcp_label(profile: &str) -> String {
 }
 
 /// Read-only, symlink-safe, size-bounded inspection of Hermes's `mcp_servers:`
-/// section in `config.yaml` (zero extra YAML dependencies).
+/// section in `config.yaml` (zero extra YAML dependencies), returning `(total, wrapped)`.
 pub fn inspect_hermes_mcp_config(path: &Path) -> Option<(usize, usize)> {
+    inspect_hermes_mcp_config_detailed(path).map(|(total, wrapped, _, _)| (total, wrapped))
+}
+
+/// Detailed read-only inspection of Hermes's `mcp_servers:` returning
+/// `(total, wrapped, stdio, http)` so `tt doctor` distinguishes stdio vs. HTTP/URL servers.
+pub fn inspect_hermes_mcp_config_detailed(path: &Path) -> Option<(usize, usize, usize, usize)> {
     if !is_regular_non_symlink(path) {
         return None;
     }
@@ -281,9 +287,10 @@ pub fn inspect_hermes_mcp_config(path: &Path) -> Option<(usize, usize)> {
 }
 
 /// Lightweight indentation-aware YAML scanner for top-level `mcp_servers:`.
-/// Counts configured server mappings and how many invoke `mcp-proxy` as the first
-/// element of direct-child `args` (or second element of a list `command`).
-fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
+/// Counts configured server mappings, how many invoke `mcp-proxy` as the first
+/// element of direct-child `args` (or second element of a list `command`), and
+/// splits stdio vs. HTTP/URL entries.
+fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize, usize, usize)> {
     let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let mut in_section = false;
     let mut server_indent: Option<usize> = None;
@@ -292,8 +299,32 @@ fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
     let mut in_args_list: Option<(usize, bool)> = None; // (args_key_indent, expecting_first_item)
     let mut total = 0usize;
     let mut wrapped = 0usize;
+    let mut stdio = 0usize;
+    let mut http = 0usize;
     let mut current_server_wrapped = false;
+    let mut current_has_command = false;
+    let mut current_has_url = false;
     let mut has_open_server = false;
+
+    let finalize_server = |has_open: bool,
+                           is_wrapped: bool,
+                           has_cmd: bool,
+                           has_url: bool,
+                           wrapped_cnt: &mut usize,
+                           stdio_cnt: &mut usize,
+                           http_cnt: &mut usize| {
+        if !has_open {
+            return;
+        }
+        if !has_cmd && has_url {
+            *http_cnt += 1;
+        } else {
+            *stdio_cnt += 1;
+            if is_wrapped {
+                *wrapped_cnt += 1;
+            }
+        }
+    };
 
     for raw_line in text.lines() {
         let line_no_cr = raw_line.strip_suffix('\r').unwrap_or(raw_line);
@@ -328,11 +359,11 @@ fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
                     if v.is_empty() {
                         in_section = true;
                     } else if v == "{}" || v == "null" || v == "~" {
-                        return Some((0, 0));
+                        return Some((0, 0, 0, 0));
                     } else if v.starts_with('{') && v.ends_with('}') {
                         return Some(parse_inline_mcp_flow_map(v));
                     } else {
-                        return Some((0, 0));
+                        return Some((0, 0, 0, 0));
                     }
                 }
             }
@@ -360,12 +391,20 @@ fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
         }
 
         if indent == srv_indent {
-            if has_open_server && current_server_wrapped {
-                wrapped += 1;
-            }
+            finalize_server(
+                has_open_server,
+                current_server_wrapped,
+                current_has_command,
+                current_has_url,
+                &mut wrapped,
+                &mut stdio,
+                &mut http,
+            );
             in_args_list = None;
             field_indent = None;
             current_server_wrapped = false;
+            current_has_command = false;
+            current_has_url = false;
             has_open_server = false;
 
             if let Some((_, val)) = split_yaml_mapping_line(cleaned) {
@@ -373,8 +412,11 @@ fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
                 if v != "null" && v != "~" {
                     total += 1;
                     has_open_server = true;
-                    if v.starts_with('{') && v.ends_with('}') && flow_entry_uses_mcp_proxy(v) {
-                        current_server_wrapped = true;
+                    if v.starts_with('{') && v.ends_with('}') {
+                        let (is_wrapped, has_cmd, has_url) = inspect_flow_entry(v);
+                        current_server_wrapped = is_wrapped;
+                        current_has_command = has_cmd;
+                        current_has_url = has_url;
                     }
                 }
             }
@@ -434,24 +476,39 @@ fn parse_hermes_mcp_servers_yaml(raw: &str) -> Option<(usize, usize)> {
                         current_server_wrapped = true;
                     }
                 }
-            } else if k == "command" && v.starts_with('[') && v.ends_with(']') {
-                let items = split_yaml_flow_items(&v[1..v.len() - 1]);
-                if items
-                    .get(1)
-                    .is_some_and(|s| unquote_yaml_scalar(s.trim()) == "mcp-proxy")
-                {
-                    current_server_wrapped = true;
+            } else if k == "command" {
+                current_has_command = true;
+                if v.starts_with('[') && v.ends_with(']') {
+                    let items = split_yaml_flow_items(&v[1..v.len() - 1]);
+                    if items
+                        .get(1)
+                        .is_some_and(|s| unquote_yaml_scalar(s.trim()) == "mcp-proxy")
+                    {
+                        current_server_wrapped = true;
+                    }
                 }
+            } else if matches!(
+                k,
+                "url" | "server_url" | "serverUrl" | "http_url" | "httpUrl"
+            ) && !v.is_empty()
+            {
+                current_has_url = true;
             }
         }
     }
 
-    if has_open_server && current_server_wrapped {
-        wrapped += 1;
-    }
+    finalize_server(
+        has_open_server,
+        current_server_wrapped,
+        current_has_command,
+        current_has_url,
+        &mut wrapped,
+        &mut stdio,
+        &mut http,
+    );
 
     if in_section {
-        Some((total, wrapped))
+        Some((total, wrapped, stdio, http))
     } else {
         None
     }
@@ -613,37 +670,48 @@ fn split_yaml_flow_items(inner: &str) -> Vec<&str> {
     items
 }
 
-fn parse_inline_mcp_flow_map(flow: &str) -> (usize, usize) {
+fn parse_inline_mcp_flow_map(flow: &str) -> (usize, usize, usize, usize) {
     let inner = flow
         .strip_prefix('{')
         .and_then(|s| s.strip_suffix('}'))
         .unwrap_or("")
         .trim();
     if inner.is_empty() {
-        return (0, 0);
+        return (0, 0, 0, 0);
     }
     let mut total = 0usize;
     let mut wrapped = 0usize;
+    let mut stdio = 0usize;
+    let mut http = 0usize;
     for item in split_yaml_flow_items(inner) {
         if let Some((_, val)) = split_yaml_mapping_line(item) {
             let v = val.trim();
             if v != "null" && v != "~" {
                 total += 1;
-                if flow_entry_uses_mcp_proxy(v) {
-                    wrapped += 1;
+                let (is_wrapped, has_cmd, has_url) = inspect_flow_entry(v);
+                if !has_cmd && has_url {
+                    http += 1;
+                } else {
+                    stdio += 1;
+                    if is_wrapped {
+                        wrapped += 1;
+                    }
                 }
             }
         }
     }
-    (total, wrapped)
+    (total, wrapped, stdio, http)
 }
 
-fn flow_entry_uses_mcp_proxy(entry_flow: &str) -> bool {
+fn inspect_flow_entry(entry_flow: &str) -> (bool, bool, bool) {
     let inner = entry_flow
         .strip_prefix('{')
         .and_then(|s| s.strip_suffix('}'))
         .unwrap_or("")
         .trim();
+    let mut wrapped = false;
+    let mut has_command = false;
+    let mut has_url = false;
     for field in split_yaml_flow_items(inner) {
         if let Some((k, v)) = split_yaml_mapping_line(field) {
             let key = unquote_yaml_scalar(k);
@@ -654,20 +722,29 @@ fn flow_entry_uses_mcp_proxy(entry_flow: &str) -> bool {
                     .first()
                     .is_some_and(|a| unquote_yaml_scalar(a.trim()) == "mcp-proxy")
                 {
-                    return true;
+                    wrapped = true;
                 }
-            } else if key == "command" && val.starts_with('[') && val.ends_with(']') {
-                let cmd = split_yaml_flow_items(&val[1..val.len() - 1]);
-                if cmd
-                    .get(1)
-                    .is_some_and(|a| unquote_yaml_scalar(a.trim()) == "mcp-proxy")
-                {
-                    return true;
+            } else if key == "command" {
+                has_command = true;
+                if val.starts_with('[') && val.ends_with(']') {
+                    let cmd = split_yaml_flow_items(&val[1..val.len() - 1]);
+                    if cmd
+                        .get(1)
+                        .is_some_and(|a| unquote_yaml_scalar(a.trim()) == "mcp-proxy")
+                    {
+                        wrapped = true;
+                    }
                 }
+            } else if matches!(
+                key,
+                "url" | "server_url" | "serverUrl" | "http_url" | "httpUrl"
+            ) && !val.is_empty()
+            {
+                has_url = true;
             }
         }
     }
-    false
+    (wrapped, has_command, has_url)
 }
 
 /// Strictly read-only session count for `tt doctor` (0 idle FDs, never creates `-wal`/`-shm`).
@@ -3575,6 +3652,7 @@ terminal:
         .unwrap();
 
         assert_eq!(inspect_hermes_mcp_config(&cfg), Some((4, 2)));
+        assert_eq!(inspect_hermes_mcp_config_detailed(&cfg), Some((4, 2, 3, 1)));
 
         // Empty / null mcp_servers
         let empty_cfg = tmp.path().join("empty.yaml");
@@ -3589,6 +3667,10 @@ terminal:
         )
         .unwrap();
         assert_eq!(inspect_hermes_mcp_config(&flow_cfg), Some((2, 1)));
+        assert_eq!(
+            inspect_hermes_mcp_config_detailed(&flow_cfg),
+            Some((2, 1, 1, 1))
+        );
 
         // Symlink must be rejected!
         #[cfg(unix)]

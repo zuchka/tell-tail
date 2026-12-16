@@ -32,6 +32,9 @@ use tokio::{
 
 const MAX_PENDING_RPCS: usize = 512;
 const MAX_RPC_LINE_BYTES: usize = 2 * 1024 * 1024;
+const MULTILINE_IDLE_FLUSH: std::time::Duration = std::time::Duration::from_millis(150);
+const LIFECYCLE_START_CALL_ID: &str = "lifecycle:start";
+const LIFECYCLE_EXIT_CALL_ID: &str = "lifecycle:exit";
 
 #[derive(Clone, Debug)]
 struct PendingRpc {
@@ -48,6 +51,7 @@ pub struct McpTracker {
     session_id: String,
     project_id: Option<String>,
     transport: &'static str,
+    initialized: bool,
     pending: HashMap<String, PendingRpc>,
 }
 
@@ -73,6 +77,7 @@ impl McpTracker {
             session_id,
             project_id,
             transport,
+            initialized: false,
             pending: HashMap::new(),
         }
     }
@@ -88,21 +93,38 @@ impl McpTracker {
         exit_code: Option<i32>,
         output: Option<RawBlob>,
     ) -> NewEvent {
+        self.lifecycle_event_with_call_id(None, status, summary, exit_code, output)
+    }
+
+    fn lifecycle_event_with_call_id(
+        &self,
+        call_id: Option<String>,
+        status: HostStatus,
+        summary: impl Into<String>,
+        exit_code: Option<i32>,
+        output: Option<RawBlob>,
+    ) -> NewEvent {
+        let failed = matches!(status, HostStatus::Failed)
+            || (!matches!(status, HostStatus::Cancelled) && exit_code.is_some_and(|c| c != 0));
         NewEvent {
             ts_ms: now_ms(),
             project_id: self.project_id.clone(),
             source_kind: SourceKind::Mcp,
             source_name: self.server_name.clone(),
             session_id: Some(self.session_id.clone()),
-            call_id: None,
+            call_id,
             parent_call_id: None,
             event_kind: EventKind::McpLifecycle,
             tool_name: None,
             host_status: Some(status),
-            tool_error: exit_code.map(|c| c != 0),
+            tool_error: if matches!(status, HostStatus::Cancelled) {
+                Some(false)
+            } else {
+                exit_code.map(|c| c != 0)
+            },
             exit_code,
             duration_ms: None,
-            severity: if matches!(status, HostStatus::Failed) || exit_code.is_some_and(|c| c != 0) {
+            severity: if failed {
                 Some(Severity::Error)
             } else {
                 Some(Severity::Info)
@@ -112,6 +134,53 @@ impl McpTracker {
             output,
             metadata: Some(serde_json::json!({ "transport": self.transport })),
         }
+    }
+
+    fn fail_pending_on_exit(&mut self, cancelled: bool, exit_code: i32) -> Vec<NewEvent> {
+        let mut out = Vec::new();
+        for (_, pending) in self.pending.drain() {
+            let duration_ms = pending.started_at.elapsed().as_millis() as i64;
+            let label = pending.tool_name.as_deref().unwrap_or(&pending.method);
+            let (host_status, tool_error, summary) = if cancelled {
+                (
+                    HostStatus::Cancelled,
+                    Some(false),
+                    format!("{label} — cancelled on server stop ({duration_ms}ms)"),
+                )
+            } else {
+                (
+                    HostStatus::Failed,
+                    Some(true),
+                    format!(
+                        "{label} — server exited (code {exit_code}) before reply ({duration_ms}ms)"
+                    ),
+                )
+            };
+            out.push(NewEvent {
+                ts_ms: now_ms(),
+                project_id: self.project_id.clone(),
+                source_kind: SourceKind::Mcp,
+                source_name: self.server_name.clone(),
+                session_id: Some(self.session_id.clone()),
+                call_id: Some(pending.call_id),
+                parent_call_id: None,
+                event_kind: EventKind::McpRpc,
+                tool_name: pending.tool_name,
+                host_status: Some(host_status),
+                tool_error,
+                exit_code: None,
+                duration_ms: Some(duration_ms),
+                severity: None,
+                summary: sanitize_summary(&summary),
+                input: pending.input_blob,
+                output: None,
+                metadata: Some(serde_json::json!({
+                    "transport": self.transport,
+                    "method": pending.method,
+                })),
+            });
+        }
+        out
     }
 
     /// Observe one raw client -> server JSON-RPC line.
@@ -167,7 +236,9 @@ impl McpTracker {
         // Notifications have no `id`
         let Some(id_val) = msg.get("id").filter(|v| !v.is_null()) else {
             if method == "notifications/initialized" {
-                return Some(self.lifecycle_event(
+                self.initialized = true;
+                return Some(self.lifecycle_event_with_call_id(
+                    Some(LIFECYCLE_START_CALL_ID.into()),
                     HostStatus::Completed,
                     format!("MCP {} initialized (ready)", self.server_name),
                     None,
@@ -441,6 +512,71 @@ pub fn store_sink(store: Arc<crate::store::Store>) -> EventCallback {
     })
 }
 
+struct ProxyStopSignal {
+    #[cfg(unix)]
+    sigint: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    sigterm: Option<tokio::signal::unix::Signal>,
+}
+
+impl ProxyStopSignal {
+    /// Register termination signal handlers synchronously BEFORE spawning the child
+    /// server so an early `SIGTERM` from an MCP host is never missed during startup.
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Self {
+                sigint: signal(SignalKind::interrupt()).ok(),
+                sigterm: signal(SignalKind::terminate()).ok(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {}
+        }
+    }
+
+    async fn recv(&mut self) -> i32 {
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = async {
+                    match self.sigint.as_mut() {
+                        Some(s) => { let _ = s.recv().await; }
+                        None => { let _ = tokio::signal::ctrl_c().await; }
+                    }
+                } => 130,
+                _ = async {
+                    match self.sigterm.as_mut() {
+                        Some(s) => { let _ = s.recv().await; }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => 143,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+            130
+        }
+    }
+}
+
+fn exit_status_code(status: std::process::ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        return code;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return 128 + sig;
+        }
+    }
+    1
+}
+
 /// Run a live stdio MCP transparent proxy over arbitrary async client/server streams.
 pub async fn run_stdio_proxy(
     server_name: &str,
@@ -449,9 +585,13 @@ pub async fn run_stdio_proxy(
     project_id: Option<String>,
     emit: EventCallback,
 ) -> io::Result<i32> {
+    // Register SIGINT/SIGTERM synchronously before spawning so early host shutdowns
+    // are captured and forwarded cleanly to the child process group.
+    let mut stop_signal = ProxyStopSignal::new();
     let tracker = Arc::new(Mutex::new(McpTracker::new(server_name, project_id.clone())));
     {
-        let ev = tracker.lock().unwrap().lifecycle_event(
+        let ev = tracker.lock().unwrap().lifecycle_event_with_call_id(
+            Some(LIFECYCLE_START_CALL_ID.into()),
             HostStatus::Running,
             format!("Starting MCP server {server_name} ({program})"),
             None,
@@ -460,22 +600,29 @@ pub async fn run_stdio_proxy(
         emit(ev);
     }
 
-    let mut child = Command::new(program)
-        .args(args)
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .inspect_err(|err| {
-            let ev = tracker.lock().unwrap().lifecycle_event(
-                HostStatus::Failed,
-                format!("Failed to spawn MCP server {server_name}: {err}"),
-                Some(127),
-                Some(RawBlob::new(BlobKind::Output, err.to_string())),
-            );
-            emit(ev);
-        })?;
+        .stderr(Stdio::piped());
+    // Spawn in a dedicated process group on Unix so SIGTERM/SIGINT from MCP hosts
+    // (e.g. Claude Code / Codex Desktop) cleanly tears down child MCP server trees
+    // instead of leaving orphaned processes or dropping the final lifecycle event.
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    let mut child = cmd.spawn().inspect_err(|err| {
+        let ev = tracker.lock().unwrap().lifecycle_event_with_call_id(
+            Some(LIFECYCLE_START_CALL_ID.into()),
+            HostStatus::Failed,
+            format!("Failed to spawn MCP server {server_name}: {err}"),
+            Some(127),
+            Some(RawBlob::new(BlobKind::Output, err.to_string())),
+        );
+        emit(ev);
+    })?;
+    let child_pid = child.id();
 
     let child_stdin = child.stdin.take().expect("piped stdin");
     let child_stdout = child.stdout.take().expect("piped stdout");
@@ -489,14 +636,14 @@ pub async fn run_stdio_proxy(
 
     let t_out = tracker.clone();
     let e_out = emit.clone();
-    let out_task = tokio::spawn(async move {
+    let mut out_task = tokio::spawn(async move {
         proxy_jsonrpc_stream(child_stdout, tokio::io::stdout(), false, t_out, e_out).await
     });
 
     let server_name_owned = server_name.to_string();
     let session_id = tracker.lock().unwrap().session_id().to_string();
     let e_err = emit.clone();
-    let err_task = tokio::spawn(async move {
+    let mut err_task = tokio::spawn(async move {
         proxy_stderr_stream(
             child_stderr,
             tokio::io::stderr(),
@@ -508,25 +655,97 @@ pub async fn run_stdio_proxy(
         .await
     });
 
-    let status = child.wait().await?;
-    let _ = out_task.await;
-    let stderr_tail = err_task.await.unwrap_or_default();
+    let (cancelled, code) = tokio::select! {
+        res = child.wait() => {
+            let status = res?;
+            (false, exit_status_code(status))
+        }
+        sig_code = stop_signal.recv() => {
+            #[cfg(unix)]
+            if let Some(pid) = child_pid.and_then(|raw| rustix::process::Pid::from_raw(raw as i32)) {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
+            }
+            if tokio::time::timeout(std::time::Duration::from_millis(300), child.wait())
+                .await
+                .is_err()
+            {
+                #[cfg(unix)]
+                if let Some(pid) = child_pid.and_then(|raw| rustix::process::Pid::from_raw(raw as i32)) {
+                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+                }
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+            }
+            (true, sig_code)
+        }
+    };
+
+    let stderr_tail = if cancelled {
+        if tokio::time::timeout(std::time::Duration::from_millis(200), &mut out_task)
+            .await
+            .is_err()
+        {
+            out_task.abort();
+            let _ = out_task.await;
+        }
+        match tokio::time::timeout(std::time::Duration::from_millis(200), &mut err_task).await {
+            Ok(Ok(tail)) => tail,
+            Ok(Err(_)) => String::new(),
+            Err(_) => {
+                err_task.abort();
+                let _ = err_task.await;
+                String::new()
+            }
+        }
+    } else {
+        let _ = out_task.await;
+        err_task.await.unwrap_or_default()
+    };
     in_task.abort();
     let _ = in_task.await;
 
-    let code = status.code().unwrap_or(1);
-    let end_status = if code == 0 {
-        HostStatus::Completed
-    } else {
-        HostStatus::Failed
+    let (pending_events, end_ev) = {
+        let mut guard = tracker.lock().unwrap();
+        let pending_events = guard.fail_pending_on_exit(cancelled, code);
+        let call_id = if guard.initialized {
+            Some(LIFECYCLE_EXIT_CALL_ID.into())
+        } else {
+            Some(LIFECYCLE_START_CALL_ID.into())
+        };
+        let (end_status, recorded_exit, summary) = if cancelled {
+            // Normal MCP host shutdowns send SIGTERM; record as Cancelled with `exit_code: None`
+            // so clean host teardown does not pollute `tt query --exit-nonzero`.
+            (
+                HostStatus::Cancelled,
+                None,
+                format!("MCP server {server_name} stopped (signal exit {code})"),
+            )
+        } else if code == 0 {
+            (
+                HostStatus::Completed,
+                Some(0),
+                format!("MCP server {server_name} exited with code 0"),
+            )
+        } else {
+            (
+                HostStatus::Failed,
+                Some(code),
+                format!("MCP server {server_name} exited with code {code}"),
+            )
+        };
+        let end_ev = guard.lifecycle_event_with_call_id(
+            call_id,
+            end_status,
+            summary,
+            recorded_exit,
+            (!stderr_tail.is_empty()).then(|| RawBlob::new(BlobKind::Output, stderr_tail)),
+        );
+        (pending_events, end_ev)
     };
-    let ev = tracker.lock().unwrap().lifecycle_event(
-        end_status,
-        format!("MCP server {server_name} exited with code {code}"),
-        Some(code),
-        (!stderr_tail.is_empty()).then(|| RawBlob::new(BlobKind::Output, stderr_tail)),
-    );
-    emit(ev);
+    for ev in pending_events {
+        emit(ev);
+    }
+    emit(end_ev);
 
     Ok(code)
 }
@@ -607,7 +826,29 @@ where
     let mut tail = String::new();
 
     loop {
-        let n = match reader.read(&mut buf).await {
+        let read_res = if grouper.has_pending() {
+            match tokio::time::timeout(MULTILINE_IDLE_FLUSH, reader.read(&mut buf)).await {
+                Ok(r) => r,
+                Err(_) => {
+                    if let Some(rec) = grouper.flush()
+                        && (rec.severity.is_failure() || rec.severity == Severity::Warn)
+                    {
+                        emit(stderr_record_event(
+                            server_name,
+                            session_id,
+                            project_id.clone(),
+                            rec.severity,
+                            rec.headline,
+                            rec.body,
+                        ));
+                    }
+                    continue;
+                }
+            }
+        } else {
+            reader.read(&mut buf).await
+        };
+        let n = match read_res {
             Ok(0) => break,
             Ok(n) => n,
             Err(_) => break,
@@ -650,6 +891,42 @@ where
                     rec.body,
                 ));
             }
+        }
+    }
+    let mut eof_records = Vec::new();
+    framer.finish(|line, oversized| {
+        if oversized || line.is_empty() {
+            return;
+        }
+        let text = String::from_utf8_lossy(line);
+        if tail.len() < 16 * 1024 {
+            if !tail.is_empty() {
+                tail.push('\n');
+            }
+            tail.push_str(&text);
+        }
+        let mut sev = classifier.classify(line);
+        if !grouper.has_pending()
+            && sev == Severity::Unknown
+            && (text.contains("Error")
+                || text.contains("error")
+                || text.contains("Traceback")
+                || text.contains("panicked"))
+        {
+            sev = Severity::Error;
+        }
+        eof_records.extend(grouper.push(sev, &text));
+    });
+    for rec in eof_records {
+        if rec.severity.is_failure() || rec.severity == Severity::Warn {
+            emit(stderr_record_event(
+                server_name,
+                session_id,
+                project_id.clone(),
+                rec.severity,
+                rec.headline,
+                rec.body,
+            ));
         }
     }
     if let Some(rec) = grouper.flush()
@@ -736,7 +1013,12 @@ pub fn wrap_mcp_json_config(
         .get("command")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "server has no stdio `command`")
+            let url = entry
+                .get("url")
+                .or_else(|| entry.get("serverUrl"))
+                .or_else(|| entry.get("httpUrl"))
+                .and_then(Value::as_str);
+            non_stdio_wrap_error(server_name, url)
         })?
         .to_string();
     let orig_args: Vec<String> = entry
@@ -829,6 +1111,19 @@ pub fn unwrap_mcp_json_config(config_path: &Path, server_name: &str) -> io::Resu
     Ok(true)
 }
 
+fn non_stdio_wrap_error(server_name: &str, url: Option<&str>) -> io::Error {
+    let msg = match url {
+        Some(u) if u.starts_with("http://") => format!(
+            "server '{server_name}' uses local HTTP transport ({u}), not stdio; tap it with: tt mcp-proxy --name {server_name} --url {u}"
+        ),
+        Some(u) => format!(
+            "server '{server_name}' uses remote URL transport ({u}), not stdio; tt mcp-wrap only wraps stdio `command` servers"
+        ),
+        None => format!("server '{server_name}' has no stdio `command`"),
+    };
+    io::Error::new(io::ErrorKind::InvalidInput, msg)
+}
+
 fn is_wrapped_json_entry(entry: &serde_json::Map<String, Value>) -> bool {
     entry
         .get("args")
@@ -878,7 +1173,10 @@ pub fn wrap_codex_mcp_toml(
     let orig_cmd = table
         .get("command")
         .and_then(toml_edit::Item::as_str)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "server has no `command`"))?
+        .ok_or_else(|| {
+            let url = table.get("url").and_then(toml_edit::Item::as_str);
+            non_stdio_wrap_error(server_name, url)
+        })?
         .to_string();
 
     let mut new_args = toml_edit::Array::new();
@@ -2010,6 +2308,28 @@ mod tests {
         let unwrapped_txt = std::fs::read_to_string(&tpath).unwrap();
         assert!(unwrapped_txt.contains("# my codex config"));
         assert!(unwrapped_txt.contains("command = \"node\""));
+
+        // HTTP/URL entries must return actionable guidance instead of generic missing-command error.
+        let http_json = tmp.path().join("http_mcp.json");
+        std::fs::write(
+            &http_json,
+            r#"{"mcpServers":{"local":{"serverUrl":"http://127.0.0.1:38240/mcp"},"remote":{"url":"https://mcp.render.com/mcp"}}}"#,
+        )
+        .unwrap();
+        let err_local =
+            wrap_mcp_json_config(&http_json, "local", "/usr/local/bin/tt", None).unwrap_err();
+        assert!(
+            err_local
+                .to_string()
+                .contains("tt mcp-proxy --name local --url http://127.0.0.1:38240/mcp"),
+            "got: {err_local}"
+        );
+        let err_remote =
+            wrap_mcp_json_config(&http_json, "remote", "/usr/local/bin/tt", None).unwrap_err();
+        assert!(
+            err_remote.to_string().contains("remote URL transport"),
+            "got: {err_remote}"
+        );
     }
 
     #[test]
@@ -2302,5 +2622,140 @@ mod tests {
         assert_eq!(failed[0].tool_error, Some(true));
         assert!(failed[0].summary.contains("HTTP 503"));
         assert!(tracker.fail_pending_http(&cids, 503, "again").is_empty());
+    }
+
+    #[test]
+    fn lifecycle_start_transitions_without_ghost_running_on_init_and_early_exit() {
+        let store = Store::ephemeral().unwrap();
+
+        // 1. Normal session: Starting (Running) -> notifications/initialized (Completed, upserted) -> exited
+        let mut t1 = McpTracker::new("docs", Some("p1".into()));
+        let start_ev = t1.lifecycle_event_with_call_id(
+            Some(LIFECYCLE_START_CALL_ID.into()),
+            HostStatus::Running,
+            "Starting MCP server docs (node)",
+            None,
+            None,
+        );
+        store.ingest(start_ev).unwrap();
+
+        let init_evs =
+            t1.on_client_line(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        assert_eq!(init_evs.len(), 1);
+        for ev in init_evs {
+            store.ingest(ev).unwrap();
+        }
+        assert!(t1.initialized);
+
+        // Leave one RPC pending when the server terminates: it must not stay Running either!
+        for ev in t1.on_client_line(
+            br#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"slow","arguments":{}}}"#,
+        ) {
+            store.ingest(ev).unwrap();
+        }
+        for ev in t1.fail_pending_on_exit(true, 143) {
+            store.ingest(ev).unwrap();
+        }
+        let exit_ev = t1.lifecycle_event_with_call_id(
+            Some(LIFECYCLE_EXIT_CALL_ID.into()),
+            HostStatus::Cancelled,
+            "MCP server docs stopped (signal exit 143)",
+            Some(143),
+            None,
+        );
+        store.ingest(exit_ev).unwrap();
+
+        // 2. Early crash BEFORE notifications/initialized: Starting -> Failed in place
+        let t2 = McpTracker::new("broken", Some("p1".into()));
+        store
+            .ingest(t2.lifecycle_event_with_call_id(
+                Some(LIFECYCLE_START_CALL_ID.into()),
+                HostStatus::Running,
+                "Starting MCP server broken (badbin)",
+                None,
+                None,
+            ))
+            .unwrap();
+        store
+            .ingest(t2.lifecycle_event_with_call_id(
+                Some(LIFECYCLE_START_CALL_ID.into()),
+                HostStatus::Failed,
+                "MCP server broken exited with code 1",
+                Some(1),
+                None,
+            ))
+            .unwrap();
+
+        let all = store.query(&QueryFilter::default()).unwrap();
+        assert!(
+            all.iter().all(|e| e.verdict != Verdict::Running),
+            "no MCP lifecycle or RPC row may remain stuck in Running after exit: {all:#?}"
+        );
+        assert!(
+            all.iter()
+                .any(|e| e.summary.contains("initialized (ready)"))
+        );
+        assert!(
+            all.iter()
+                .any(|e| e.summary.contains("stopped (signal exit 143)"))
+        );
+        assert!(
+            all.iter()
+                .any(|e| e.source_name == "broken" && e.verdict == Verdict::Failed)
+        );
+    }
+
+    #[tokio::test]
+    async fn proxy_stderr_flushes_multiline_traceback_before_eof_while_server_stays_open() {
+        use tokio::io::AsyncWriteExt;
+
+        let store = Store::ephemeral().unwrap();
+        let mut rx = store.subscribe();
+        let (mut srv_write, srv_read) = tokio::io::duplex(4096);
+        let (sink_write, _sink_read) = tokio::io::duplex(4096);
+
+        let emit = store_sink(store.clone());
+        let task = tokio::spawn(async move {
+            proxy_stderr_stream(
+                srv_read,
+                sink_write,
+                "dogfood-mcp",
+                "sess-1",
+                Some("p1".into()),
+                emit,
+            )
+            .await
+        });
+
+        // Write a full 4-line Python traceback and KEEP the pipe open (simulating a long-lived MCP server).
+        let tb = concat!(
+            "Traceback (most recent call last):\n",
+            "  File \"server.py\", line 77, in handle\n",
+            "    raise RuntimeError(\"live stderr boom\")\n",
+            "RuntimeError: live stderr boom\n",
+        );
+        let started = Instant::now();
+        srv_write.write_all(tb.as_bytes()).await.unwrap();
+        srv_write.flush().await.unwrap();
+
+        let ev = tokio::time::timeout(std::time::Duration::from_millis(800), rx.recv())
+            .await
+            .expect("stderr traceback must flush via idle timeout before EOF")
+            .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(800),
+            "expected prompt flush while MCP server remains open"
+        );
+        assert_eq!(ev.verdict, Verdict::Failed);
+        assert!(ev.summary.contains("Traceback"));
+        let detail = store.detail(ev.seq).unwrap().unwrap();
+        let body = detail.output.unwrap().content;
+        assert!(body.contains("RuntimeError: live stderr boom"));
+
+        // Now close pipe cleanly and ensure task finishes cleanly with no duplicate emission.
+        drop(srv_write);
+        let _ = task.await.unwrap();
+        let all = store.query(&QueryFilter::default()).unwrap();
+        assert_eq!(all.len(), 1);
     }
 }
