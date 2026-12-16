@@ -399,9 +399,15 @@ impl SessionParser for AntigravityParser {
         }
         self.update_scope_from_doc(&mut state, &doc);
         match rec_type {
-            "USER_INPUT" => state.pending_queue.clear(),
+            "USER_INPUT" | "ERROR_MESSAGE" => state.pending_queue.clear(),
             "PLANNER_RESPONSE" => {
-                let _ = enqueue_planner_calls(&mut state, &doc, ts_ms);
+                // Every new model turn starts after all prior synchronous tool calls
+                // have resolved or been abandoned; aborted/errored planner turns never
+                // execute their partial `tool_calls`.
+                state.pending_queue.clear();
+                if !is_aborted_planner_status(&doc) {
+                    let _ = enqueue_planner_calls(&mut state, &doc, ts_ms);
+                }
             }
             "GENERIC" => {
                 let raw_content = doc.get("content").and_then(Value::as_str).unwrap_or("");
@@ -483,49 +489,99 @@ impl SessionParser for AntigravityParser {
         if let Some(m) = doc.get("model").and_then(Value::as_str) {
             state.model = Some(m.to_string());
         }
+        let mut events = Vec::new();
+        if matches!(rec_type, "USER_INPUT" | "PLANNER_RESPONSE") {
+            // Close out any stale unmatched synchronous calls before switching turns or
+            // updating scope so an interrupted/truncated transcript neither shifts future
+            // pairings nor leaves ghost `Running` rows behind.
+            drain_interrupted_pending(&mut state, ts_ms, surface, &mut events);
+        }
+
         self.update_scope_from_doc(&mut state, &doc);
 
         if rec_type == "USER_INPUT" {
-            // Reset any leftover unmatched queue at explicit user turn boundary.
-            state.pending_queue.clear();
             self.files.insert(file.to_path_buf(), state);
-            return Vec::new();
+            return events;
         }
 
         let project_id = state.scope.primary_id();
         let session_id = state.session_id.clone();
-        let mut events = Vec::new();
 
         match rec_type {
+            "ERROR_MESSAGE" => {
+                // An API/dispatch error aborts any remaining unexecuted calls from the
+                // interrupted turn; fail any emitted `Running` rows so none linger as ghosts.
+                let err_msg = doc
+                    .get("error")
+                    .or_else(|| doc.get("content"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("planner error");
+                for pending in state.pending_queue.drain(..) {
+                    if pending.suppressed {
+                        continue;
+                    }
+                    let dur = Some(ts_ms.saturating_sub(pending.started_ms))
+                        .filter(|&d| (0..=3_600_000).contains(&d));
+                    events.push(NewEvent {
+                        ts_ms,
+                        project_id: project_id.clone(),
+                        source_kind: SourceKind::Agent,
+                        source_name: "antigravity".into(),
+                        session_id: session_id.clone(),
+                        call_id: Some(pending.call_id),
+                        parent_call_id: None,
+                        event_kind: EventKind::ToolCall,
+                        tool_name: Some(pending.tool_name),
+                        host_status: Some(HostStatus::Failed),
+                        tool_error: Some(true),
+                        exit_code: None,
+                        duration_ms: dur,
+                        severity: None,
+                        summary: sanitize_summary(&format!("{} (aborted)", pending.summary)),
+                        input: pending.input,
+                        output: (!err_msg.is_empty())
+                            .then(|| RawBlob::new(BlobKind::Output, err_msg.to_string())),
+                        metadata: Some(serde_json::json!({
+                            "transport": "transcript-jsonl",
+                            "surface": surface.as_str(),
+                            "model": state.model,
+                            "subagent": pending.subagent,
+                            "cwd": state.cwd,
+                        })),
+                    });
+                }
+            }
             "PLANNER_RESPONSE" => {
-                for queued in enqueue_planner_calls(&mut state, &doc, ts_ms) {
-                    if !queued.suppressed {
-                        events.push(NewEvent {
-                            ts_ms,
-                            project_id: project_id.clone(),
-                            source_kind: SourceKind::Agent,
-                            source_name: "antigravity".into(),
-                            session_id: session_id.clone(),
-                            call_id: Some(queued.call_id),
-                            parent_call_id: None,
-                            event_kind: EventKind::ToolCall,
-                            tool_name: Some(queued.tool_name),
-                            host_status: Some(HostStatus::Running),
-                            tool_error: None,
-                            exit_code: None,
-                            duration_ms: None,
-                            severity: None,
-                            summary: sanitize_summary(&queued.summary),
-                            input: queued.input,
-                            output: None,
-                            metadata: Some(serde_json::json!({
-                                "transport": "transcript-jsonl",
-                                "surface": surface.as_str(),
-                                "model": state.model,
-                                "subagent": queued.subagent,
-                                "cwd": state.cwd,
-                            })),
-                        });
+                if !is_aborted_planner_status(&doc) {
+                    for queued in enqueue_planner_calls(&mut state, &doc, ts_ms) {
+                        if !queued.suppressed {
+                            events.push(NewEvent {
+                                ts_ms,
+                                project_id: project_id.clone(),
+                                source_kind: SourceKind::Agent,
+                                source_name: "antigravity".into(),
+                                session_id: session_id.clone(),
+                                call_id: Some(queued.call_id),
+                                parent_call_id: None,
+                                event_kind: EventKind::ToolCall,
+                                tool_name: Some(queued.tool_name),
+                                host_status: Some(HostStatus::Running),
+                                tool_error: None,
+                                exit_code: None,
+                                duration_ms: None,
+                                severity: None,
+                                summary: sanitize_summary(&queued.summary),
+                                input: queued.input,
+                                output: None,
+                                metadata: Some(serde_json::json!({
+                                    "transport": "transcript-jsonl",
+                                    "surface": surface.as_str(),
+                                    "model": state.model,
+                                    "subagent": queued.subagent,
+                                    "cwd": state.cwd,
+                                })),
+                            });
+                        }
                     }
                 }
             }
@@ -715,6 +771,56 @@ impl SessionParser for AntigravityParser {
         self.files.insert(file.to_path_buf(), state);
         events
     }
+}
+
+fn drain_interrupted_pending(
+    state: &mut AgFileState,
+    ts_ms: i64,
+    surface: AntigravitySurface,
+    events: &mut Vec<NewEvent>,
+) {
+    let project_id = state.scope.primary_id();
+    let session_id = state.session_id.clone();
+    for stale in state.pending_queue.drain(..) {
+        if stale.suppressed {
+            continue;
+        }
+        let dur =
+            Some(ts_ms.saturating_sub(stale.started_ms)).filter(|&d| (0..=3_600_000).contains(&d));
+        events.push(NewEvent {
+            ts_ms,
+            project_id: project_id.clone(),
+            source_kind: SourceKind::Agent,
+            source_name: "antigravity".into(),
+            session_id: session_id.clone(),
+            call_id: Some(stale.call_id),
+            parent_call_id: None,
+            event_kind: EventKind::ToolCall,
+            tool_name: Some(stale.tool_name),
+            host_status: Some(HostStatus::Cancelled),
+            tool_error: Some(false),
+            exit_code: None,
+            duration_ms: dur,
+            severity: None,
+            summary: sanitize_summary(&format!("{} (interrupted)", stale.summary)),
+            input: stale.input,
+            output: None,
+            metadata: Some(serde_json::json!({
+                "transport": "transcript-jsonl",
+                "surface": surface.as_str(),
+                "model": state.model,
+                "subagent": stale.subagent,
+                "cwd": state.cwd,
+            })),
+        });
+    }
+}
+
+fn is_aborted_planner_status(doc: &Value) -> bool {
+    matches!(
+        doc.get("status").and_then(Value::as_str),
+        Some("ERROR" | "FAILED" | "CANCELLED" | "CANCELED")
+    )
 }
 
 fn enqueue_planner_calls(state: &mut AgFileState, doc: &Value, ts_ms: i64) -> Vec<PendingAgCall> {
@@ -1557,8 +1663,17 @@ mod tests {
         assert_eq!(ev1.len(), 1);
         assert_ne!(ev1[0].project_id.as_deref(), Some(repo_id.0.as_str()));
 
-        let line2 = serde_json::json!({
+        let line1_done = serde_json::json!({
             "step_index": 2,
+            "type": "GENERIC",
+            "status": "DONE",
+            "created_at": "2026-12-09T09:11:00Z",
+            "content": "hi\n"
+        });
+        let _ = parser.parse_line(&transcript, line1_done.to_string().as_bytes());
+
+        let line2 = serde_json::json!({
+            "step_index": 3,
             "type": "PLANNER_RESPONSE",
             "created_at": "2026-12-09T09:11:01Z",
             "tool_calls": [
@@ -1601,9 +1716,18 @@ mod tests {
         assert_eq!(ev_bare.len(), 1);
         assert!(ev_bare[0].project_id.is_none());
 
+        let bare_done = serde_json::json!({
+            "step_index": 2,
+            "type": "GENERIC",
+            "status": "DONE",
+            "created_at": "2026-12-09T09:12:00Z",
+            "content": "missing\n"
+        });
+        let _ = parser.parse_line(&transcript, bare_done.to_string().as_bytes());
+
         // Non-Git subdir `/tmp/.../plain-linux-proj/src/app.py` MUST capture scope + cwd.
         let sub_line = serde_json::json!({
-            "step_index": 2,
+            "step_index": 3,
             "type": "PLANNER_RESPONSE",
             "created_at": "2026-12-09T09:12:01Z",
             "tool_calls": [
@@ -1749,5 +1873,149 @@ mod tests {
             Verdict::Running,
             "still-running heartbeat must not complete an active command"
         );
+    }
+
+    #[test]
+    fn aborted_planner_response_and_error_message_never_shift_tool_pairing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let brain = tmp.path().join("antigravity/brain");
+        let transcript = brain.join("conv-err-drift/.system_generated/logs/transcript_full.jsonl");
+        let store = Store::ephemeral().unwrap();
+        let mut parser = AntigravityParser::with_roots(vec![(AntigravitySurface::Desktop, brain)]);
+
+        let lines = [
+            // Aborted planner turn with stream error and 2 unexecuted tool calls (including a suppressed one)
+            serde_json::json!({
+                "step_index": 33,
+                "type": "PLANNER_RESPONSE",
+                "status": "ERROR",
+                "error": "stream reading error: connection reset by peer",
+                "created_at": "2026-12-15T18:31:38Z",
+                "tool_calls": [
+                    { "name": "update_focus", "args": { "focus": "stale" } },
+                    { "name": "run_command", "args": { "CommandLine": "echo aborted_error_call" } }
+                ]
+            }),
+            serde_json::json!({
+                "step_index": 34,
+                "type": "ERROR_MESSAGE",
+                "status": "DONE",
+                "error": "API error (attempt 1): connection reset by peer",
+                "created_at": "2026-12-15T18:38:11Z"
+            }),
+            // Canceled planner turn with unexecuted tool call
+            serde_json::json!({
+                "step_index": 35,
+                "type": "PLANNER_RESPONSE",
+                "status": "CANCELED",
+                "created_at": "2026-12-15T18:38:12Z",
+                "tool_calls": [
+                    { "name": "run_command", "args": { "CommandLine": "echo canceled_call" } }
+                ]
+            }),
+            // Retry planner turn that ACTUALLY executes 2 commands
+            serde_json::json!({
+                "step_index": 36,
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": "2026-12-15T18:38:15Z",
+                "tool_calls": [
+                    { "name": "run_command", "args": { "CommandLine": "echo first_real" } },
+                    { "name": "run_command", "args": { "CommandLine": "echo second_real" } }
+                ]
+            }),
+            serde_json::json!({
+                "step_index": 37,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-15T18:38:16Z",
+                "content": "Created At: 2026-12-15T18:38:15Z\nCompleted At: 2026-12-15T18:38:16Z\nCommand exited with code 0.\n\nCommand output:\nFIRST_OUTPUT"
+            }),
+            serde_json::json!({
+                "step_index": 38,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-15T18:38:17Z",
+                "content": "Created At: 2026-12-15T18:38:16Z\nCompleted At: 2026-12-15T18:38:17Z\nCommand exited with code 2.\n\nCommand output:\nSECOND_OUTPUT"
+            }),
+        ];
+
+        for line in &lines {
+            for ev in parser.parse_line(&transcript, line.to_string().as_bytes()) {
+                store.ingest(ev).unwrap();
+            }
+        }
+
+        // Aborted/canceled calls must never have been emitted as ghost Running events
+        assert!(store.find_by_call_id("ag:33:1").unwrap().is_none());
+        assert!(store.find_by_call_id("ag:35:0").unwrap().is_none());
+
+        // Real calls must receive their EXACT own outputs and exit codes (zero shift!)
+        let first = store.find_by_call_id("ag:36:0").unwrap().unwrap();
+        assert_eq!(first.event.verdict, Verdict::Ok);
+        assert_eq!(first.event.exit_code, Some(0));
+        assert!(first.output.unwrap().content.contains("FIRST_OUTPUT"));
+
+        let second = store.find_by_call_id("ag:36:1").unwrap().unwrap();
+        assert_eq!(second.event.verdict, Verdict::Failed);
+        assert_eq!(second.event.exit_code, Some(2));
+        assert!(second.output.unwrap().content.contains("SECOND_OUTPUT"));
+
+        // Verify `prime_tail_line` resume across ERROR + CANCELED + ERROR_MESSAGE also stays aligned.
+        let mut resumed = AntigravityParser::with_roots(vec![(
+            AntigravitySurface::Desktop,
+            tmp.path().join("antigravity/brain"),
+        )]);
+        for line in &lines[..5] {
+            resumed.prime_tail_line(&transcript, line.to_string().as_bytes());
+        }
+        let resumed_second = resumed.parse_line(&transcript, lines[5].to_string().as_bytes());
+        assert_eq!(resumed_second.len(), 1);
+        assert_eq!(resumed_second[0].call_id.as_deref(), Some("ag:36:1"));
+        assert_eq!(resumed_second[0].exit_code, Some(2));
+        assert!(
+            resumed_second[0]
+                .output
+                .as_ref()
+                .unwrap()
+                .content
+                .contains("SECOND_OUTPUT")
+        );
+
+        // An orphaned turn interrupted by a subsequent PLANNER_RESPONSE or USER_INPUT must be
+        // closed out as Cancelled (never left as a ghost Running row).
+        let orphaned_turn = serde_json::json!({
+            "step_index": 40,
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "created_at": "2026-12-15T18:38:20Z",
+            "tool_calls": [
+                { "name": "run_command", "args": { "CommandLine": "echo orphaned_before_user" } }
+            ]
+        });
+        for ev in parser.parse_line(&transcript, orphaned_turn.to_string().as_bytes()) {
+            store.ingest(ev).unwrap();
+        }
+        assert_eq!(
+            store
+                .find_by_call_id("ag:40:0")
+                .unwrap()
+                .unwrap()
+                .event
+                .verdict,
+            Verdict::Running
+        );
+        let user_interrupt = serde_json::json!({
+            "step_index": 41,
+            "type": "USER_INPUT",
+            "created_at": "2026-12-15T18:38:25Z",
+            "content": "stop that"
+        });
+        for ev in parser.parse_line(&transcript, user_interrupt.to_string().as_bytes()) {
+            store.ingest(ev).unwrap();
+        }
+        let closed = store.find_by_call_id("ag:40:0").unwrap().unwrap();
+        assert_eq!(closed.event.verdict, Verdict::Cancelled);
+        assert!(closed.event.summary.contains("(interrupted)"));
     }
 }

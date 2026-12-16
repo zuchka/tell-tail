@@ -170,19 +170,43 @@ impl Store {
 
     /// Strictly read-only open of an existing archive without creating directories,
     /// database files, or `-wal`/`-shm` sidecars on checkpointed or read-only dirs.
-    /// Returns `Ok(None)` when `events.sqlite3` does not exist yet.
+    /// Returns `Ok(None)` when `events.sqlite3` does not exist yet or is still
+    /// being initialized by a concurrent writer before `CREATE TABLE events` commits.
     pub fn open_default_read_only() -> io::Result<Option<Arc<Self>>> {
         let dir = platform::data_dir()?;
         let path = dir.join("events.sqlite3");
-        if !path.is_file() {
+        Self::open_read_only_if_initialized(&path)
+    }
+
+    pub fn open_read_only_if_initialized(path: impl AsRef<Path>) -> io::Result<Option<Arc<Self>>> {
+        let path = path.as_ref();
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Ok(None);
+        };
+        if !meta.is_file() || meta.len() == 0 {
             return Ok(None);
         }
-        Self::open_read_only(&path).map(Some)
+        let conn = open_read_only_connection(path)?;
+        let has_events: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'events'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(sqlite_err)?;
+        if has_events == 0 {
+            return Ok(None);
+        }
+        Self::from_read_only_conn(path.to_path_buf(), conn).map(Some)
     }
 
     pub fn open_read_only(path: impl AsRef<Path>) -> io::Result<Arc<Self>> {
         let path = path.as_ref().to_path_buf();
         let conn = open_read_only_connection(&path)?;
+        Self::from_read_only_conn(path, conn)
+    }
+
+    fn from_read_only_conn(path: PathBuf, conn: Connection) -> io::Result<Arc<Self>> {
         let latest_seq = query_latest_seq(&conn)?;
         let has_cwd_col = table_has_column(&conn, "events", "cwd");
         let has_self_inspection_col = table_has_column(&conn, "events", "self_inspection");
@@ -3061,5 +3085,43 @@ mod tests {
             .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].summary, "ERROR old db");
+    }
+
+    #[test]
+    fn open_read_only_if_initialized_treats_initializing_empty_db_as_absent() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Missing file -> Ok(None)
+        let missing = dir.path().join("missing.sqlite3");
+        assert!(
+            Store::open_read_only_if_initialized(&missing)
+                .unwrap()
+                .is_none()
+        );
+
+        // 0-byte freshly created file before SQLite commits page 1 -> Ok(None)
+        let zero = dir.path().join("zero.sqlite3");
+        std::fs::write(&zero, b"").unwrap();
+        assert!(
+            Store::open_read_only_if_initialized(&zero)
+                .unwrap()
+                .is_none()
+        );
+
+        // Valid SQLite file with schema not yet initialized -> Ok(None)
+        let pre_schema = dir.path().join("pre_schema.sqlite3");
+        let conn = Connection::open(&pre_schema).unwrap();
+        conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        drop(conn);
+        assert!(
+            Store::open_read_only_if_initialized(&pre_schema)
+                .unwrap()
+                .is_none()
+        );
+
+        // Corrupt non-SQLite bytes must still surface an error instead of masking corruption.
+        let corrupt = dir.path().join("corrupt.sqlite3");
+        std::fs::write(&corrupt, b"not a sqlite database header at all!").unwrap();
+        assert!(Store::open_read_only_if_initialized(&corrupt).is_err());
     }
 }
