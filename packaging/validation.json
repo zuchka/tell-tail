@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
-  "version": "0.10.0",
-  "source_commit": "dc66b44f57eb4050d3d26b3785182e45bbbd62cc",
+  "version": "0.10.1",
+  "source_commit": "b4c00bce723453592bb67f149ef3c582587888f6",
   "gates": {
     "correctness": {
       "passed": true,
       "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/49496775199"
+        "https://github.com/zuchka/tell-tail/actions/runs/49709706727"
       ]
     },
     "security_scrubbing": {
       "passed": true,
       "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/49496775199",
+        "https://github.com/zuchka/tell-tail/actions/runs/49709706727",
         "docs/guides/privacy.md"
       ]
     },
@@ -26,14 +26,14 @@
     "distribution": {
       "passed": true,
       "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/49496775305",
-        "https://github.com/zuchka/tell-tail/actions/runs/49496775199"
+        "https://github.com/zuchka/tell-tail/actions/runs/49709706762",
+        "https://github.com/zuchka/tell-tail/actions/runs/49709706727"
       ]
     },
     "website": {
       "passed": true,
       "evidence": [
-        "https://github.com/zuchka/tell-tail/actions/runs/49496668520"
+        "https://github.com/zuchka/tell-tail/actions/runs/49631368623"
       ]
     }
   }
