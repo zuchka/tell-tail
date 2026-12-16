@@ -452,6 +452,11 @@ mod tests {
         assert_eq!(watcher.watched_len(), 0);
     }
 
+    // On macOS, `kqueue` holds an explicit `O_EVTONLY` FD per watched file that would stay pinned
+    // to an unlinked inode unless evicted and rebound on `DELETE | RENAME | REVOKE`. On Linux,
+    // `inotify` automatically drops the watch descriptor on unlink and callers re-watch via the
+    // parent directory (covered cross-platform by `e2e_fs_watch_survives_parent_dir_recreate_*`).
+    #[cfg(target_os = "macos")]
     #[test]
     fn atomic_file_replace_evicts_deleted_fd_and_rebinds_new_inode() {
         let tmp = tempfile::tempdir().unwrap();

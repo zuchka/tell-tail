@@ -4939,11 +4939,31 @@ fn e2e_fs_watch_survives_parent_dir_recreate_atomic_replace_and_rejects_fifo() {
             break;
         }
     }
+    assert!(
+        saw_after_swap,
+        "tt tail must re-attach and stream after parent directory rename + recreate"
+    );
+
+    // 3. Atomic rename replacement (`rename(tmp, app.log)`) followed by an append to the new
+    //    inode must stream immediately on both macOS (`kqueue`) and Linux (`inotify`).
+    let staged = logs.join("app.log.tmp");
+    std::fs::write(&staged, "ERROR atomic_replace_canary\n").unwrap();
+    std::fs::rename(&staged, &app).unwrap();
+    let mut saw_atomic_replace = false;
+    let deadline2 = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while std::time::Instant::now() < deadline2 {
+        if let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(200))
+            && line.contains("atomic_replace_canary")
+        {
+            saw_atomic_replace = true;
+            break;
+        }
+    }
     let pid = rustix::process::Pid::from_raw(tail_child.id() as i32).unwrap();
     let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
     let _ = tail_child.wait();
     assert!(
-        saw_after_swap,
-        "tt tail must re-attach and stream after parent directory rename + recreate"
+        saw_atomic_replace,
+        "tt tail must stream immediately after atomic rename replacement"
     );
 }
