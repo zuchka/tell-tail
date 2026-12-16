@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.1
+
+Dogfooding & teardown hardening release fixing macOS `kqueue` FD safety, Antigravity queue desync, `mcp-proxy` / `wrap` lifecycle reliability, `doctor` HTTP MCP reporting, and 80-column TUI layout (#54).
+
+- **Direct `rustix` `kqueue` watcher on macOS (`src/ingest/fs_watch.rs`, `src/ingest/watcher.rs`, `src/ingest/sessions/`):**
+  - Replaced `notify 7`'s `macos_kqueue` backend on macOS with a direct `rustix::event::kqueue` + `O_EVTONLY` + `EVFILT_USER` non-recursive watcher, preventing `NOTE_LINK` recursive `WalkDir` FD escalation under stock macOS `ulimit -n 256` and removing `notify`/`kqueue`/`walkdir` from macOS builds (`[target.'cfg(not(target_os = "macos"))'.dependencies]`).
+  - Added immediate dead-inode eviction and atomic rebinding on `DELETE`/`RENAME`/`REVOKE`, inode-aware watch sync, transient parent-directory recovery (`mv logs logs.old && mkdir logs`), strict watch-before-drain ordering (eliminating `open(O_CREAT)`/`write()` races), up-front FIFO rejection (`tt tail <fifo>`), and prompt shutdown checks during cold-start session/SQLite backfills.
+- **Antigravity transcript alignment & read-only DB init safety (`src/ingest/sessions/antigravity.rs`, `src/store/mod.rs`):**
+  - Prevented `pending_queue` desync on aborted/failed/canceled `PLANNER_RESPONSE` turns, failed pending calls cleanly on `ERROR_MESSAGE`, and drained interrupted turns as `Cancelled` on `USER_INPUT`/`PLANNER_RESPONSE` with zero ghost `Running` rows.
+  - Updated `Store::open_default_read_only` (`open_read_only_if_initialized`) to treat 0-byte or pre-schema initializing `events.sqlite3` files as absent instead of returning `no such table: events`.
+- **`mcp-proxy`, `wrap`, and `doctor` hardening (`src/ingest/mcp_proxy.rs`, `src/ingest/wrap.rs`, `src/setup/mod.rs`, `opencode.rs`, `hermes.rs`):**
+  - Registered `SIGINT`/`SIGTERM` handlers synchronously before child spawn in both `mcp-proxy` and `wrap`, upserted `lifecycle:start` on `notifications/initialized`, flushed `lifecycle:exit` as `Cancelled` (with `exit_code: None` so clean host `SIGTERM` teardown never pollutes `tt query --exit-nonzero`), and flushed live multiline stderr errors after 150 ms while MCP servers or wrapped commands stay running.
+  - Added accurate stdio vs. HTTP/URL MCP server counts across JSON, Codex TOML, OpenCode, and Hermes configs in `tt doctor`, printed the resolved binary path in `tt mcp-wrap`, and returned actionable guidance when attempting to stdio-wrap HTTP/HTTPS MCP entries.
+- **80-column TUI & CLI polish (`src/tui/render.rs`, `src/main.rs`):**
+  - Raised the side-by-side split breakpoint from 80 to 96 columns so 80-col panes keep full-width Stream summaries, budgeted header left spans so `● LIVE` / `❚❚ FROZEN` never clips off-screen with multiple filters active, always reserved `q Quit` in the footer, and omitted duplicate `source_name == tool_name` labels in Inspect and `tt inspect`.
+
 ## 0.10.0
 
 Adaptive TUI/Web themes, universal all-projects mode (`tt -a`), broad-directory safety, agent-ergonomic cross-layer querying, bounded inspection, honest freshness metadata, and a bundled Agent Skill (`skills/tell-tail/SKILL.md`).

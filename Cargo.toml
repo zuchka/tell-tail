@@ -1,6 +1,6 @@
 [package]
 name = "tell-tail"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 rust-version = "1.89"
 description = "tail -f and local flight recorder for Codex, Claude, Antigravity, Cursor, OpenCode, Hermes, Pi, MCP servers, and local logs."
